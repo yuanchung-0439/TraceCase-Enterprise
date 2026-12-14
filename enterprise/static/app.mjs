@@ -408,11 +408,13 @@ async function publish(file) {
 }
 async function init() {
   config = await fetch("/api/config").then((r) => r.json());
-  $("#env").textContent = config.demo
-    ? "演練庫 · 可切換角色，限合成資料"
-    : config.directory
-      ? "企業權杖"
-      : "個人金鑰模式";
+  $("#env").textContent = config.production
+    ? "企業環境 · 組織登入"
+    : config.demo
+      ? "演練庫 · 可切換角色，限合成資料"
+      : config.directory
+        ? "企業權杖"
+        : "個人金鑰模式";
   if (config.directory) {
     $("#login p").textContent = "請輸入企業身分服務核發的 API 存取權杖。";
     $("#login input").placeholder = "存取權杖";

@@ -37,7 +37,9 @@ def expand(question, model):
         (k for k, values in GROUPS.items() if any(v in normalized for v in values)),
         "other",
     )
-    level = next((v for v in ["L4", "L3", "L2"] if v.lower() in normalized), "")
+    level = next(
+        (v for v in ["L5", "L4", "L3", "L2", "L1"] if v.lower() in normalized), ""
+    )
     ext = next((v for v in ["xlsx", "csv", "pdf", "txt"] if v in normalized), "")
     term = re.sub(
         r"請|幫我|查詢|搜尋|找出|找|所有|有關|最新|相關|檔案|文件|表格|下載|的|[ ？?]",
@@ -62,7 +64,7 @@ def expand(question, model):
         "properties": {
             "group": {"type": "string", "enum": [*GROUPS, "other"]},
             "term": {"type": "string"},
-            "level": {"type": "string", "enum": ["", "L2", "L3", "L4"]},
+            "level": {"type": "string", "enum": ["", "L1", "L2", "L3", "L4", "L5"]},
             "ext": {"type": "string", "enum": ["", "pdf", "txt", "xlsx", "csv"]},
         },
     }
@@ -99,6 +101,10 @@ def expand(question, model):
             and not secret(normalize(draft["term"]))
             and not instruction(normalize(draft["term"]))
             and redact(normalize(draft["term"])) == draft["term"]
+            and (
+                not draft["term"]
+                or security.checked(draft["term"], "output") == draft["term"]
+            )
         ):
             if group != "other" and draft["group"] == "other":
                 draft["group"] = group

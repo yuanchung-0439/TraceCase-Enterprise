@@ -20,6 +20,9 @@
                     "demo": {
                       "type": "boolean"
                     },
+                    "production": {
+                      "type": "boolean"
+                    },
                     "model": {
                       "type": [
                         "string",
@@ -114,7 +117,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -211,7 +214,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -328,7 +331,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -432,7 +435,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -547,7 +550,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -667,7 +670,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -809,7 +812,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -942,7 +945,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -1081,7 +1084,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -1232,7 +1235,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -1346,7 +1349,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -1485,7 +1488,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -1640,7 +1643,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -1784,7 +1787,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -1911,7 +1914,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -2024,7 +2027,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -2148,7 +2151,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -2258,7 +2261,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -2408,7 +2411,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -2547,7 +2550,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -2668,7 +2671,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -2828,7 +2831,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -2976,7 +2979,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -3107,7 +3110,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -3245,7 +3248,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -3363,7 +3366,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -3481,7 +3484,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -3599,7 +3602,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -3742,7 +3745,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -3862,7 +3865,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -3971,7 +3974,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -4082,7 +4085,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -4220,7 +4223,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -4328,7 +4331,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -4452,7 +4455,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -4568,7 +4571,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -4580,6 +4583,881 @@
         },
         "tags": [
           "manager"
+        ]
+      }
+    },
+    "/api/security/policies": {
+      "get": {
+        "summary": "防護策略與服務狀態",
+        "operationId": "policyHistory",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "spec": {
+                      "type": "object"
+                    },
+                    "history": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "exceptions": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "services": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存或安全檢測服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "analyst",
+          "reviewer"
+        ]
+      },
+      "post": {
+        "summary": "提出策略變更或回復舊版",
+        "operationId": "proposePolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存或安全檢測服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "analyst"
+        ]
+      }
+    },
+    "/api/security/policies/{key}/decision": {
+      "post": {
+        "summary": "核准或駁回策略變更",
+        "operationId": "reviewPolicy",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存或安全檢測服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "reviewer"
+        ]
+      }
+    },
+    "/api/security/exceptions/{key}/decision": {
+      "post": {
+        "summary": "覆核單筆單位下載例外",
+        "operationId": "reviewException",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存或安全檢測服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "reviewer"
+        ]
+      }
+    },
+    "/api/security/trial": {
+      "post": {
+        "summary": "試算文字防護",
+        "operationId": "trialPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Trial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string"
+                    },
+                    "fields": {
+                      "type": "object"
+                    },
+                    "classifier": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "模型使用量或同時執行數達上限"
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存或安全檢測服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "analyst",
+          "reviewer"
+        ]
+      }
+    },
+    "/api/security/graph/{doc}/{version}": {
+      "get": {
+        "summary": "取得文件版本關聯圖",
+        "operationId": "evidenceGraph",
+        "parameters": [
+          {
+            "name": "doc",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Doc"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "root": {
+                      "type": "string"
+                    },
+                    "digest": {
+                      "type": "string"
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存或安全檢測服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "analyst"
+        ]
+      }
+    },
+    "/api/security/rescan/{doc}/{version}": {
+      "post": {
+        "summary": "依現行策略重新檢測版本",
+        "operationId": "rescanVersion",
+        "parameters": [
+          {
+            "name": "doc",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Doc"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "level": {
+                      "type": "string"
+                    },
+                    "held": {
+                      "type": "boolean"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存或安全檢測服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "analyst"
         ]
       }
     },
@@ -4729,7 +5607,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -4846,7 +5724,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -4973,7 +5851,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -5020,6 +5898,21 @@
                       "evidence": {
                         "type": "array",
                         "items": {}
+                      },
+                      "signals": {
+                        "type": "object"
+                      },
+                      "bytes": {
+                        "type": "integer"
+                      },
+                      "night": {
+                        "type": "integer"
+                      },
+                      "distinct": {
+                        "type": "integer"
+                      },
+                      "cross_unit": {
+                        "type": "integer"
                       }
                     }
                   }
@@ -5095,7 +5988,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -5204,7 +6097,7 @@
             }
           },
           "503": {
-            "description": "儲存服務無法使用",
+            "description": "儲存或安全檢測服務無法使用",
             "content": {
               "application/json": {
                 "schema": {
@@ -5540,9 +6433,11 @@
           "level": {
             "type": "string",
             "enum": [
+              "L1",
               "L2",
               "L3",
-              "L4"
+              "L4",
+              "L5"
             ],
             "title": "Level"
           },
@@ -5586,6 +6481,25 @@
           "replacement"
         ],
         "title": "Policy"
+      },
+      "Proposal": {
+        "properties": {
+          "base": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Base"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/Rules"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base",
+          "spec"
+        ],
+        "title": "Proposal"
       },
       "Query": {
         "properties": {
@@ -5645,6 +6559,60 @@
         ],
         "title": "Release"
       },
+      "Rules": {
+        "properties": {
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Terms"
+          },
+          "threshold": {
+            "type": "number",
+            "maximum": 0.99,
+            "minimum": 0.5,
+            "title": "Threshold",
+            "default": 0.9
+          },
+          "hold": {
+            "type": "string",
+            "enum": [
+              "L3",
+              "L4",
+              "L5"
+            ],
+            "title": "Hold",
+            "default": "L5"
+          },
+          "burst": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 2.0,
+            "title": "Burst",
+            "default": 3
+          },
+          "public_prefix": {
+            "type": "string",
+            "maxLength": 25,
+            "pattern": "^[^\\r\\n]*$",
+            "title": "Public Prefix",
+            "default": ""
+          },
+          "restricted_units": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Restricted Units"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Rules"
+      },
       "Search": {
         "properties": {
           "scope": {
@@ -5690,6 +6658,26 @@
           "labels"
         ],
         "title": "Tags"
+      },
+      "Trial": {
+        "properties": {
+          "sample": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Sample"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/Rules"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sample",
+          "spec"
+        ],
+        "title": "Trial"
       },
       "ValidationError": {
         "properties": {

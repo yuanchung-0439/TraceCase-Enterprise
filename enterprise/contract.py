@@ -7,6 +7,29 @@ from pathlib import Path
 from .server import make_app
 
 ENDPOINTS = {
+    "policyHistory": (
+        "analyst,reviewer",
+        "防護策略與服務狀態",
+        "revision:int spec:dict history:list exceptions:list services:dict",
+    ),
+    "proposePolicy": ("analyst", "提出策略變更或回復舊版", "id:int state:str"),
+    "reviewPolicy": ("reviewer", "核准或駁回策略變更", "id:int state:str"),
+    "reviewException": ("reviewer", "覆核單筆單位下載例外", "id:int state:str"),
+    "trialPolicy": (
+        "analyst,reviewer",
+        "試算文字防護",
+        "action:str fields:dict classifier:dict",
+    ),
+    "evidenceGraph": (
+        "analyst",
+        "取得文件版本關聯圖",
+        "root:str digest:str nodes:list edges:list truncated:bool",
+    ),
+    "rescanVersion": (
+        "analyst",
+        "依現行策略重新檢測版本",
+        "level:str held:bool revision:int",
+    ),
     "securityReport": (
         "analyst,reviewer",
         "查詢防護判定與隔離紀錄",
@@ -35,13 +58,13 @@ ENDPOINTS = {
     "behavior": (
         "analyst",
         "帳號行為基線",
-        "[actor:str downloads:int denied:int baseline:float score:int evidence:list]",
+        "[actor:str downloads:int denied:int baseline:float score:int evidence:list signals:dict bytes:int night:int distinct:int cross_unit:int]",
     ),
     "health": ("analyst", "資料庫與工作狀態", "ok:bool queue:str jobs:dict"),
     "config": (
         "public",
         "取得登入方式及模型",
-        "demo:bool model:str? directory:bool embedding:str? sso:bool session:bool",
+        "demo:bool production:bool model:str? directory:bool embedding:str? sso:bool session:bool",
     ),
     "workspace": (
         "authenticated",
@@ -173,7 +196,14 @@ def contract():
             responses[
                 code if key not in ("authorize", "callback") else "303"
             ].setdefault("headers", {})["X-Request-ID"] = {"schema": {"type": "string"}}
-            if key in ("lookup", "indexing", "answer", "draft", "review"):
+            if key in (
+                "lookup",
+                "indexing",
+                "answer",
+                "draft",
+                "review",
+                "trialPolicy",
+            ):
                 responses["429"] = {"description": "模型使用量或同時執行數達上限"}
             for status, reason in {
                 "401": "未登入",
@@ -182,7 +212,7 @@ def contract():
                 "409": "版本或狀態衝突",
                 "413": "長度錯誤",
                 "422": "資料未通過驗證",
-                "503": "儲存服務無法使用",
+                "503": "儲存或安全檢測服務無法使用",
             }.items():
                 responses[status] = {
                     "description": reason,

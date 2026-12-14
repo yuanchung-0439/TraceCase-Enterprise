@@ -1,4 +1,4 @@
-"""Loopback-only application. Use one worker so pending transfers can be reconciled on restart."""
+"""Single-gateway document application. Use one worker so pending transfers can be reconciled on restart."""
 
 import argparse
 import json
@@ -21,7 +21,16 @@ from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
-from . import answers, library, policies, security
+from . import (
+    analytics,
+    dlp,
+    answers,
+    deployment,
+    governance,
+    library,
+    policies,
+    security,
+)
 from .assistant import suggest
 from .cases import Docket
 from .catalog import label, log_request, recent, search
@@ -136,7 +145,7 @@ class Delivery(Response):
             )
 
 
-class LocalOnly:
+class OriginBoundary:
     def __init__(self, app):
         self.app = app
 
@@ -146,15 +155,17 @@ class LocalOnly:
         started = time.perf_counter()
         request = Request(scope, receive)
         host = request.headers.get("host", "")
-        if (
-            request.url.hostname not in ("localhost", "127.0.0.1")
-            and not (
+        if deployment.production():
+            site = deployment.origin()
+            accepted = "https://" + host == site
+        else:
+            site = "http://" + host
+            accepted = request.url.hostname in ("localhost", "127.0.0.1") or (
                 os.getenv("TRACECASE_CONTAINER") == "1"
                 and request.url.hostname == "gateway"
                 and request.url.path == "/metrics"
             )
-            or request.headers.get("origin", "http://" + host) != "http://" + host
-        ):
+        if not accepted or request.headers.get("origin", site) != site:
             return await Response(status_code=403)(scope, receive, send)
         if request.method == "POST":
             size = request.headers.get("content-length", "")
@@ -210,6 +221,7 @@ def make_app(
     directory=None,
     embedding=None,
 ):
+    deployment.validate(demo, directory, url, bucket, key)
     if directory and (demo or tokens):
         raise ValueError("身分來源須互斥")
     roles = directory.roles if directory else ROLES
@@ -279,7 +291,7 @@ def make_app(
     app.state.scheduler = scheduler
     app.state.budget = budget
     app.add_middleware(Observe, telemetry=telemetry)
-    app.add_middleware(LocalOnly)
+    app.add_middleware(OriginBoundary)
     app.state.ledger = ledger
 
     @app.exception_handler(RequestValidationError)
@@ -295,6 +307,9 @@ def make_app(
         if directory:
             directory.sync()
         name = authenticate(request)
+        with ledger.engine.connect() as db:
+            revision, rules = governance.current(db)
+        request.scope["guard"].update(revision=revision, rules=rules)
         request.scope["actor"] = name
         return name
 
@@ -327,6 +342,7 @@ def make_app(
             directory.sync()
         return {
             "demo": demo,
+            "production": deployment.production(),
             "model": model,
             "directory": bool(directory),
             "embedding": embedding,
@@ -553,6 +569,49 @@ def make_app(
     def delegate(payload: policies.Delegate, user=require("manager")):
         return policies.delegate(ledger, user, roles, payload)
 
+    @app.get("/api/security/policies")
+    def policyHistory(user=Depends(investigator)):
+        return governance.overview(ledger)
+
+    @app.post("/api/security/policies")
+    def proposePolicy(payload: governance.Proposal, user=require("analyst")):
+        return governance.propose(ledger, user, payload)
+
+    @app.post("/api/security/policies/{key}/decision")
+    def reviewPolicy(key: int, payload: Decision, user=require("reviewer")):
+        return governance.decide(ledger, user, key, payload.approve)
+
+    @app.post("/api/security/exceptions/{key}/decision")
+    def reviewException(key: int, payload: Decision, user=require("reviewer")):
+        return governance.vote(ledger, user, key, payload.approve)
+
+    @app.post("/api/security/trial")
+    def trialPolicy(payload: governance.Trial, user=Depends(investigator)):
+        from .screen import PATTERNS, normalize
+        import re
+
+        with budget.use(user, True):
+            cleaned, fields, details = dlp.analyze(payload.sample, payload.spec)
+        for kind, pattern in PATTERNS.items():
+            if re.search(pattern, normalize(payload.sample), re.I | re.ASCII):
+                fields[kind] = 1
+        blocked = bool(
+            fields.keys() & {"私密金鑰", "憑證格式", "企業機密詞", "疑似提示指令"}
+        )
+        action = (
+            "block" if blocked else "sanitize" if cleaned != payload.sample else "allow"
+        )
+        security.note("trial", action, "sample")
+        return dict(action=action, fields=fields, classifier=details)
+
+    @app.get("/api/security/graph/{doc}/{version}")
+    def evidenceGraph(doc: int, version: int, user=require("analyst")):
+        return analytics.graph(ledger, doc, version)
+
+    @app.post("/api/security/rescan/{doc}/{version}")
+    def rescanVersion(doc: int, version: int, user=require("analyst")):
+        return ledger.rescan(user, doc, version)
+
     @app.get("/api/security")
     def securityReport(
         action: Literal["allow", "sanitize", "flag", "block"] | None = None,
@@ -573,7 +632,7 @@ def make_app(
 
     @app.get("/api/behavior")
     def behavior(user=require("analyst")):
-        return policies.behavior(ledger)
+        return analytics.behavior(ledger)
 
     @app.get("/api/health")
     def health(user=require("analyst")):
@@ -607,6 +666,8 @@ def main():
     parser.add_argument("--embedding")
     parser.add_argument("--port", type=int, default=8093)
     args = parser.parse_args()
+    if deployment.production() and (args.demo or not os.getenv("TRACECASE_DIRECTORY")):
+        parser.error("正式模式禁止演練及金鑰登入，請提供企業目錄")
     root = Path("data")
     root.mkdir(exist_ok=True)
     tokens = None
@@ -642,7 +703,9 @@ def main():
             ) as f:
                 json.dump(tokens, f, indent=2)
             (root / "credentials.new").replace(path)
-    signing = root / ("demo" if args.demo else "gateway")
+    signing = root / (
+        "production" if deployment.production() else "demo" if args.demo else "gateway"
+    )
     signing.mkdir(exist_ok=True, mode=0o700)
     uvicorn.run(
         make_app(

@@ -91,6 +91,15 @@ def build(ledger, user, doc, version, model, remove=False):
         ]
     with ledger.write() as db:
         owner(db, user, doc, version)
+        from . import security, governance
+
+        ctx = security.trace.get()
+        if (
+            not remove
+            and ctx
+            and ctx.get("revision") != governance.current(db, True)[0]
+        ):
+            raise Rejected("策略已更新，請重新索引")
         db.execute(delete(index).where(index.c.doc == doc))
         if not remove:
             db.execute(index.insert(), rows)

@@ -1,13 +1,12 @@
-"""Versioned edit policies, delegated approvals and observable behavior baselines."""
+"""Versioned edit policies, delegated approvals."""
 
 import time
-from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import JSON, Column, Integer, String, Table, select, update
 
-from .ledger import Rejected, document, events, jobs, meta, record, scans
+from .ledger import Rejected, document, jobs, meta, record, scans
 
 policies = Table(
     "tc_policies",
@@ -29,7 +28,7 @@ delegates = Table(
 
 class Policy(BaseModel):
     name: str = Field(min_length=1, max_length=60)
-    level: Literal["L2", "L3", "L4"]
+    level: Literal["L1", "L2", "L3", "L4", "L5"]
     match: Literal["review", "deny", "run"]
     otherwise: Literal["review", "deny", "run"]
     find: str = Field(min_length=1, max_length=100)
@@ -175,39 +174,3 @@ def decide(ledger, user, roles, key, approve):
             reason=str(key),
         )
         return {"state": state}
-
-
-def behavior(ledger):
-    now = datetime.now(timezone.utc)
-    stats = {}
-    with ledger.engine.connect() as db:
-        rows = db.execute(
-            select(events)
-            .where(
-                events.c.at >= (now - timedelta(days=8)).isoformat(),
-                events.c.kind.in_(["transfer.completed", "access.denied"]),
-            )
-            .order_by(events.c.id)
-        ).mappings()
-        for e in rows:
-            age = (now - datetime.fromisoformat(e.at)).total_seconds()
-            row = stats.setdefault(
-                e.actor,
-                dict(actor=e.actor, downloads=0, denied=0, prior=0, evidence=[]),
-            )
-            if age >= 86400:
-                if e.kind == "transfer.completed":
-                    row["prior"] += 1
-                continue
-            row["downloads" if e.kind == "transfer.completed" else "denied"] += 1
-            row["evidence"].append(e.id)
-    for item in stats.values():
-        baseline = item.pop("prior") / 7
-        item["baseline"] = round(baseline, 2)
-        item["evidence"] = item["evidence"][-10:]
-        item["score"] = min(
-            100,
-            15 * item["denied"]
-            + round(10 * max(0, item["downloads"] - max(2, baseline * 2))),
-        )
-    return sorted(stats.values(), key=lambda i: -i["score"])

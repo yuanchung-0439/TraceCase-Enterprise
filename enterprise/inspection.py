@@ -1,6 +1,8 @@
-"""Bounded text inspection. Only classification metadata leaves this worker."""
+"""Bounded text inspection. Extracted text is ephemeral and never part of the scan record."""
 
 import io
+import os
+from .fileguard import identify
 import json
 import re
 import subprocess
@@ -55,7 +57,16 @@ def pages(payload, ext):
                     data = io.BytesIO()
                     bitmap.to_pil().save(data, format="PNG")
                     result = subprocess.run(
-                        ["tesseract", "stdin", "stdout", "-l", "eng"],
+                        [
+                            "tesseract",
+                            "stdin",
+                            "stdout",
+                            "-l",
+                            "chi_tra+eng"
+                            if os.getenv("TRACECASE_MODE") == "production"
+                            or os.getenv("TRACECASE_OCR_ZH") == "1"
+                            else "eng",
+                        ],
                         input=data.getvalue(),
                         stdout=subprocess.PIPE,
                         stderr=subprocess.DEVNULL,
@@ -70,6 +81,8 @@ def pages(payload, ext):
 def classify(payload, ext):
     methods = set()
     counts = {}
+    lines = []
+    length = 0
     preview = []
     safe = {
         "department",
@@ -90,6 +103,10 @@ def classify(payload, ext):
     nonempty = False
     previous = ""
     for method, text in pages(payload, ext):
+        length += len(text) + 1
+        if length > 6 * 1024**2:
+            raise ValueError()
+        lines.append(text)
         methods.add(method)
         if method == "OCR" and not text.strip():
             raise ValueError()
@@ -105,6 +122,10 @@ def classify(payload, ext):
                     )
                 )
         text = normalize(text)
+        if method == "OCR":
+            compact = "".join(text.split())
+            if re.search(r"薪資|(?:員工|人事|每月)新資(?:明細|清冊|報表|單)", compact):
+                counts["薪資欄位"] = 1
         combined = previous + text
         if instruction(combined):
             counts["疑似提示指令"] = 1
@@ -126,7 +147,8 @@ def classify(payload, ext):
         level=level,
         fields=counts,
         method=" + ".join(sorted(methods)),
-        rule="dlp-2",
+        rule="dlp-3",
+        _text="\n".join(lines),
     )
 
 
@@ -141,7 +163,7 @@ def extract_text(body, ext):
     return {"text": "\n".join(lines)}
 
 
-def inspect(name, body, extract=False):
+def inspect(name, body, extract=False, policy=None):
     try:
         result = subprocess.run(
             [
@@ -157,9 +179,32 @@ def inspect(name, body, extract=False):
             timeout=18,
             check=True,
         )
-        return json.loads(result.stdout)
+        data = json.loads(result.stdout)
+        if not extract:
+            text = data.pop("_text")
+            if policy is not None:
+                from .dlp import analyze
+
+                _, fields, details = analyze(text, policy)
+                data["fields"].update(fields)
+                if details:
+                    data["classifier"] = details
+                if (
+                    fields.keys() & {"企業機密詞", "疑似提示指令"}
+                    or "疑似提示指令" in data["fields"]
+                ):
+                    data["level"] = "L5"
+                elif fields:
+                    data["level"] = "L4"
+                elif (
+                    data["level"] == "L2"
+                    and policy.public_prefix.strip()
+                    and name.startswith(policy.public_prefix.strip())
+                ):
+                    data["level"] = "L1"
+        return data
     except (ValueError, subprocess.SubprocessError, OSError):
-        return dict(level="未判定", fields={}, method="檢測失敗", rule="dlp-2")
+        return dict(level="未判定", fields={}, method="檢測失敗", rule="dlp-3")
 
 
 if __name__ == "__main__":
@@ -169,4 +214,9 @@ if __name__ == "__main__":
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (768 * 1024**2, 768 * 1024**2))
     run = extract_text if sys.argv[2:] == ["extract"] else classify
-    print(json.dumps(run(sys.stdin.buffer.read(), sys.argv[1])))
+    body = sys.stdin.buffer.read()
+    mime = identify(body, sys.argv[1])
+    result = run(body, sys.argv[1])
+    if run is classify:
+        result["mime"] = mime
+    print(json.dumps(result, ensure_ascii=False))

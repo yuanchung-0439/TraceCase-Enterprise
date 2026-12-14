@@ -6,3 +6,7 @@
 web/*
 !web/canvas.mjs
 **/__pycache__/
+!guard/
+guard/*
+!guard/__init__.py
+!guard/fusion.py

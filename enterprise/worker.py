@@ -81,6 +81,14 @@ def main():
         if os.getenv("TRACECASE_BUCKET")
         else None
     )
+    from .deployment import validate
+
+    validate(
+        directory=directory,
+        url=os.environ["TRACECASE_DATABASE_URL"],
+        bucket=bucket,
+        worker=True,
+    )
     ledger = Ledger(
         os.environ["TRACECASE_DATABASE_URL"],
         bucket,

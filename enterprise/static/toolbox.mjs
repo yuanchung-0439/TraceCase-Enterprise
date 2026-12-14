@@ -1,3 +1,4 @@
+import { governance, evidence } from "./governance.mjs";
 import { securityPanel } from "./security.mjs";
 import { board, esc, ops } from "./canvas.mjs";
 const $ = (s) => document.querySelector(s);
@@ -10,6 +11,8 @@ const options = Object.entries(branch)
 Object.assign(ops, { file: "文件版本", level: "敏感等級", ...branch });
 const sections = {
   security: "資安防護中心",
+  governance: "防護策略",
+  graph: "文件關聯圖",
   library: "資料夾與回收桶",
   answers: "文件問答",
   flows: "流程畫布",
@@ -26,8 +29,8 @@ export function toolbox({ api, workspace, refresh, message }) {
   const menu = {
     employee: ["library", "answers", "flows", "inbox"],
     manager: ["inbox"],
-    analyst: ["security", "risk"],
-    reviewer: ["security"],
+    analyst: ["security", "governance", "graph", "risk"],
+    reviewer: ["security", "governance"],
   }[role];
   root.innerHTML = menu.length
     ? `<div class="line">${menu.map((id) => `<button data-section="${id}" aria-pressed="false">${sections[id]}</button>`).join("")}</div><section class="panel" hidden id="tools"></section>`
@@ -41,6 +44,9 @@ export function toolbox({ api, workspace, refresh, message }) {
     flows,
     inbox,
     risk,
+    governance: (box) =>
+      governance(box, { api, role, documents, refresh, message }),
+    graph: (box) => evidence(box, { api, documents }),
     security: (box) =>
       securityPanel(box, { api, role, documents, refresh, message }),
   };
@@ -133,7 +139,7 @@ export function toolbox({ api, workspace, refresh, message }) {
   async function flows(box) {
     const saved = await api("flows");
     if (!box.isConnected) return;
-    box.innerHTML += `<form id="design"><div class="line"><input required name="name" maxlength="60" placeholder="流程名稱"><label>等級達 <select name="level"><option>L3</option><option>L4</option><option>L2</option></select></label><label>命中 <select name="match">${options}</select></label><label>其餘 <select name="otherwise">${options}</select></label></div>
+    box.innerHTML += `<form id="design"><div class="line"><input required name="name" maxlength="60" placeholder="流程名稱"><label>等級達 <select name="level"><option>L3</option><option>L4</option><option>L2</option><option>L1</option><option>L5</option></select></label><label>命中 <select name="match">${options}</select></label><label>其餘 <select name="otherwise">${options}</select></label></div>
    <div id="pipeline"></div>
    <div class="line"><input name="find" required placeholder="尋找文字" maxlength="100"><input name="replacement" placeholder="替換成" maxlength="200"><button class="primary">儲存流程</button></div></form>
    <p>節點可拖曳。點選分支可切換處理方式。流程會保存替換文字，請勿輸入機密。覆核通過後由 Langflow 執行並重新檢測。</p>
@@ -229,7 +235,7 @@ export function toolbox({ api, workspace, refresh, message }) {
   async function risk(box) {
     const [rows, h] = await Promise.all([api("behavior"), api("health")]);
     box.innerHTML += `<div class="note">${h.ok ? "服務正常" : "服務異常"} · ${esc(h.queue)}　待執行 ${h.jobs.queued || 0}　失敗 ${h.jobs.failed || 0}</div>
-   <p>比較近 24 小時交付與前七天日平均，並計入拒絕兌換。分數只供調查排序。</p>
-   ${rows.map((r) => `<div class="fileline"><b>${esc(r.actor)} · ${r.score} / 100</b><meter value="${r.score}" max="100"></meter>交付 ${r.downloads}　日均 ${r.baseline}　拒絕 ${r.denied}<small>${r.evidence.map((i) => "E" + i).join(" · ")}</small></div>`).join("") || "尚無交付或拒絕事件"}`;
+   <p>比較近 24 小時交付與前七天日平均，並計入拒絕兌換。非上班時段為台北時間 19 至 8 時。歷史不足時只使用規則，分數供調查排序。</p>
+   ${rows.map((r) => `<div class="fileline"><b>${esc(r.actor)} · ${r.score} / 100</b><meter value="${r.score}" max="100"></meter>交付 ${r.downloads}　日均 ${r.baseline}　拒絕 ${r.denied}　跨單位拒絕 ${r.cross_unit} 次　非上班 ${r.night} 次　${r.distinct} 份文件<small>${r.signals.mode === "ml" ? `Isolation Forest ${r.signals.isolation} · 重建誤差 ${r.signals.error} / ${r.signals.limit} · 加分 ${r.signals.bonus}` : "規則基線"} · ${r.signals.samples} 筆歷史樣本</small><small>${r.evidence.map((i) => "E" + i).join(" · ")}</small></div>`).join("") || "尚無交付或拒絕事件"}`;
   }
 }

@@ -286,7 +286,11 @@ class Scheduler:
                 replacement = render_date(replacement, row.due)
                 if source.count(find) != 1 or replacement in source:
                     raise Rejected("週期排程須有唯一的替換位置且新文字不可重複", 422)
-            check_edit(find, replacement)
+            from .governance import current
+
+            with self.ledger.engine.connect() as db:
+                policy = current(db)[1]
+            check_edit(find, replacement, policy=policy)
             output = transform(source, find, replacement)
             if self.directory:
                 self.directory.sync()

@@ -25,9 +25,10 @@ from sqlalchemy import (
 )
 
 from .inspection import inspect
-from .screen import SECRETS, normalize, secret
+from .screen import SECRETS, normalize, instruction
 
 meta = MetaData()
+environment = Table("tc_environment", meta, Column("name", String, primary_key=True))
 bindings = Table(
     "tc_directory",
     meta,
@@ -193,7 +194,10 @@ def record(db, user, kind, doc, version, ticket=None, size=None, reason=None):
         scan = db.scalar(
             select(scans.c.result).where(scans.c.doc == doc, scans.c.version == version)
         )
-        if scan and scan["level"] in ("L3", "L4"):
+        from .governance import current
+
+        burst = current(db)[1].burst
+        if scan and scan["level"] in ("L3", "L4", "L5"):
             rule = "敏感文件交付"
         recent = db.scalars(
             select(events.c.id)
@@ -203,10 +207,10 @@ def record(db, user, kind, doc, version, ticket=None, size=None, reason=None):
                 events.c.at >= (now - timedelta(minutes=10)).isoformat(),
             )
             .order_by(events.c.id.desc())
-            .limit(3)
+            .limit(burst)
         ).all()
-        if len(recent) == 3:
-            rule = "十分鐘內交付三次"
+        if len(recent) == burst:
+            rule = "十分鐘內交付三次" if burst == 3 else f"十分鐘內交付{burst}次"
             linked = sorted(recent)
     if rule:
         db.execute(alerts.insert().values(id=event, rule=rule, linked=linked))
@@ -276,6 +280,16 @@ class Ledger:
 
         assert holds.metadata is meta
         meta.create_all(self.engine)
+        from .deployment import production
+
+        with self.write() as db:
+            registered = db.scalar(select(environment.c.name))
+            if production() and not registered:
+                if db.scalar(select(docs.c.id).limit(1)):
+                    raise ValueError("正式模式首次啟動需使用空白文件庫")
+                db.execute(environment.insert().values(name="production"))
+            elif registered and not production():
+                raise ValueError("正式文件庫禁止本機模式存取")
 
     @contextmanager
     def write(self):
@@ -284,15 +298,36 @@ class Ledger:
                 db.exec_driver_sql("BEGIN IMMEDIATE")
             yield db
 
-    def publish(self, user, name, body, doc=None, base=None, job=None, claim=None):
-        from .security import contain, note
+    def assess(self, name, body, revision, policy):
+        from .security import note
+        from . import dlp, fileguard
 
-        digest = hashlib.sha256(body).hexdigest()
-        result = inspect(name, body)
+        try:
+            av = fileguard.antivirus(body)
+        except OSError:
+            note("ingest", "block", "av_offline")
+            raise Rejected("防毒服務無法使用", 503) from None
+        if av == "infected":
+            note("ingest", "block", "malware")
+            raise Rejected("檔案未通過防毒檢查", 422)
+        try:
+            result = inspect(name, body, policy=policy)
+        except Rejected:
+            note("ingest", "block", "scan_failed")
+            raise
+        result.update(antivirus=av, revision=revision)
         if (
             result["level"] == "未判定"
             or SECRETS.intersection(result["fields"])
-            or secret(normalize(name))
+            or dlp.sensitive(normalize(name))
+            or instruction(normalize(name))
+            or (
+                policy.terms
+                and next(
+                    dlp.keywords(tuple(policy.terms)).iter(normalize(name).lower()),
+                    None,
+                )
+            )
         ):
             note(
                 "ingest",
@@ -300,10 +335,65 @@ class Ledger:
                 "scan_failed" if result["level"] == "未判定" else "secret",
             )
             raise Rejected("無法完成檢測或含憑證格式，禁止發布", 422)
-        suspect = "疑似提示指令" in result["fields"]
-        if job and suspect:
-            raise Rejected("編輯結果含受限指令，原版保留", 422)
+        return result
+
+    def rescan(self, user, doc, version):
+        from . import governance, security
+
         with self.write() as db:
+            row = document(db, doc)
+            if row.version != version:
+                raise Rejected("只可複檢目前版本")
+            revision, policy = governance.current(db)
+            body, error = self.read_version(db, doc, version)
+            if error:
+                raise Rejected("無法核對檔案")
+        result = self.assess(row.name, body, revision, policy)
+        with self.write() as db:
+            if (
+                document(db, doc).version != version
+                or governance.current(db, True)[0] != revision
+            ):
+                raise Rejected("策略或文件已變更")
+            lines = result.pop("preview")
+            db.execute(
+                update(previews)
+                .where(previews.c.doc == doc, previews.c.version == version)
+                .values(lines=lines)
+            )
+            db.execute(
+                update(scans)
+                .where(scans.c.doc == doc, scans.c.version == version)
+                .values(result=result)
+            )
+            db.execute(delete(index).where(index.c.doc == doc))
+            record(db, user, "security.rescanned", doc, version, reason=str(revision))
+            held = result["level"] >= policy.hold
+            if held:
+                security.contain(db, user, doc, version, "classification")
+            security.note(
+                "ingest", "flag" if held else "allow", "scanned", doc, version
+            )
+            return dict(level=result["level"], held=held, revision=revision)
+
+    def publish(self, user, name, body, doc=None, base=None, job=None, claim=None):
+        from .security import contain, note
+
+        digest = hashlib.sha256(body).hexdigest()
+        from . import governance
+
+        with self.engine.connect() as reader:
+            revision, policy = governance.current(reader)
+        result = self.assess(name, body, revision, policy)
+        suspect = result["level"] >= policy.hold
+        reason = (
+            "instruction" if "疑似提示指令" in result["fields"] else "classification"
+        )
+        if job and suspect:
+            raise Rejected("編輯結果須隔離，原版保留", 422)
+        with self.write() as db:
+            if governance.current(db, True)[0] != revision:
+                raise Rejected("檢測期間策略已更新，請重新提交")
             if doc is None:
                 version = 1
                 doc = db.execute(
@@ -407,12 +497,12 @@ class Ledger:
             note(
                 "ingest",
                 "flag" if suspect else "allow",
-                "instruction" if suspect else "scanned",
+                reason if suspect else "scanned",
                 doc,
                 version,
             )
             if suspect:
-                contain(db, "system", doc, version, "instruction")
+                contain(db, "system", doc, version, reason)
             return dict(doc=doc, version=version, digest=digest, held=suspect)
 
     def grant(self, user, doc, version, recipient, enable):
@@ -558,6 +648,18 @@ class Ledger:
                 )
             )
             record(db, user, "approval." + status, r.doc, r.version, key)
+            if approve and self.units:
+                from .governance import current, exceptions
+
+                revision, rules = current(db)
+                unit = self.units.get(r.owner)
+                if unit in rules.restricted_units:
+                    db.execute(
+                        exceptions.insert().values(
+                            ticket=key, unit=unit, revision=revision, state="pending"
+                        )
+                    )
+                    record(db, user, "exception.requested", r.doc, r.version, key)
             return {"status": status}
 
     def read_version(self, db, doc, version):
@@ -588,6 +690,38 @@ class Ledger:
             reason = "integrity_error"
         return body, reason
 
+    def blocked_transfer(self, db, doc, user, key):
+        from .governance import current
+
+        rev, policy = current(db)
+        if self.units and self.units.get(user) in policy.restricted_units:
+            from .governance import exceptions
+
+            if not db.scalar(
+                select(exceptions.c.ticket).where(
+                    exceptions.c.ticket == key,
+                    exceptions.c.unit == self.units.get(user),
+                    exceptions.c.revision == rev,
+                    exceptions.c.state == "approved",
+                )
+            ):
+                return True
+        scan = db.scalar(
+            select(scans.c.result).where(
+                scans.c.doc == doc.id, scans.c.version == doc.version
+            )
+        )
+        from .deployment import production
+
+        return (
+            not scan
+            or scan.get("revision", 0) != rev
+            or (
+                production()
+                and (scan.get("antivirus") != "clean" or scan.get("rule") != "dlp-3")
+            )
+        )
+
     def reserve(self, user, key):
         from .security import active, note
 
@@ -605,6 +739,8 @@ class Ledger:
                 or not allowed(db, doc, user, self.units)
             ):
                 reason = "not_approved"
+            elif self.blocked_transfer(db, doc, user, key):
+                reason = "policy"
             elif r.expires <= time.time():
                 reason = "expired"
                 db.execute(

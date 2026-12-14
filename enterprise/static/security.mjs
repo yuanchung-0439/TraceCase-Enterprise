@@ -1,6 +1,7 @@
 import { esc } from "./canvas.mjs";
 
 const stages = {
+  trial: "策略試算",
   ingest: "入庫檢測",
   input: "輸入防護",
   retrieval: "檢索防護",
@@ -17,6 +18,10 @@ const actions = {
   block: "已拒絕",
 };
 const rules = {
+  sample: "合成樣本",
+  av_offline: "防毒檢測不可用",
+  malware: "未通過防毒檢查",
+  classification: "敏感等級管制",
   instruction: "疑似提示指令",
   distribution: "異常交付",
   integrity: "完整性疑慮",

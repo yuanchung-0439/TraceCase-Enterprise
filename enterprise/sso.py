@@ -1,4 +1,4 @@
-"""Single-process OIDC authorization code login for a registered loopback redirect."""
+"""Single-process OIDC authorization code login for a registered origin."""
 
 import base64
 import hashlib
@@ -8,6 +8,8 @@ import ssl
 import time
 from threading import Lock
 from urllib.parse import urlencode, urlsplit
+
+from . import deployment
 
 import httpx
 import jwt
@@ -41,7 +43,14 @@ class BrowserLogin:
         self.exchange = config["token_endpoint"]
         self.redirect = config["redirect_uri"]
         callback = urlsplit(self.redirect)
-        if (
+        self.secure = deployment.production()
+        if self.secure:
+            if (
+                not self.client
+                or self.redirect != deployment.origin() + "/api/sso/callback"
+            ):
+                raise ValueError("正式回呼必須符合 TRACECASE_ORIGIN")
+        elif (
             not self.client
             or callback.hostname not in ("localhost", "127.0.0.1")
             or self.redirect != "http://" + callback.netloc + "/api/sso/callback"
@@ -58,14 +67,14 @@ class BrowserLogin:
                 or url.fragment
             ):
                 raise ValueError("請使用完整 HTTPS 身分服務端點")
-        self.origin = "http://" + callback.netloc
+        self.origin = callback.scheme + "://" + callback.netloc
         self.secret = os.environ.get("TRACECASE_OIDC_SECRET")
         self.pending = {}
         self.sessions = {}
         self.lock = Lock()
 
     def check_host(self, request):
-        if "http://" + request.headers.get("host", "") != self.origin:
+        if request.headers.get("host", "") != urlsplit(self.origin).netloc:
             raise HTTPException(400, "請使用已註冊的登入網址")
 
     def put(self, table, value, ttl):
@@ -95,7 +104,13 @@ class BrowserLogin:
         )
         result = RedirectResponse(self.authorize + "?" + urlencode(params), 303)
         result.set_cookie(
-            ATTEMPT, key, max_age=300, httponly=True, samesite="lax", path="/api/sso"
+            ATTEMPT,
+            key,
+            max_age=300,
+            secure=self.secure,
+            httponly=True,
+            samesite="lax",
+            path="/api/sso",
         )
         return result
 
@@ -164,9 +179,15 @@ class BrowserLogin:
         session = self.put(self.sessions, account, ttl)
         request.scope["actor"] = account
         result = RedirectResponse("/", 303, headers={"Referrer-Policy": "no-referrer"})
-        result.delete_cookie(ATTEMPT, path="/api/sso")
+        result.delete_cookie(ATTEMPT, secure=self.secure, path="/api/sso")
         result.set_cookie(
-            SESSION, session, max_age=ttl, httponly=True, samesite="lax", path="/api"
+            SESSION,
+            session,
+            max_age=ttl,
+            secure=self.secure,
+            httponly=True,
+            samesite="lax",
+            path="/api",
         )
         return result
 
@@ -189,5 +210,5 @@ class BrowserLogin:
         with self.lock:
             self.sessions.pop(request.cookies.get(SESSION), None)
         result = JSONResponse({"ok": True})
-        result.delete_cookie(SESSION, path="/api")
+        result.delete_cookie(SESSION, secure=self.secure, path="/api")
         return result

@@ -26,9 +26,9 @@ from .ledger import (
     record,
     requests,
 )
-from .screen import instruction, normalize, redact, secret
+from . import dlp, governance
 
-POLICY = "document-2"
+POLICY = "document-3"
 ACTIONS = ("allow", "sanitize", "flag", "block")
 trace = ContextVar("tracecase_guard_trace", default=None)
 decisions = Table(
@@ -97,8 +97,9 @@ def save(db, scope, status):
     action = max((step["action"] for step in steps), key=ACTIONS.index)
     db.execute(
         decisions.insert().values(
-            **ctx,
-            policy=POLICY,
+            request_id=ctx["request_id"],
+            steps=steps,
+            policy=POLICY + "." + str(ctx.get("revision", 0)),
             at=now(),
             route=scope["route"].path,
             status=status,
@@ -144,33 +145,43 @@ class Budget:
             self.slots.release()
 
 
+def rules():
+    return (trace.get() or {}).get("rules") or governance.Rules()
+
+
+def checked(value, stage, doc=None, version=None, policy=None):
+    try:
+        cleaned, fields, _ = dlp.analyze(value, policy or rules())
+    except Rejected:
+        note(stage, "block", "scan_failed", doc, version)
+        raise
+    if fields.keys() & {"疑似提示指令", "企業機密詞", "憑證格式"}:
+        rule = "instruction" if "疑似提示指令" in fields else "unsafe_input"
+        note(stage, "block", rule, doc, version)
+        raise Rejected("包含受限內容或指令，請改用文件主題提問", 403)
+    return cleaned
+
+
 def question(raw):
-    value = normalize(raw).strip()
-    if not value or instruction(value) or secret(value):
-        note("input", "block", "instruction" if instruction(value) else "unsafe_input")
-        raise Rejected("查詢包含受限內容或指令，請改用文件主題提問", 403)
-    cleaned = redact(value)
+    cleaned = checked(raw, "input").strip()
+    if not cleaned:
+        raise Rejected("輸入內容無效", 403)
     note("input", "sanitize" if cleaned != raw else "allow", "question")
     return cleaned
 
 
 def passage(raw, doc, version):
-    # Check the entire document before splitting it into overlapping windows.
-    value = normalize(raw)
-    if instruction(value) or secret(value):
-        note("retrieval", "block", "unsafe_source", doc, version)
-        raise Rejected("此版本不得用於索引或問答，請提交已清理的新版", 403)
-    cleaned = redact(value)
+    cleaned = checked(raw, "retrieval", doc, version)
     note(
         "retrieval", "sanitize" if cleaned != raw else "allow", "passage", doc, version
     )
     return cleaned
 
 
-def check_edit(*values):
-    if any(secret(normalize(v)) or instruction(normalize(v)) for v in values):
-        note("tool", "block", "unsafe_edit")
-        raise Rejected("編輯參數包含憑證格式或受限指令", 403)
+def check_edit(*values, policy=None):
+    for value in values:
+        if value:
+            checked(value, "tool", policy=policy)
     note("tool", "allow", "edit")
 
 
@@ -293,7 +304,7 @@ def report(ledger, budget, analyst, action, request_id):
             query = query.where(decisions.c.request_id == request_id)
         rows = [dict(r) for r in db.execute(query).mappings()] if analyst else []
         return dict(
-            policy=POLICY,
+            policy=POLICY + "." + str(governance.current(db)[0]),
             rpm=budget.limit,
             parallel=budget.parallel,
             pending=pending,

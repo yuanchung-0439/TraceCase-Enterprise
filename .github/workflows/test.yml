@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt
-      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+      - run: sudo apt-get update && sudo apt-get install -y file tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra
       - run: python -m unittest discover -s tests
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://postgres:tracecase_ci@localhost:5432/gateway_test
@@ -42,6 +42,7 @@ jobs:
       - run: python -m benchmarks.extensions
       - run: python -m benchmarks.release
       - run: python -m benchmarks.protection
+      - run: python -m benchmarks.governance
       - uses: actions/upload-artifact@v6
         with:
           name: gateway-load
@@ -50,6 +51,7 @@ jobs:
             docs/performance/extensions-core.json
             docs/performance/release-core.json
             docs/performance/protection.json
+            docs/performance/governance.json
       - run: npm ci --ignore-scripts && npm test
       - run: google-chrome --version
       - name: Validate the enterprise design walkthrough
@@ -71,6 +73,7 @@ jobs:
           BROWSER_CHANNEL=chrome FLOW_CHECK=1 node tests/gateway.cjs
           BROWSER_CHANNEL=chrome node tests/platform.cjs
           BROWSER_CHANNEL=chrome node tests/security.cjs
+          BROWSER_CHANNEL=chrome node tests/governance.cjs
       - name: Build desktop launchers and offline deployment guide
         run: |
           python -m pip install Markdown==3.10.2

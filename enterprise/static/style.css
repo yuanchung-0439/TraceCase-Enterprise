@@ -657,3 +657,108 @@ summary {
 .guard-trace .guard-tag {
   margin: 0 9px;
 }
+.policy-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.policy-grid > *,
+.rule-description {
+  background: #f6f9fc;
+  border: 1px solid #dce6ef;
+  padding: 16px;
+  border-radius: 10px;
+  margin: 12px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.policy-grid fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.policy-grid label,
+.policy-grid output {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.policy-grid textarea,
+.policy-grid input,
+.policy-grid select {
+  display: block;
+  width: 100%;
+  background: white;
+  border: 1px solid #c6d5e3;
+  border-radius: 7px;
+  font: inherit;
+  padding: 8px;
+  margin: 5px 0 12px;
+  resize: vertical;
+}
+.policy-grid output {
+  color: #006256;
+  padding: 10px 0;
+  font-weight: 600;
+}
+#map-view code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+}
+.link-map {
+  margin: 20px auto;
+}
+.link-row {
+  display: grid;
+  grid-template-columns: 20% 38% 42%;
+  align-items: center;
+  position: relative;
+  padding: 10px;
+  background: linear-gradient(#aec1cc, #aec1cc) no-repeat center left 15% / 70%
+    2px;
+}
+.link-row b,
+.link-row details,
+.link-row > div {
+  width: 90%;
+  background: white;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.link-row b {
+  background: #1c3851;
+  color: #fff;
+  text-align: center;
+  padding: 8px;
+}
+.link-row details {
+  background: #e7f3f9;
+  padding: 10px;
+  cursor: pointer;
+}
+.link-row button {
+  margin: 3px;
+  background: #edf9f6;
+  color: #066457;
+}
+.link-row .alert,
+.link-row .hold {
+  background: #fff1db;
+  color: #824513;
+}
+@media (max-width: 740px) {
+  .policy-grid,
+  .link-row {
+    grid-template-columns: 1fr;
+  }
+  .link-row {
+    background: none;
+    border-top: 1px solid #ccd7e0;
+    gap: 6px;
+  }
+  .link-row > * {
+    width: 100% !important;
+  }
+}
