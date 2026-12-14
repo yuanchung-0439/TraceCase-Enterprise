@@ -10,4 +10,4 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: node --check web/app.mjs && node --test
+      - run: node --check web/app.mjs && node --test && node scripts/benchmark.mjs
