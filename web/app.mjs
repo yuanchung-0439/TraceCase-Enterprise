@@ -1,122 +1,169 @@
-import { scenarios, actor, task, explore, initial, replay } from './engine.mjs'
+import { assess, criteria, defaults, markdown, paired, pct, statuses, validate } from './assessment.mjs'
 
-const $ = selector => document.querySelector(selector)
-const number = n => n.toLocaleString('en-US')
-let id = 'capacity'
-let count, original, fixed, order, cursor, manual
+const $ = s => document.querySelector(s)
+const num = n => n.toLocaleString('en-US')
+const get = async path => {
+  const res = await fetch(path)
+  if (!res.ok) throw Error('讀取失敗 ' + path)
+  return res.json()
+}
+const packs = new Map()
+let pairs, report, policy = defaults, selectedMonth, view = 'time'
+const range = $('input[type=range]')
+const card = (title, value, note, warn = false) =>
+  `<article class="${warn ? 'warn' : ''}">${title}<strong>${value}</strong><small>${note}</small></article>`
 
-function run() {
-  count = Number($('#count').value)
-  original = explore(id, false, count)
-  fixed = explore(id, true, count)
-  $('#rule').textContent = scenarios[id].rule
-  $('#fix').textContent = '修正方式　' + scenarios[id].fix
-  for (const button of document.querySelectorAll('nav button')) {
-    button.setAttribute('aria-pressed', button.value === id)
+function drawMonths(result) {
+  const months = $('#months')
+  months.replaceChildren()
+  if (!result.monthly) {
+    months.textContent = '驗證期無解，測試期保留。可使用右側門檻進行探索。'
+    $('#detail').replaceChildren()
+    return
   }
-  $('#metrics').innerHTML = [
-    ['完整排程', original.paths], ['原版相異狀態', original.states],
-    ['原版違規排程', original.failures], ['修正版違規排程', fixed.failures]
-  ].map(([label,n]) => '<article>' + label + '<strong>' + number(n) + '</strong></article>').join('')
-  reset(false)
+  const focus = result.monthly.find(m => m.month === selectedMonth) ?? result.monthly[0]
+  for (const m of result.monthly) {
+    const button = document.createElement('button')
+    button.setAttribute('aria-pressed',focus === m)
+    button.className = m.failed.includes('unseen') ? 'red' : ''
+    button.innerHTML = `<span>${m.month}</span><progress max="100" value="${(m.unseen ?? 0)*100}"></progress><b>${pct(m.unseen)}</b>`
+    button.onclick = () => { selectedMonth = m.month; drawMonths(result) }
+    months.append(button)
+  }
+  $('#detail').innerHTML = `<b>${focus.month}　·　${num(focus.total)} 筆</b>
+    <p>未見家族 ${focus.unknown} 筆中誤收 ${focus.unseenAccepted} 筆。自動分類正確率 ${pct(focus.accuracy)}，送審 ${num(focus.deferred)} 筆（${pct(focus.review)}）。</p>
+    <b>${focus.failed.length ? '未達標　'+focus.failed.map(k=>criteria[k]).join('、') : '三項均達標'}</b>`
 }
 
-function reset(custom) {
-  manual = custom
-  order = manual ? [] : [...original.witness]
-  cursor = order.length
+function draw(manual = null) {
+  const pack = packs.get($('#seed').value)
+  const r = assess(pack,policy,manual)
+  $('#meta').textContent = ($('#seed').value === 'custom' ? '匯入資料' : 'BODMAS · MLP') +
+    '　/　' + pack.families + ' 個訓練家族　/　驗證期 ' + r.validationMonths.join('、')
+  const v = $('#verdict')
+  v.className = r.status
+  const o = r.overall
+  const reasons = o ? [...new Set([o,...r.monthly].flatMap(m => m.failed))].map(k=>criteria[k]) : []
+  const message = !o ? r.reason :
+    (manual === null ? '驗證期選定 ' : '手動試算 ') + r.threshold + '%　·　' +
+    (reasons.length ? '全期或單月未達標　' + reasons.join('、') : '測試全期與各月均符合條件')
+  v.innerHTML = '<b>'+statuses[r.status]+'</b><span>'+message+'</span>'
+  $('#metrics').innerHTML = o ? [
+    card('測試樣本',num(o.total),num(o.unknown)+' 筆來自未見家族'),
+    card(criteria.accuracy,pct(o.accuracy),num(o.correct)+' / '+num(o.accepted)+' 筆正確',o.failed.includes('accuracy')),
+    card(criteria.unseen,pct(o.unseen),num(o.unseenAccepted)+' / '+num(o.unknown)+' 筆誤收',o.failed.includes('unseen')),
+    card(criteria.review,pct(o.review),num(o.deferred)+' 筆送審',o.failed.includes('review'))
+  ].join('') : ''
+  drawMonths(r)
+  range.value = r.threshold ?? 90
+  $('output').textContent = r.threshold === undefined ? '未選定' : r.threshold+'%'
+  $('#restore').disabled = manual === null
+  $('#flow').innerHTML = o ? [
+    ['自動採用',o.accepted],['其中已知家族錯判',o.wrong],
+    ['其中未見家族誤收',o.unseenAccepted],['人工複核',o.deferred]
+  ].map(([name,n])=>'<div>'+name+'<b>'+num(n)+'</b></div>').join('') :
+    '移動滑桿檢視不同分數下的結果。'
+  report = markdown(r)
+}
+
+function refresh() {
+  selectedMonth = null
   draw()
-}
-
-function snapshot(frame, title) {
-  const s = frame?.state ?? initial(count)
-  const status = frame?.failed ? '違規' : '符合規則'
-  const extra = id === 'cancel' ? '　' + (s.cancelled ? '已取消' : '未取消') + ' · 取消後啟動 ' + s.late : ''
-  return `<article class="${frame?.failed ? 'bad' : 'ok'}">${title}　·　${status}
-    <strong>${scenarios[id].unit}　${s.total}</strong>
-    ${frame ? '代理 ' + actor(frame.i) + '　' + frame.action : '尚未執行'}${extra}</article>`
-}
-
-function draw() {
-  const a = replay(id, false, count, order)
-  const b = replay(id, true, count, order)
-  $('#mode').textContent = manual ? '手動' : '最短反例'
-  $('#hint').textContent = manual
-    ? '點選代理旁的「＋」安排下一步。從中途新增時，會以新分支取代後續步驟。'
-    : '顯示首次違規所需的最少步驟。空白列代表該代理尚未參與。'
-  $('#lanes').replaceChildren()
-  for (let i = 0; i < count; i++) {
-    const lane = document.createElement('div')
-    const progress = a[cursor-1]?.state.pc[i] ?? 0
-    lane.innerHTML = `<b>${actor(i)}　${task(id,i)}</b><div class="track"></div>`
-    const track = lane.querySelector('.track')
-    for (let j = 0; j < count * 3; j++) {
-      const cell = document.createElement(order[j] === i ? 'button' : 'span')
-      if (order[j] === i) {
-        const phase = a[j].state.pc[i]
-        cell.textContent = ['讀','計','交'][phase-1]
-        cell.title = '步驟 ' + (j+1) + ' · ' + a[j].action
-        cell.className = j >= cursor ? 'future' : cursor === j+1 ? 'active' : ''
-        cell.onclick = () => { cursor = j + 1; draw() }
-      }
-      track.append(cell)
-    }
-    if (manual) {
-      const add = document.createElement('button')
-      add.textContent = '＋'
-      add.setAttribute('aria-label','安排代理 ' + actor(i))
-      add.disabled = progress === 3
-      add.onclick = () => {
-        order = [...order.slice(0,cursor), i]
-        cursor++
-        draw()
-      }
-      lane.append(add)
-    }
-    $('#lanes').append(lane)
-  }
-  $('#prev').disabled = !cursor
-  $('#next').disabled = cursor === order.length
-  $('#undo').hidden = !manual
-  $('#undo').disabled = !order.length
-  $('output').textContent = cursor + ' / ' + order.length
-  $('#compare').innerHTML = snapshot(a[cursor-1], '原版') + snapshot(b[cursor-1], '修正版')
-  $('#rows').replaceChildren()
-  a.forEach((frame,j) => {
+  $('#runs').replaceChildren()
+  for (const [id,pack] of packs) {
+    const r = assess(pack,policy)
     const row = document.createElement('button')
-    row.innerHTML = `<b>${j+1} · ${actor(frame.i)}</b><span>${frame.action}</span><span>${b[j].action}</span>`
-    row.setAttribute('aria-pressed', j+1 === cursor)
-    row.onclick = () => { cursor = j+1; draw() }
-    $('#rows').append(row)
-  })
-  if (!order.length) $('#rows').textContent = '尚無步驟'
+    row.setAttribute('aria-pressed',id === $('#seed').value)
+    row.innerHTML = `<b>${id === 'custom' ? '匯入 · ' : ''}Seed ${r.seed}</b>
+      <span>門檻 ${r.selected < 0 ? '—' : r.selected+'%'}</span>
+      <span>未見誤收 ${pct(r.overall?.unseen)}</span><span>${statuses[r.status]}</span>`
+    row.onclick = () => { $('#seed').value = id; refresh() }
+    $('#runs').append(row)
+  }
 }
 
-for (const [key,spec] of Object.entries(scenarios)) {
-  const button = document.createElement('button')
-  button.textContent = spec.name
-  button.value = key
-  button.onclick = () => { id = key; run() }
-  $('nav').append(button)
+function showPair() {
+  const select = $('#model')
+  const name = select.selectedOptions[0].text
+  const counts = pairs[select.value]
+  const { total, before, after, delta, p } = paired(counts)
+  const test = '精確 McNemar 雙尾檢定 p = ' + p.toPrecision(4)
+  const statement = '同一批 ' + num(total) + ' 張影像，修正 ' + counts.improved + ' 張、退步 ' +
+    counts.regressed + ' 張，淨增加 ' + delta + ' 張正確。'
+  const interpretation = p < 0.05 ? '這批影像的配對差異達到 5% 顯著水準。' : '這批影像不足以支持兩版正確率有差異的結論。'
+  const caveat = '檢定假設樣本對之間獨立。相似變種可能相關，單次訓練也無法反映不同種子下的穩定性。'
+  $('#photo').innerHTML = `<div class="banner"><b>換版結果</b>${statement}</div>
+    <div class="cards">${card('原版正確率',pct(before),name)}${card('新版正確率',pct(after),'ImageNet 微調')}
+    ${card('修正',counts.improved,'原錯 → 新對')}${card('退步',counts.regressed,'原對 → 新錯',true)}</div>
+    <section class="panel"><h2>配對檢定</h2><p>兩版皆正確 ${counts.both} 張，皆錯 ${counts.neither} 張。檢定使用結果不同的 ${counts.improved+counts.regressed} 張。</p>
+    <h3>${test}</h3><p>${interpretation}${caveat}</p></section>`
+  report = ['# Malimg 換版回歸',name + ' → ResNet-18 ImageNet 微調',pct(before)+' → '+pct(after),statement,
+    '兩版皆對 '+counts.both+' 張，皆錯 '+counts.neither+' 張。',test,interpretation,caveat].join('\n\n')
 }
-$('#count').onchange = run
-$('#manual').onclick = () => reset(true)
-$('#witness').onclick = () => reset(false)
-$('#prev').onclick = () => { cursor--; draw() }
-$('#next').onclick = () => { cursor++; draw() }
-$('#undo').onclick = () => { order.pop(); cursor = order.length; draw() }
-$('#export').onclick = () => {
-  const report = { version: 1, id, count, order, cursor, original, fixed,
-    before: replay(id,false,count,order), after: replay(id,true,count,order) }
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(report,null,2)], { type: 'application/json' }))
-  link.download = 'relay-' + id + '.json'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+
+function resetInputs() {
+  for (const key in policy) $('#'+key).value = policy[key]
 }
-run()
-const scenario = location.hash.slice(1)
-if (Object.hasOwn(scenarios, scenario)) {
-  id = scenario
-  run()
+
+function switchView(next) {
+  resetInputs()
+  view = next
+  $('#temporal').hidden = view !== 'time'
+  $('#paired').hidden = view === 'time'
+  for (const key of ['time','images']) $('#'+key).setAttribute('aria-pressed',key === view)
+  $('#notice').textContent = ''
+  if (view === 'images') showPair()
+  else refresh()
 }
+
+function addPack(key,pack) {
+  packs.set(key, validate(pack))
+  if (packs.size > $('#seed').length) $('#seed').add(new Option('',key))
+  const option = [...$('#seed').options].find(opt => opt.value === key)
+  option.textContent = (key === 'custom' ? '匯入 · ' : '') + 'Seed ' + pack.seed
+}
+
+async function init() {
+  for (const seed of ['42','43','44']) addPack(seed, await get('evidence-'+seed+'.json'))
+  pairs = await get('images.json')
+  $('#seed').onchange = refresh
+  $('#time').onclick = () => switchView('time')
+  $('#images').onclick = () => switchView('images')
+  $('#model').onchange = showPair
+  $('form').onsubmit = e => {
+    e.preventDefault()
+    policy = Object.fromEntries(Object.keys(criteria).map(k=>[k,Number($('#'+k).value)]))
+    $('#notice').textContent = ''
+    refresh()
+  }
+  $('form').oninput = () => { $('#notice').textContent = '條件已修改，請按「執行驗收」套用。' }
+  $('#reset').onclick = () => {
+    for (const key in defaults) $('#'+key).value = defaults[key]
+    $('form').requestSubmit()
+  }
+  range.oninput = () => draw(Number(range.value))
+  $('#restore').onclick = () => draw()
+  $('#upload').onclick = () => $('#file').click()
+  $('#file').onchange = async e => {
+    const file = e.target.files[0]
+    if (!file) return
+    try {
+      if (file.size > 2*1024*1024) throw Error('檔案超過 2 MiB')
+      addPack('custom', JSON.parse(await file.text()))
+      resetInputs()
+      $('#seed').value = 'custom'
+      $('#notice').textContent = ''
+      refresh()
+    } catch (error) { $('#notice').textContent = '匯入失敗　'+error.message }
+    finally { e.target.value = '' }
+  }
+  $('#save').onclick = () => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([report],{type:'text/markdown;charset=utf-8'}))
+    link.download = 'malchronos-'+view+'.md'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+  }
+  refresh()
+}
+init().catch(e => { $('#notice').textContent = e.message })

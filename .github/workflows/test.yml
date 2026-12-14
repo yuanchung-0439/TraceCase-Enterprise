@@ -3,11 +3,22 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  workflow-tests:
+  evidence:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: node --check web/review.mjs && node --check web/app.mjs && node --test && node scripts/benchmark.mjs
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: node --check web/app.mjs && node --test
+      - run: python -m unittest discover -s tests
+      - run: python -m py_compile scripts/build_evidence.py
+      - name: Verify expected hold decision for the reference experiment
+        run: |
+          code=0
+          node scripts/verify.mjs web/evidence-42.json > report.md || code=$?
+          test "$code" = 1
+          grep -q '暫緩採用' report.md

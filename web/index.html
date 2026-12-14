@@ -3,35 +3,48 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
-<title>Relay Lab · 代理執行稽核</title>
+<title>MalChronos · 家族分類紅隊演練</title>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="audit.css">
 <header><div class="wrap flex">
-<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#64e1bd" stroke-width="5"><path d="M3 25 14 6h12L15 25M23 25l6-10"/></svg>
-<strong>Relay Lab</strong><span>代理執行稽核</span><a target="_blank" rel="noopener" href="simulator.html">排程演練 ↗</a>
+<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="#64e1bd" stroke-width="3"><path d="M3 24V8l13 13L30 8v16M9 26v-6l7 7 8-7v6"/></svg>
+<strong>MalChronos</strong><span>紅隊驗收台</span>
+<button id="save">↓　匯出報告</button>
 </div></header>
 <main class="wrap">
-<div class="flex intro"><div><h1>哪些工作多跑了一次？</h1>
-<p>匯入執行紀錄，核對重複完成、取消後啟動與並行超額。</p></div>
-<button id="load">↑　匯入 JSONL</button><input type="file" hidden accept=".jsonl,.ndjson" id="file">
-<button id="save">匯出報告</button></div>
-<div class="source flex"><b id="name"></b><a href="example.jsonl" download>下載範例</a>
-<button id="reset" hidden>還原範例</button>
-<label>並行上限 <input type="number" id="limit" min="1" max="10000" value="2"></label></div>
-<p id="error" role="alert"></p>
-<div id="metrics"></div>
-<p id="summary"></p>
+<nav class="flex"><button id="time" aria-pressed="true">01　跨時間壓力測試</button><button id="images" aria-pressed="false">02　模型換版回歸</button></nav>
+<div id="notice" role="alert"></div>
+<section id="temporal">
+<div class="flex intro"><div><h1>哪些家族判定需要人工複核？</h1>
+<p id="meta"></p></div>
+<select id="seed" aria-label="實驗種子"></select>
+<button id="upload">匯入證據</button><input id="file" type="file" accept=".json" hidden></div>
+<form class="panel flex">
+<label>自動分類正確率 ≥ <input type="number" id="accuracy" min="0" max="100" value="95" required> %</label>
+<label>未見家族誤收率 ≤ <input type="number" id="unseen" min="0" max="100" value="15" required> %</label>
+<label>人工複核率 ≤ <input type="number" id="review" min="0" max="100" value="50" required> %</label>
+<button class="primary">執行驗收</button><button type="button" id="reset">預設值</button>
+</form>
+<div id="verdict" role="status"></div>
+<div id="metrics" class="cards"></div>
 <div class="split">
-<section class="panel">
-<div class="flex"><h2>執行紀錄</h2>
-<select id="filter" aria-label="篩選執行紀錄"><option value="all">全部執行</option><option value="flag">僅顯示異常</option><option value="duplicate">重複完成</option><option value="cancel">取消後啟動</option><option value="capacity">並行超額</option><option value="pending">未結束</option></select>
-<input id="query" type="search" placeholder="搜尋工作、代理或執行編號" aria-label="搜尋執行紀錄"></div>
-<div id="list"></div>
-<div class="flex pag"><button id="prev">上一頁</button><output></output><button id="next">下一頁</button></div>
+<section class="panel"><h2>每月壓力測試</h2><p>未見家族被自動歸入已知家族的比例。選取月份檢視分流結果。</p><div id="months"></div><div id="detail"></div></section>
+<section class="panel"><h2>門檻試算</h2><p>分數低於門檻時送交人工。手動試算不改寫正式驗收。</p>
+<div class="flex slider"><output></output><button id="restore">回到驗收結果</button></div>
+<input type="range" min="0" max="100" value="90" aria-label="試算信心門檻">
+<div id="flow"></div>
 </section>
-<section class="panel" id="detail" aria-live="polite"></section>
 </div>
-<footer>紀錄只在本機分析　·　單一運算池　·　時間採 UTC　·　費用採美元</footer>
+<section class="panel"><h2>重複實驗</h2><p>各次訓練共用時間切分，門檻各自在驗證期挑選。點選一列切換實驗。</p><div id="runs"></div></section>
+<details class="panel"><summary>驗收方法與限制</summary>
+<p>每筆取 MLP 最大 softmax 分數。驗證期依序檢查 0 至 100 的整數百分比，選擇符合三項條件且自動採用量最大的門檻。測試全期及每個月均須達標。任何必要比率缺少分母時均不通過。</p>
+<p>未見家族指訓練集沒有的標籤。誤收率的分母為所有未見家族樣本。正確率的分母為自動採用的全部樣本。門檻是演練假設，分數並未校準。調整條件後仍使用相同資料，正式部署前需另留新資料驗證。</p></details>
+</section>
+<section id="paired" hidden>
+<div class="flex intro"><div><h1>新版模型多判對幾張？</h1><p>Malimg · 以相同影像的雜湊值配對，比較 ImageNet 微調版 ResNet-18 與基準模型。</p></div>
+<select id="model" aria-label="基準模型"><option value="resnet_ce">ResNet-18 隨機初始化</option><option value="cnn_ce">CNN</option></select></div>
+<div id="photo"></div>
+</section>
+<footer>MalChronos　/　離線研究資料 · 僅評估惡意程式家族標籤，不判定檔案是否安全</footer>
 </main>
-<script type="module" src="review.mjs"></script>
+<script type="module" src="app.mjs"></script>
 </html>
