@@ -240,3 +240,171 @@ footer {
     width: 100%;
   }
 }
+nav {
+  margin: 16px 0;
+}
+#sync {
+  margin-left: auto;
+}
+.scan {
+  border-left: 3px solid #299389;
+  background: #eff8f7;
+  padding: 10px 14px;
+  margin: 14px 0;
+}
+.scan.L4,
+.scan.L3 {
+  border-color: #cb8025;
+  background: #fff6e5;
+}
+.scan b {
+  margin-right: 8px;
+}
+#operations {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+#queue {
+  max-height: 70vh;
+  overflow: auto;
+}
+.alert {
+  width: 100%;
+  text-align: left;
+  margin-bottom: 7px;
+  line-height: 1.9;
+}
+.alert small {
+  font-size: 12px;
+}
+.alert span {
+  float: right;
+  color: #007769;
+}
+#operations summary {
+  cursor: pointer;
+  color: #44617b;
+  font-size: 14px;
+}
+#question {
+  flex: 1;
+  min-width: 150px;
+}
+#draft {
+  margin-top: 6px;
+  font-size: 12px;
+}
+#filters,
+#report {
+  margin-top: 14px;
+}
+#board {
+  position: relative;
+  margin-top: 16px;
+  background:
+    radial-gradient(#cddfe6 1px, transparent 1px) 0 0/16px 16px,
+    #f6fafd;
+  border: 1px solid #d8e5ea;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.viewport {
+  height: 228px;
+  position: relative;
+  touch-action: none;
+  cursor: grab;
+  overflow: hidden;
+}
+.world,
+.links,
+.node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.links {
+  pointer-events: none;
+  overflow: visible;
+  width: 1px;
+  height: 1px;
+}
+.node {
+  max-width: none;
+  text-align: left;
+  width: 176px;
+  height: 76px;
+  border-left: 4px solid #3276aa;
+  box-shadow: 0 3px 6px #11324010;
+  cursor: move;
+}
+.node.result {
+  border-left-color: #10756d;
+}
+.node b {
+  display: block;
+  font-size: 16px;
+}
+.node span {
+  display: inline-block;
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 105px;
+  text-overflow: ellipsis;
+}
+.node small {
+  float: right;
+  font-size: 12px;
+}
+.zoom {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+}
+.zoom button {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+#finding {
+  background: #e9f6f4;
+  color: #175a53;
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+#evidence {
+  max-height: 240px;
+  overflow: auto;
+}
+#reviewForm textarea {
+  width: 100%;
+  min-height: 90px;
+  border-radius: 8px;
+  border: 1px solid #d0dce5;
+  padding: 12px;
+  margin: 15px 0;
+  font: inherit;
+}
+@media (max-width: 810px) {
+  #operations {
+    grid-template-columns: 1fr;
+  }
+  #queue {
+    max-height: 210px;
+  }
+  .viewport {
+    height: 150px;
+  }
+  #sync {
+    margin: 0;
+  }
+}
+
+#masked pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

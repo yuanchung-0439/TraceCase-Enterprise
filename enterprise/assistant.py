@@ -1,6 +1,7 @@
 """Ollama selects a review task. All historical claims are rendered from the ledger."""
 
 import json
+
 import httpx
 
 TASKS = {
@@ -10,9 +11,24 @@ TASKS = {
 }
 
 
+QUESTIONS = {
+    "endpoint": [
+        "受管端點有相同版本的簽收紀錄嗎？",
+        "端點留存的文件雜湊與核准版本一致嗎？",
+    ],
+    "scope": ["核准的版本與申請內容一致嗎？", "申請人是否仍在授權範圍內？"],
+    "reconcile": [
+        "閘道重啟前有傳輸結尾紀錄嗎？",
+        "能從反向代理核對傳輸時間及位元組數嗎？",
+    ],
+}
+
+
 def suggest(rows, model):
     # Refusal to replay a consumed approval must not hide a prior completed delivery.
-    history = [e for e in rows if e["kind"] != "access.denied"]
+    history = [
+        e for e in rows if e["kind"] != "access.denied" and e["ticket"] is not None
+    ]
     last = history[-1]
     outcome = last["kind"]
     expected = {
@@ -33,7 +49,7 @@ def suggest(rows, model):
         "type": "object",
         "properties": {
             "task": {"type": "string", "enum": list(TASKS)},
-            "question": {"type": "string"},
+            "question": {"type": "string", "enum": QUESTIONS[expected]},
             "event": {"type": "integer", "enum": [e["id"] for e in history]},
         },
         "required": ["task", "event", "question"],
@@ -75,7 +91,11 @@ def suggest(rows, model):
         ):
             result["mode"] = "verified"
             result["model"] = model
-            result["question"] = draft["question"]
+            result["question"] = (
+                draft["question"]
+                if draft["question"] in QUESTIONS[expected]
+                else QUESTIONS[expected][0]
+            )
         else:
             result["mode"] = "rejected"
     except (httpx.HTTPError, ValueError, KeyError, TypeError):

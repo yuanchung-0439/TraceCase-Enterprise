@@ -5,25 +5,38 @@ import json
 import os
 import secrets
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 import uvicorn
-from fastapi import FastAPI, Request, HTTPException, Depends
-from fastapi.responses import JSONResponse, Response
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 
 from .assistant import suggest
+from .cases import Docket
+from .identity import Directory
 from .ledger import Ledger, Rejected
+from .query import execute, plan
+from .seal import signing_key
+from .storage import Bucket
 
 ROLES = {
     "FIN-17": "employee",
     "FIN-18": "employee",
     "MGR-02": "manager",
     "SOC-04": "analyst",
+    "AUD-01": "reviewer",
 }
 MAX = 5 * 1024 * 1024
+
+
+class Grant(BaseModel):
+    recipient: str
+    enable: StrictBool
 
 
 class Application(BaseModel):
@@ -35,6 +48,22 @@ class Application(BaseModel):
 
 class Decision(BaseModel):
     approve: StrictBool
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=1, max_length=240)
+
+
+class Query(BaseModel):
+    group: Literal["all", "approval", "delivery", "refused", "complete"]
+    actor: str = Field(default="", max_length=64)
+
+
+class Change(BaseModel):
+    query: Query | None = None
+    action: Literal["open", "submit", "return", "close"]
+    revision: int = Field(ge=0)
+    note: str = Field(default="", max_length=800)
 
 
 class Delivery(Response):
@@ -107,7 +136,7 @@ class LocalOnly:
                         (b"x-content-type-options", b"nosniff"),
                         (
                             b"content-security-policy",
-                            b"default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+                            b"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
                         ),
                     ]
                 )
@@ -116,17 +145,28 @@ class LocalOnly:
         await self.app(scope, receive, secured)
 
 
-def make_app(url, *, demo=False, tokens=None, model=None):
-    if not demo and (
-        not tokens
-        or set(tokens) != set(ROLES)
-        or len(set(tokens.values())) != len(ROLES)
-        or not all(
-            isinstance(v, str) and len(v) >= 32 and v.isascii() for v in tokens.values()
+def make_app(
+    url, *, demo=False, tokens=None, model=None, key=None, bucket=None, directory=None
+):
+    if directory and (demo or tokens):
+        raise ValueError("身分來源須互斥")
+    roles = directory.roles if directory else ROLES
+    if (
+        not demo
+        and not directory
+        and (
+            not tokens
+            or set(tokens) != set(ROLES)
+            or len(set(tokens.values())) != len(ROLES)
+            or not all(
+                isinstance(v, str) and len(v) >= 32 and v.isascii()
+                for v in tokens.values()
+            )
         )
     ):
-        raise ValueError("請為四個身分設定不同的高熵存取金鑰")
-    ledger = Ledger(url)
+        raise ValueError("請為所有身分設定不同的高熵存取金鑰")
+    ledger = Ledger(url, bucket, directory.units if directory else None)
+    docket = Docket(ledger, key or Ed25519PrivateKey.generate())
     ledger.recover()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(LocalOnly)
@@ -138,7 +178,9 @@ def make_app(url, *, demo=False, tokens=None, model=None):
 
     def who(request: Request):
         auth = request.headers.get("authorization", "")
-        for name in ROLES:
+        if directory:
+            return directory.authenticate(auth)
+        for name in roles:
             if secrets.compare_digest(
                 auth.encode(), ("Bearer " + (name if demo else tokens[name])).encode()
             ):
@@ -147,7 +189,7 @@ def make_app(url, *, demo=False, tokens=None, model=None):
 
     def require(role):
         def check(user=Depends(who)):
-            if ROLES[user] != role:
+            if roles[user] != role:
                 raise HTTPException(403, "此身分無權執行該操作")
             return user
 
@@ -155,11 +197,11 @@ def make_app(url, *, demo=False, tokens=None, model=None):
 
     @app.get("/api/config")
     def config():
-        return {"demo": demo, "model": model}
+        return {"demo": demo, "model": model, "directory": bool(directory)}
 
     @app.get("/api/workspace")
     def workspace(user=Depends(who)):
-        return ledger.view(user, ROLES[user])
+        return ledger.view(user, roles[user])
 
     @app.post("/api/documents")
     async def publish(
@@ -181,6 +223,16 @@ def make_app(url, *, demo=False, tokens=None, model=None):
         if not 0 < len(data) <= MAX:
             raise HTTPException(400, "文件須為 1 byte 至 5 MiB")
         return await run_in_threadpool(ledger.publish, user, name, data, doc, base)
+
+    @app.post("/api/documents/{doc}/{version}/grant")
+    def grant(doc: int, version: int, payload: Grant, user=require("employee")):
+        if roles.get(payload.recipient) != "employee":
+            raise Rejected("請指定員工帳號", 422)
+        return ledger.grant(user, doc, version, **payload.model_dump())
+
+    @app.post("/api/documents/{doc}/{version}/preview")
+    def preview(doc: int, version: int, user=require("employee")):
+        return ledger.preview(user, doc, version)
 
     @app.post("/api/requests")
     def apply(payload: Application, user=require("employee")):
@@ -206,6 +258,44 @@ def make_app(url, *, demo=False, tokens=None, model=None):
             raise Rejected("研判期間狀態已變更，請重新整理")
         return result
 
+    def investigator(user=Depends(who)):
+        if roles[user] not in ("analyst", "reviewer"):
+            raise HTTPException(403, "調查權限不足")
+        return user
+
+    @app.get("/api/alerts")
+    def alerts(user=Depends(investigator)):
+        return docket.queue(roles[user] == "reviewer")
+
+    @app.post("/api/cases/{number}")
+    def action(number: int, payload: Change, user=Depends(investigator)):
+        return docket.change(number, user, roles[user], **payload.model_dump())
+
+    @app.get("/api/cases/{number}")
+    def detail(number: int, user=Depends(investigator)):
+        return docket.get(number, roles[user] == "reviewer")
+
+    @app.post("/api/cases/{number}/plan")
+    def draft(number: int, payload: Question, user=require("analyst")):
+        docket.get(number)
+        return plan(payload.question, model)
+
+    @app.post("/api/cases/{number}/query")
+    def run(number: int, payload: Query, user=Depends(investigator)):
+        item = docket.get(number, roles[user] == "reviewer")
+        return execute(item, **payload.model_dump())
+
+    @app.get("/api/cases/{number}/report")
+    def report(number: int, user=Depends(investigator)):
+        return docket.get(number, roles[user] == "reviewer", export=True)
+
+    @app.get("/canvas.mjs")
+    def canvas():
+        return FileResponse(
+            Path(__file__).resolve().parents[1] / "web" / "canvas.mjs",
+            media_type="text/javascript",
+        )
+
     app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
     return app
 
@@ -219,22 +309,53 @@ def main():
     root = Path("data")
     root.mkdir(exist_ok=True)
     tokens = None
+    directory = None
+    bucket = None
     if args.demo:
         url = "sqlite:///data/demo.sqlite3"
     else:
         url = os.environ.get(
             "TRACECASE_DATABASE_URL", "sqlite:///data/documents.sqlite3"
         )
+        if os.getenv("TRACECASE_BUCKET"):
+            bucket = Bucket(os.environ["TRACECASE_BUCKET"])
+        if os.getenv("TRACECASE_DIRECTORY"):
+            directory = Directory(Path(os.environ["TRACECASE_DIRECTORY"]))
         path = root / "credentials.json"
+    if not args.demo and not directory:
         if not path.exists():
             with os.fdopen(
                 os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
             ) as f:
                 json.dump({k: secrets.token_urlsafe(32) for k in ROLES}, f, indent=2)
         tokens = json.loads(path.read_text())
+        if set(tokens) == set(ROLES) - {"AUD-01"}:
+            tokens["AUD-01"] = secrets.token_urlsafe(32)
+            with os.fdopen(
+                os.open(
+                    root / "credentials.new",
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                    0o600,
+                ),
+                "w",
+            ) as f:
+                json.dump(tokens, f, indent=2)
+            (root / "credentials.new").replace(path)
+    signing = root / ("demo" if args.demo else "gateway")
+    signing.mkdir(exist_ok=True, mode=0o700)
     uvicorn.run(
-        make_app(url, demo=args.demo, tokens=tokens, model=args.model),
-        host="127.0.0.1",
+        make_app(
+            url,
+            demo=args.demo,
+            tokens=tokens,
+            model=args.model,
+            key=signing_key(signing),
+            directory=directory,
+            bucket=bucket,
+        ),
+        host="0.0.0.0"
+        if os.getenv("TRACECASE_CONTAINER") == "1" and not args.demo
+        else "127.0.0.1",
         port=args.port,
         access_log=False,
         proxy_headers=False,

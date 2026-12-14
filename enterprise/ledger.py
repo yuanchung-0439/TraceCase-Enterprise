@@ -1,11 +1,13 @@
 """Single-organization document operations. State changes and their evidence share a transaction."""
 
 import hashlib
-from contextlib import contextmanager
-from datetime import datetime, timezone
 import time
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
+from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import (
+    JSON,
     Column,
     ForeignKey,
     Integer,
@@ -15,9 +17,13 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
     create_engine,
+    delete,
     select,
+    text,
     update,
 )
+
+from .inspection import inspect
 
 meta = MetaData()
 docs = Table(
@@ -36,6 +42,14 @@ files = Table(
     Column("digest", String, nullable=False),
     Column("size", Integer, nullable=False),
     Column("body", LargeBinary, nullable=False),
+)
+scans = Table(
+    "tc_inspections",
+    meta,
+    Column("doc", Integer, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("result", JSON, nullable=False),
+    Column("object_key", String),
 )
 requests = Table(
     "tc_requests",
@@ -64,6 +78,33 @@ events = Table(
     Column("bytes", Integer),
     Column("reason", String),
 )
+grants = Table(
+    "tc_grants",
+    meta,
+    Column("doc", ForeignKey(docs.c.id), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("recipient", String, primary_key=True),
+)
+previews = Table(
+    "tc_previews",
+    meta,
+    Column("doc", ForeignKey(docs.c.id), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("lines", JSON, nullable=False),
+)
+alerts = Table(
+    "tc_alerts",
+    meta,
+    Column("id", ForeignKey(events.c.id), primary_key=True, autoincrement=False),
+    Column("rule", String, nullable=False),
+    Column("linked", JSON, nullable=False),
+)
+cases = Table(
+    "tc_reviews",
+    meta,
+    Column("id", ForeignKey(alerts.c.id), primary_key=True, autoincrement=False),
+    Column("envelope", JSON, nullable=False),
+)
 TTL = 900
 
 
@@ -74,9 +115,14 @@ class Rejected(Exception):
 
 
 def record(db, user, kind, doc, version, ticket=None, size=None, reason=None):
-    db.execute(
+    if kind == "transfer.completed" and db.dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:actor))"), {"actor": user}
+        )
+    now = datetime.now(timezone.utc)
+    event = db.execute(
         events.insert().values(
-            at=datetime.now(timezone.utc).isoformat(),
+            at=now.isoformat(),
             actor=user,
             kind=kind,
             doc=doc,
@@ -84,6 +130,50 @@ def record(db, user, kind, doc, version, ticket=None, size=None, reason=None):
             ticket=ticket,
             bytes=size,
             reason=reason,
+        )
+    ).inserted_primary_key[0]
+    rule = {
+        "access.denied": "拒絕存取",
+        "transfer.unknown": "傳輸缺少結尾",
+        "transfer.interrupted": "傳輸中斷",
+        "approval.invalidated": "版本失效",
+    }.get(kind)
+    linked = []
+    if kind == "transfer.completed":
+        scan = db.scalar(
+            select(scans.c.result).where(scans.c.doc == doc, scans.c.version == version)
+        )
+        if scan and scan["level"] in ("L3", "L4"):
+            rule = "敏感文件交付"
+        recent = db.scalars(
+            select(events.c.id)
+            .where(
+                events.c.actor == user,
+                events.c.kind == kind,
+                events.c.at >= (now - timedelta(minutes=10)).isoformat(),
+            )
+            .order_by(events.c.id.desc())
+            .limit(3)
+        ).all()
+        if len(recent) == 3:
+            rule = "十分鐘內交付三次"
+            linked = sorted(recent)
+    if rule:
+        db.execute(alerts.insert().values(id=event, rule=rule, linked=linked))
+
+
+def allowed(db, row, user, units):
+    if row.owner == user:
+        return True
+    if units and (row.owner not in units or units[row.owner] != units[user]):
+        return False
+    return bool(
+        db.scalar(
+            select(grants.c.doc).where(
+                grants.c.doc == row.id,
+                grants.c.version == row.version,
+                grants.c.recipient == user,
+            )
         )
     )
 
@@ -114,7 +204,9 @@ def ticket(db, key):
 
 
 class Ledger:
-    def __init__(self, url):
+    def __init__(self, url, bucket=None, units=None):
+        self.units = units
+        self.bucket = bucket
         self.engine = create_engine(
             url, connect_args={"timeout": 15} if url.startswith("sqlite") else {}
         )
@@ -129,6 +221,9 @@ class Ledger:
 
     def publish(self, user, name, body, doc=None, base=None):
         digest = hashlib.sha256(body).hexdigest()
+        result = inspect(name, body)
+        if result["level"] == "未判定" or "私密金鑰" in result["fields"]:
+            raise Rejected("無法完成檢測或含有私密金鑰，禁止發布", 422)
         with self.write() as db:
             if doc is None:
                 version = 1
@@ -169,17 +264,115 @@ class Ledger:
                         reason="version_changed",
                     )
             db.execute(
+                previews.insert().values(
+                    doc=doc, version=version, lines=result.pop("preview")
+                )
+            )
+            try:
+                pointer = self.bucket.put(body) if self.bucket else None
+            except (BotoCoreError, ClientError) as exc:
+                raise Rejected("文件儲存失敗", 503) from exc
+            db.execute(
+                scans.insert().values(
+                    doc=doc, version=version, result=result, object_key=pointer
+                )
+            )
+            db.execute(
                 files.insert().values(
-                    doc=doc, version=version, digest=digest, body=body, size=len(body)
+                    doc=doc,
+                    version=version,
+                    digest=digest,
+                    body=b"" if pointer else body,
+                    size=len(body),
                 )
             )
             record(db, user, "version.published", doc, version, size=len(body))
             return dict(doc=doc, version=version, digest=digest)
 
+    def grant(self, user, doc, version, recipient, enable):
+        with self.write() as db:
+            row = document(db, doc)
+            if (
+                row.owner != user
+                or recipient == user
+                or (self.units and self.units[user] != self.units[recipient])
+            ):
+                raise Rejected("僅能授權同單位其他員工", 403)
+            if row.version != version:
+                raise Rejected("版本已更新")
+            if allowed(db, row, recipient, self.units) == enable:
+                raise Rejected("授權狀態已更新")
+            if enable:
+                db.execute(
+                    grants.insert().values(
+                        doc=doc, version=version, recipient=recipient
+                    )
+                )
+            else:
+                db.execute(
+                    delete(grants).where(
+                        grants.c.doc == doc,
+                        grants.c.version == version,
+                        grants.c.recipient == recipient,
+                    )
+                )
+                pending = db.scalars(
+                    select(requests.c.id).where(
+                        requests.c.doc == doc,
+                        requests.c.version == version,
+                        requests.c.owner == recipient,
+                        requests.c.status.in_(["pending", "approved"]),
+                    )
+                ).all()
+                for key in pending:
+                    db.execute(
+                        update(requests)
+                        .where(requests.c.id == key)
+                        .values(status="invalidated")
+                    )
+                    record(
+                        db,
+                        user,
+                        "approval.invalidated",
+                        doc,
+                        version,
+                        key,
+                        reason="grant_revoked",
+                    )
+            record(
+                db,
+                user,
+                "grant.added" if enable else "grant.revoked",
+                doc,
+                version,
+                reason=recipient,
+            )
+            return {"granted": enable}
+
+    def preview(self, user, doc, version):
+        with self.write() as db:
+            row = document(db, doc)
+            if not allowed(db, row, user, self.units):
+                raise Rejected("無權預覽", 403)
+            if row.version != version:
+                raise Rejected("版本已更新")
+            lines = db.scalar(
+                select(previews.c.lines).where(
+                    previews.c.doc == doc, previews.c.version == version
+                )
+            )
+            if not lines:
+                raise Rejected("此版本無法預覽")
+            record(db, user, "preview.masked", doc, version)
+            return dict(
+                lines=lines,
+                watermark=f"{user} · DOC-{doc} v{version} · {datetime.now(timezone.utc).isoformat()}",
+            )
+
     def request(self, user, doc, version, purpose, nonce):
         with self.write() as db:
             row = document(db, doc)
-            if row.owner != user:
+            if not allowed(db, row, user, self.units):
                 raise Rejected("無權申請此文件", 403)
             prior = (
                 db.execute(
@@ -212,9 +405,19 @@ class Ledger:
     def decide(self, user, key, approve):
         with self.write() as db:
             doc, r = ticket(db, key)
+            if self.units and (
+                r.owner not in self.units
+                or self.units[r.owner] != self.units[user]
+                or self.units.get(doc.owner) != self.units[user]
+            ):
+                raise Rejected("不可跨單位簽核", 403)
             if r.owner == user:
                 raise Rejected("不可自批", 403)
-            if r.status != "pending" or r.version != doc.version:
+            if (
+                r.status != "pending"
+                or r.version != doc.version
+                or not allowed(db, doc, r.owner, self.units)
+            ):
                 raise Rejected("申請非待審狀態或版本已變更")
             status = "approved" if approve else "denied"
             db.execute(
@@ -235,7 +438,11 @@ class Ledger:
             reason = None
             if r.owner != user:
                 reason = "wrong_owner"
-            elif r.status != "approved" or r.version != doc.version:
+            elif (
+                r.status != "approved"
+                or r.version != doc.version
+                or not allowed(db, doc, user, self.units)
+            ):
                 reason = "not_approved"
             elif r.expires <= time.time():
                 reason = "expired"
@@ -254,16 +461,32 @@ class Ledger:
                     .mappings()
                     .one()
                 )
-                if hashlib.sha256(data.body).hexdigest() != data.digest:
+                pointer = db.scalar(
+                    select(scans.c.object_key).where(
+                        scans.c.doc == r.doc, scans.c.version == r.version
+                    )
+                )
+                body = data.body
+                if pointer:
+                    try:
+                        if not self.bucket:
+                            raise OSError()
+                        body = self.bucket.read(pointer, data.size)
+                    except (BotoCoreError, ClientError, OSError):
+                        reason = "storage_unavailable"
+                if reason is None and (
+                    len(body) != data.size
+                    or hashlib.sha256(body).hexdigest() != data.digest
+                ):
                     reason = "integrity_error"
-                else:
+                if not reason:
                     db.execute(
                         update(requests)
                         .where(requests.c.id == key)
                         .values(status="streaming")
                     )
                     record(db, user, "transfer.started", r.doc, r.version, key)
-                    return doc.name, data.body
+                    return doc.name, body
             record(db, user, "access.denied", r.doc, r.version, key, reason=reason)
         # Persist refusal before returning the error.
         raise Rejected("下載遭拒，請檢查申請狀態、版本及效期", 403)
@@ -306,17 +529,63 @@ class Ledger:
                 )
 
     def view(self, user, role):
-        d = select(docs, files.c.size, files.c.digest).join(
-            files, (files.c.doc == docs.c.id) & (files.c.version == docs.c.version)
+        d = (
+            select(docs, files.c.size, files.c.digest, scans.c.result.label("scan"))
+            .join(
+                files, (files.c.doc == docs.c.id) & (files.c.version == docs.c.version)
+            )
+            .outerjoin(
+                scans, (scans.c.doc == docs.c.id) & (scans.c.version == docs.c.version)
+            )
         )
-        r = select(requests)
+        r = select(requests, scans.c.result.label("scan")).outerjoin(
+            scans,
+            (scans.c.doc == requests.c.doc) & (scans.c.version == requests.c.version),
+        )
+        if role == "reviewer":
+            return dict(user=user, role=role, documents=[], requests=[])
+        if role == "manager" and self.units:
+            group = [
+                name for name, unit in self.units.items() if unit == self.units[user]
+            ]
+            d = d.where(docs.c.owner.in_(group))
+            r = r.where(
+                requests.c.owner.in_(group),
+                requests.c.doc.in_(select(docs.c.id).where(docs.c.owner.in_(group))),
+            )
         if role == "employee":
-            d = d.where(docs.c.owner == user)
+            shared = (
+                select(grants.c.doc)
+                .where(
+                    grants.c.doc == docs.c.id,
+                    grants.c.version == docs.c.version,
+                    grants.c.recipient == user,
+                )
+                .exists()
+            )
+            if self.units:
+                shared = shared & docs.c.owner.in_(
+                    [
+                        name
+                        for name, unit in self.units.items()
+                        if unit == self.units[user]
+                    ]
+                )
+            d = d.where((docs.c.owner == user) | shared)
             r = r.where(requests.c.owner == user)
         with self.engine.connect() as db:
             documents = [
                 dict(row) for row in db.execute(d.order_by(docs.c.id.desc())).mappings()
             ]
+            if role == "employee":
+                by_id = {d["id"]: d for d in documents if d["owner"] == user}
+                for d in by_id.values():
+                    d["recipients"] = []
+                for grant in db.execute(
+                    select(grants).where(grants.c.doc.in_(list(by_id)))
+                ).mappings():
+                    if by_id[grant.doc]["version"] == grant.version:
+                        by_id[grant.doc]["recipients"].append(grant.recipient)
             applications = []
             for row in db.execute(r.order_by(requests.c.id.desc())).mappings():
                 item = dict(row)
@@ -352,4 +621,15 @@ class Ledger:
                 .mappings()
                 .one()
             )
-            return [dict(published), *rows]
+            other = db.execute(
+                select(events).where(
+                    events.c.doc == first["doc"],
+                    events.c.version == first["version"],
+                    events.c.kind.in_(
+                        ["grant.added", "grant.revoked", "preview.masked"]
+                    ),
+                )
+            ).mappings()
+            return sorted(
+                [dict(published), *rows, *map(dict, other)], key=lambda row: row["id"]
+            )

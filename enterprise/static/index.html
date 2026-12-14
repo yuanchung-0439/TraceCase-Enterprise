@@ -23,6 +23,7 @@
         <option value="FIN-18">FIN-18　財務專員</option>
         <option value="MGR-02">MGR-02　審批主管</option>
         <option value="SOC-04">SOC-04　資安分析師</option>
+        <option value="AUD-01">AUD-01　稽核覆核人</option>
       </select>
       <button id="logout" hidden>登出</button>
     </div>
@@ -50,14 +51,22 @@
         ><input id="file" type="file" accept=".pdf,.txt,.xlsx,.csv" hidden />
       </div>
       <div id="tip"></div>
-      <div id="stats"></div>
-      <div class="grid">
-        <div class="panel" id="list"></div>
-        <div class="panel" id="info"></div>
+      <nav class="line" hidden>
+        <button id="activity">交付紀錄</button
+        ><button id="alerts">告警與案件</button><small id="sync"></small>
+      </nav>
+      <section id="operations" hidden></section>
+      <div id="regular">
+        <div id="stats"></div>
+        <div class="grid">
+          <div class="panel" id="list"></div>
+          <div class="panel" id="info"></div>
+        </div>
       </div>
     </section>
     <footer>
-      本機工作區　·　事件時間 UTC　·　只使用可信任的測試文件，尚未啟用檔案掃描。
+      本機工作區　·　事件時間
+      UTC　·　只使用可信任的測試文件，敏感欄位比對無法取代病毒掃描。
     </footer>
   </main>
   <script type="module" src="app.mjs"></script>

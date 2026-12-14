@@ -1,3 +1,4 @@
+import { operations, classification } from "./operations.mjs";
 const $ = (id) => document.querySelector(id);
 const esc = (s) =>
   String(s ?? "").replace(
@@ -19,6 +20,9 @@ const states = {
   unknown: "結尾未知",
 };
 const labels = {
+  "grant.added": "開放申請",
+  "grant.revoked": "撤回申請權限",
+  "preview.masked": "遮罩預覽",
   "version.published": "發布文件",
   "download.requested": "申請下載",
   "approval.approved": "核准單次下載",
@@ -82,7 +86,9 @@ function save(name, blob) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
+const desk = operations({ api, save, labels });
 function clear() {
+  desk.clear();
   token = "";
   epoch++;
   selection = versionTarget = workspace = null;
@@ -106,13 +112,18 @@ async function refresh() {
     employee: "我的文件",
     manager: "下載申請簽核",
     analyst: "交付證據調查",
+    reviewer: "案件覆核",
   }[role];
   $("#tip").textContent = {
     employee:
       "上傳後提出申請。每份核准綁定目前版本，有效 15 分鐘，只能下載一次。",
     manager: "核對申請用途與文件版本。核准後仍須由申請人完成下載。",
+    reviewer:
+      "核對封存事件、引用及調查意見。退回需附原因，結案後可下載簽章報告。",
     analyst: "核對申請、簽核與傳輸結果。主機送出回應不能證明文件已被外傳。",
   }[role];
+  desk.show(role);
+  if (role === "reviewer") return;
   $("#stats").innerHTML = [
     ["受管文件", documents.length],
     ["待簽核", requests.filter((r) => r.status === "pending").length],
@@ -136,7 +147,7 @@ async function refresh() {
       $("#sample").onclick = () =>
         publish(
           new File(
-            ["department,month,amount\nDemo,2026-11,80000\n"],
+            ["department,month,salary\nDemo,2026-11,80000\n"],
             "Payroll-demo.csv",
           ),
         );
@@ -159,7 +170,7 @@ async function refresh() {
       " · v" +
       row.version +
       "　" +
-      d.owner +
+      (r?.owner ?? d.owner) +
       (r ? "　/　申請 #" + r.id : "") +
       "</small></div><span>" +
       (r ? states[r.status] : "尚未申請") +
@@ -193,10 +204,11 @@ function details(d, r, staff) {
         d.digest +
         "</code>"
       : "<small>申請人 " +
-        d.owner +
+        r.owner +
         "　/　目前版本 v" +
         d.version +
         "</small>") +
+    classification(staff ? d.scan : r.scan) +
     (r
       ? "<h3>申請 #" +
         r.id +
@@ -217,13 +229,32 @@ function details(d, r, staff) {
         new Date(r.expires * 1000).toISOString() +
         "</p>" +
         button("get", "下載一次", true);
-    box.innerHTML +=
-      '<div class="line">' +
-      button("replace", "上傳同名新版本") +
-      "</div><p>升版後，舊版待簽及已核准申請會失效。</p>";
-    $("#replace").onclick = () => {
-      versionTarget = d;
-      $("#file").click();
+    const path = `documents/${d.id}/${d.version}/`;
+    box.innerHTML += `<div class="line">${button("preview", "遮罩預覽")}${d.owner === workspace.user ? button("replace", "上傳同名新版本") : ""}</div><div id="masked"></div>`;
+    if (d.owner === workspace.user) {
+      box.innerHTML += `<h3>開放同單位申請</h3><p>僅適用目前版本。下載仍須主管簽核，撤回會使未使用的授權失效。</p>
+        <form id="share" class="line"><input placeholder="員工帳號，例如 FIN-18" required maxlength="64"><button>開放申請</button></form>
+        ${d.recipients.map((id) => `<div class="line">${esc(id)}<button data-revoke="${esc(id)}">撤回</button></div>`).join("")}`;
+      $("#replace").onclick = () => {
+        versionTarget = d;
+        $("#file").click();
+      };
+      async function grant(recipient, enable) {
+        await api(path + "grant", { recipient, enable });
+        await refresh();
+      }
+      $("#share").onsubmit = (e) => {
+        e.preventDefault();
+        grant($("#share input").value.trim(), true);
+      };
+      box
+        .querySelectorAll("[data-revoke]")
+        .forEach((b) => (b.onclick = () => grant(b.dataset.revoke, false)));
+    }
+    $("#preview").onclick = async () => {
+      const output = $("#masked");
+      const data = await api(path + "preview", {});
+      output.innerHTML = `<div class="note"><small>前六行結構 · 僅保留白名單欄位名稱</small><pre>${esc(data.lines.join("\n"))}</pre><small>${esc(data.watermark)}</small></div>`;
     };
     if ($("#apply")) {
       const nonce = crypto.randomUUID();
@@ -272,10 +303,11 @@ async function investigate(r) {
     "<h2>申請 #" +
     r.id +
     " · 證據時間軸</h2>" +
+    classification(r.scan) +
     rows
       .map(
         (e) =>
-          `<div class="event"><b>E${e.id}　${labels[e.kind]}</b>　${e.bytes === null ? "" : e.bytes + " B"}<small>${e.at.slice(0, 19).replace("T", " ")}　·　${e.actor}　·　v${e.version}</small></div>`,
+          `<div class="event"><b>E${e.id}　${labels[e.kind]}</b>　${e.bytes === null ? "" : e.bytes + " B"}<small>${e.at.slice(0, 19).replace("T", " ")}　·　${esc(e.actor)}　·　v${e.version}　${esc(e.reason)}</small></div>`,
       )
       .join("") +
     '<div class="line">' +
@@ -347,7 +379,13 @@ async function init() {
   config = await fetch("/api/config").then((r) => r.json());
   $("#env").textContent = config.demo
     ? "演練庫 · 可切換角色，限合成資料"
-    : "個人金鑰模式";
+    : config.directory
+      ? "企業權杖"
+      : "個人金鑰模式";
+  if (config.directory) {
+    $("#login p").textContent = "請輸入企業身分服務核發的 API 存取權杖。";
+    $("#login input").placeholder = "存取權杖";
+  }
   $("#refresh").onclick = refresh;
   $("#identity").hidden = !config.demo;
   $("#identity").onchange = () => {

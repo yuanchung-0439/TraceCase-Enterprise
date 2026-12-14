@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!enterprise/
+!enterprise/**
+!web/
+web/*
+!web/canvas.mjs
+**/__pycache__/
