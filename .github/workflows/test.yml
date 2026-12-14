@@ -33,6 +33,7 @@ jobs:
       - run: python -m benchmarks.run
       - run: python -m benchmarks.extensions
       - run: python -m benchmarks.release
+      - run: python -m benchmarks.protection
       - uses: actions/upload-artifact@v6
         with:
           name: gateway-load
@@ -40,6 +41,7 @@ jobs:
             docs/performance/core.json
             docs/performance/extensions-core.json
             docs/performance/release-core.json
+            docs/performance/protection.json
       - run: npm ci --ignore-scripts && npm test
       - run: google-chrome --version
       - name: Validate the enterprise design walkthrough
@@ -60,3 +62,4 @@ jobs:
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8094/api/config
           BROWSER_CHANNEL=chrome FLOW_CHECK=1 node tests/gateway.cjs
           BROWSER_CHANNEL=chrome node tests/platform.cjs
+          BROWSER_CHANNEL=chrome node tests/security.cjs

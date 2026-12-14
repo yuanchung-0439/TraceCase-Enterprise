@@ -14,7 +14,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import create_engine, func, select, update
 
 from enterprise.archive import export, fetch, recover, replicate
-from enterprise.ledger import Ledger, docs, events, files, jobs
+from enterprise.ledger import Ledger, Rejected, docs, events, files, jobs
+from enterprise import security
 from enterprise.storage import Bucket
 
 base = "http://127.0.0.1:8093/api/"
@@ -143,6 +144,11 @@ def check():
     with ThreadPoolExecutor(4) as pool:
         stats["metrics_ms"] = list(pool.map(metrics, range(32)))
 
+    held = post(
+        "security/holds", "SOC-04", json=dict(doc=1, version=2, reason="integrity")
+    )
+    assert held["state"] == "held"
+
     def drill(i):
         start = time.monotonic()
         ident = uuid4().hex[:10]
@@ -178,6 +184,24 @@ def check():
                         b"salary verified edition",
                         None,
                     )
+            # Object verification must not silently re-enable employee access.
+            try:
+                restored.preview("FIN-17", 1, 2)
+            except Rejected as exc:
+                assert exc.status == 403
+            else:
+                raise AssertionError("restored hold was not enforced")
+            with restored.engine.connect() as db:
+                assert security.active(db, 1) == held["id"]
+                assert db.scalar(
+                    select(security.decisions.c.id).where(
+                        security.decisions.c.route == "/api/security/holds"
+                    )
+                )
+            security.release(
+                restored, "AUD-01", held["id"], security.Release(resolution="verified")
+            )
+            assert restored.preview("FIN-17", 1, 2)["lines"]
             assert restored.publish("FIN-17", "post.txt", b"next")["doc"] == 9
             restored.engine.dispose()
             target.dispose()
@@ -185,6 +209,7 @@ def check():
 
     with ThreadPoolExecutor(2) as pool:
         stats["recovery_ms"] = list(pool.map(drill, range(4)))
+    stats["verified_restored_holds"] = len(stats["recovery_ms"])
     print(json.dumps(stats, indent=2))
 
 
