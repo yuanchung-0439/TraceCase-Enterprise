@@ -1,6 +1,11 @@
 """Check local launcher readiness and operator-only credential output."""
 
 import io
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +15,38 @@ from enterprise import desktop
 class Launcher(unittest.TestCase):
     def setUp(self):
         self.keys = {name: "test-key-" + name for name in desktop.ACCOUNTS}
+
+    @unittest.skipUnless(shutil.which("sh") and os.name == "posix", "POSIX staging")
+    def test_staged_build_contains_gateway_imports(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in (
+                "Dockerfile",
+                ".dockerignore",
+                "compose.yaml",
+                "requirements.txt",
+            ):
+                shutil.copy(name, root / name)
+            for name in ("enterprise", "web", "guard", "ops", "scripts"):
+                shutil.copytree(
+                    name, root / name, ignore=shutil.ignore_patterns("__pycache__")
+                )
+            docker = root / "docker"
+            docker.write_text("""#!/bin/sh
+set -eu
+test -s guard/fusion.py
+test -f guard/__init__.py
+test -s enterprise/static/governance.mjs
+test -s enterprise/dlp.py
+test ! -d data
+""")
+            docker.chmod(0o700)
+            subprocess.run(
+                ["sh", "scripts/stack.sh", "config"],
+                cwd=root,
+                env={**os.environ, "PATH": folder + ":" + os.environ["PATH"]},
+                check=True,
+            )
 
     def test_login_requires_interactive_terminal(self):
         with (
