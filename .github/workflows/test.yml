@@ -32,12 +32,14 @@ jobs:
           TEST_POSTGRES_URL: postgresql+psycopg://postgres:tracecase_ci@localhost:5432/gateway_test
       - run: python -m benchmarks.run
       - run: python -m benchmarks.extensions
+      - run: python -m benchmarks.release
       - uses: actions/upload-artifact@v6
         with:
           name: gateway-load
           path: |
             docs/performance/core.json
             docs/performance/extensions-core.json
+            docs/performance/release-core.json
       - run: npm ci --ignore-scripts && npm test
       - run: google-chrome --version
       - name: Validate the enterprise design walkthrough
@@ -57,3 +59,4 @@ jobs:
           trap 'kill "$pid"' EXIT
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8094/api/config
           BROWSER_CHANNEL=chrome FLOW_CHECK=1 node tests/gateway.cjs
+          BROWSER_CHANNEL=chrome node tests/platform.cjs
