@@ -8,12 +8,18 @@ if [ ! -f data/stack.env ]; then
   (set -C
    printf 'PG_SECRET=%s\nOBJECT_SECRET=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > data/stack.env)
 fi
+for var in METRICS_SECRET DASHBOARD_SECRET; do
+  if ! grep -q "^$var=" data/stack.env; then
+    printf '%s=%s\n' "$var" "$(openssl rand -hex 24)" >> data/stack.env
+  fi
+done
 umask 022
 stage=$(mktemp -d /tmp/tracecase.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 cp Dockerfile .dockerignore compose.yaml requirements.txt "$stage/"
 mkdir -p "$stage/enterprise" "$stage/web"
 cp enterprise/*.py enterprise/*requirements.txt "$stage/enterprise/"
+cp -R ops "$stage/"
 cp -R enterprise/static "$stage/enterprise/"
 cp web/canvas.mjs "$stage/web/"
 envfile="$PWD/data/stack.env"

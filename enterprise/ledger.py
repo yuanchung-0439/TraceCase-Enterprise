@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     ForeignKey,
     Integer,
@@ -26,6 +27,14 @@ from sqlalchemy import (
 from .inspection import inspect
 
 meta = MetaData()
+bindings = Table(
+    "tc_directory",
+    meta,
+    Column("account", String, primary_key=True),
+    Column("subject", String, unique=True, nullable=False),
+    Column("role", String),
+    Column("unit", String),
+)
 docs = Table(
     "tc_documents",
     meta,
@@ -104,6 +113,14 @@ cases = Table(
     meta,
     Column("id", ForeignKey(alerts.c.id), primary_key=True, autoincrement=False),
     Column("envelope", JSON, nullable=False),
+)
+filing = Table(
+    "tc_filing",
+    meta,
+    Column("doc", ForeignKey(docs.c.id), primary_key=True),
+    Column("folder", String, nullable=False),
+    Column("locked", Boolean, nullable=False),
+    Column("trashed", Boolean, nullable=False),
 )
 tags = Table(
     "tc_tags",
@@ -197,7 +214,9 @@ def record(db, user, kind, doc, version, ticket=None, size=None, reason=None):
 def allowed(db, row, user, units):
     if row.owner == user:
         return True
-    if units and (row.owner not in units or units[row.owner] != units[user]):
+    if units is not None and (
+        row.owner not in units or units[row.owner] != units.get(user)
+    ):
         return False
     return bool(
         db.scalar(
@@ -210,7 +229,7 @@ def allowed(db, row, user, units):
     )
 
 
-def document(db, doc):
+def document(db, doc, *, include_trash=False, editing=False):
     row = (
         db.execute(select(docs).where(docs.c.id == doc).with_for_update())
         .mappings()
@@ -218,6 +237,11 @@ def document(db, doc):
     )
     if not row:
         raise Rejected("找不到文件", 404)
+    status = db.execute(select(filing).where(filing.c.doc == doc)).mappings().first()
+    if status and status.trashed and not include_trash:
+        raise Rejected("文件已移入回收桶", 409)
+    if status and status.locked and editing:
+        raise Rejected("文件已鎖定")
     return row
 
 
@@ -226,7 +250,7 @@ def ticket(db, key):
     if not req:
         raise Rejected("找不到申請", 404)
     # Always lock document before request, including during publication of a new version.
-    doc = document(db, req.doc)
+    doc = document(db, req.doc, include_trash=True)
     req = (
         db.execute(select(requests).where(requests.c.id == key).with_for_update())
         .mappings()
@@ -251,7 +275,7 @@ class Ledger:
                 db.exec_driver_sql("BEGIN IMMEDIATE")
             yield db
 
-    def publish(self, user, name, body, doc=None, base=None, job=None):
+    def publish(self, user, name, body, doc=None, base=None, job=None, claim=None):
         digest = hashlib.sha256(body).hexdigest()
         result = inspect(name, body)
         if result["level"] == "未判定" or "私密金鑰" in result["fields"]:
@@ -263,11 +287,25 @@ class Ledger:
                     docs.insert().values(owner=user, name=name, version=1)
                 ).inserted_primary_key[0]
             else:
-                row = document(db, doc)
+                row = document(db, doc, editing=True)
                 if row.owner != user:
                     raise Rejected("非文件擁有者", 403)
                 if base != row.version or row.name != name:
                     raise Rejected("版本已更新或檔名不符，請重新整理")
+                if job is not None:
+                    current = (
+                        db.execute(
+                            select(jobs).where(jobs.c.id == job).with_for_update()
+                        )
+                        .mappings()
+                        .one()
+                    )
+                    if (
+                        not claim
+                        or current.state != "running"
+                        or current.params.get("claim") != claim
+                    ):
+                        raise Rejected("工作租約失效")
                 db.execute(delete(index).where(index.c.doc == doc))
                 version = row.version + 1
                 db.execute(update(docs).where(docs.c.id == doc).values(version=version))
@@ -323,11 +361,6 @@ class Ledger:
             if job is not None:
                 from .jobs import enqueue_next
 
-                current = (
-                    db.execute(select(jobs).where(jobs.c.id == job).with_for_update())
-                    .mappings()
-                    .one()
-                )
                 done = db.execute(
                     update(jobs)
                     .where(
@@ -356,7 +389,9 @@ class Ledger:
             if (
                 row.owner != user
                 or recipient == user
-                or (self.units and self.units[user] != self.units[recipient])
+                or (
+                    self.units is not None and self.units[user] != self.units[recipient]
+                )
             ):
                 raise Rejected("僅能授權同單位其他員工", 403)
             if row.version != version:
@@ -466,7 +501,7 @@ class Ledger:
     def decide(self, user, key, approve):
         with self.write() as db:
             doc, r = ticket(db, key)
-            if self.units and (
+            if self.units is not None and (
                 r.owner not in self.units
                 or self.units[r.owner] != self.units[user]
                 or self.units.get(doc.owner) != self.units[user]
@@ -599,7 +634,11 @@ class Ledger:
                 files.c.digest,
                 scans.c.result.label("scan"),
                 tags.c.labels.label("tags"),
+                filing.c.folder,
+                filing.c.locked,
+                filing.c.trashed,
             )
+            .outerjoin(filing, filing.c.doc == docs.c.id)
             .outerjoin(tags, tags.c.doc == docs.c.id)
             .join(
                 files, (files.c.doc == docs.c.id) & (files.c.version == docs.c.version)
@@ -614,7 +653,7 @@ class Ledger:
         )
         if role == "reviewer":
             return dict(user=user, role=role, documents=[], requests=[])
-        if role == "manager" and self.units:
+        if role == "manager" and self.units is not None:
             group = [
                 name for name, unit in self.units.items() if unit == self.units[user]
             ]
@@ -633,7 +672,7 @@ class Ledger:
                 )
                 .exists()
             )
-            if self.units:
+            if self.units is not None:
                 shared = shared & docs.c.owner.in_(
                     [
                         name
@@ -641,7 +680,7 @@ class Ledger:
                         if unit == self.units[user]
                     ]
                 )
-            d = d.where((docs.c.owner == user) | shared)
+            d = d.where((docs.c.owner == user) | shared, filing.c.trashed.is_not(True))
             r = r.where(requests.c.owner == user)
         with self.engine.connect() as db:
             documents = [
@@ -660,6 +699,9 @@ class Ledger:
                     value = indexed.get(d["id"])
                     if value and value[0] == d["version"]:
                         d["index"] = value[1] or "keyword"
+            for d in documents:
+                if user != d["owner"]:
+                    d.pop("folder", None)
             if catalog_only:
                 return {"documents": documents}
             if role == "employee":

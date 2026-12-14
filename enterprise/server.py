@@ -17,8 +17,10 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
+from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
+from . import answers, library, policies
 from .assistant import suggest
 from .cases import Docket
 from .catalog import label, log_request, recent, search
@@ -29,6 +31,8 @@ from .query import execute, plan
 from .retrieval import build, retrieve
 from .seal import signing_key
 from .storage import Bucket
+from .telemetry import Observe, Telemetry
+from .worker import Dispatcher
 
 ROLES = {
     "FIN-17": "employee",
@@ -143,6 +147,11 @@ class LocalOnly:
         host = request.headers.get("host", "")
         if (
             request.url.hostname not in ("localhost", "127.0.0.1")
+            and not (
+                os.getenv("TRACECASE_CONTAINER") == "1"
+                and request.url.hostname == "gateway"
+                and request.url.path == "/metrics"
+            )
             or request.headers.get("origin", "http://" + host) != "http://" + host
         ):
             return await Response(status_code=403)(scope, receive, send)
@@ -212,21 +221,43 @@ def make_app(
     ):
         raise ValueError("請為所有身分設定不同的高熵存取金鑰")
     ledger = Ledger(url, bucket, directory.units if directory else None)
+    if directory:
+        directory.bind(ledger)
     docket = Docket(ledger, key or Ed25519PrivateKey.generate())
     ledger.recover()
-    scheduler = Scheduler(ledger, roles)
+    scheduler = Scheduler(ledger, roles, directory)
+    dispatch = (
+        Dispatcher(ledger, os.environ["TRACECASE_REDIS"])
+        if not demo and os.getenv("TRACECASE_REDIS")
+        else None
+    )
+    telemetry = Telemetry(ledger, dispatch)
+
+    def work(stop):
+        if not dispatch:
+            return scheduler.work(stop)
+        while not stop.is_set():
+            try:
+                dispatch.sync()
+            except Exception:
+                import logging
+
+                logging.error("Redis dispatch temporarily unavailable")
+            stop.wait(1)
 
     @asynccontextmanager
     async def lifespan(app):
-        scheduler.recover()
+        if not dispatch:
+            scheduler.recover()
         stop = Event()
-        thread = Thread(target=scheduler.work, args=(stop,), daemon=True)
+        thread = Thread(target=work, args=(stop,), daemon=True)
         thread.start()
         try:
             yield
         finally:
             stop.set()
-            await run_in_threadpool(thread.join, 70)
+            await run_in_threadpool(thread.join, 90)
+            telemetry.provider.shutdown()
 
     app = FastAPI(
         title="TraceCase",
@@ -237,6 +268,7 @@ def make_app(
         lifespan=lifespan,
     )
     app.state.scheduler = scheduler
+    app.add_middleware(Observe, telemetry=telemetry)
     app.add_middleware(LocalOnly)
     app.state.ledger = ledger
 
@@ -245,6 +277,8 @@ def make_app(
         return JSONResponse({"detail": str(exc)}, exc.status)
 
     def who(request: Request):
+        if directory:
+            directory.sync()
         name = authenticate(request)
         request.scope["actor"] = name
         return name
@@ -274,6 +308,8 @@ def make_app(
 
     @app.get("/api/config")
     def config(request: Request):
+        if directory:
+            directory.sync()
         return {
             "demo": demo,
             "model": model,
@@ -288,6 +324,8 @@ def make_app(
         }
 
     def login_provider():
+        if directory:
+            directory.sync()
         if not browser:
             raise HTTPException(404, "尚未設定企業登入")
         return browser
@@ -436,6 +474,77 @@ def make_app(
     @app.get("/api/cases/{number}/report")
     def report(number: int, user=Depends(investigator)):
         return docket.get(number, roles[user] == "reviewer", export=True)
+
+    @app.post("/api/library")
+    def organize(payload: library.Batch, user=require("employee")):
+        return library.change(ledger, user, payload)
+
+    @app.get("/api/trash")
+    def trash(user=require("employee")):
+        return library.recycle(ledger, user)
+
+    @app.get("/api/documents/{doc}/compare")
+    def compare(doc: int, left: int, right: int, user=require("employee")):
+        return library.compare(ledger, user, doc, left, right)
+
+    @app.post("/api/answers")
+    def answer(payload: answers.Inquiry, user=require("employee")):
+        return answers.answer(ledger, user, payload, model, embedding)
+
+    @app.post("/api/flows")
+    def design(payload: policies.Policy, user=require("employee")):
+        with ledger.write() as db:
+            key = db.execute(
+                policies.policies.insert().values(owner=user, spec=payload.model_dump())
+            ).inserted_primary_key[0]
+        return {"id": key}
+
+    @app.get("/api/flows")
+    def flows(user=require("employee")):
+        table = policies.policies
+        with ledger.engine.connect() as db:
+            return [
+                dict(r)
+                for r in db.execute(
+                    select(table.c.id, table.c.spec)
+                    .where(table.c.owner == user)
+                    .order_by(table.c.id.desc())
+                ).mappings()
+            ]
+
+    @app.post("/api/flows/{key}/{doc}/{version}")
+    def executeFlow(key: int, doc: int, version: int, user=require("employee")):
+        return scheduler.schedule(user, doc, version, "", "", None, policy=key)
+
+    @app.get("/api/inbox")
+    def inbox(user=Depends(who)):
+        return policies.inbox(ledger, user, roles)
+
+    @app.post("/api/inbox/{key}")
+    def resolve(key: int, payload: Decision, user=Depends(who)):
+        return policies.decide(ledger, user, roles, key, payload.approve)
+
+    @app.post("/api/delegations")
+    def delegate(payload: policies.Delegate, user=require("manager")):
+        return policies.delegate(ledger, user, roles, payload)
+
+    @app.get("/api/behavior")
+    def behavior(user=require("analyst")):
+        return policies.behavior(ledger)
+
+    @app.get("/api/health")
+    def health(user=require("analyst")):
+        return telemetry.health()
+
+    @app.get("/metrics")
+    def metrics(request: Request):
+        token = os.getenv("TRACECASE_METRICS_TOKEN", "")
+        if not token or not secrets.compare_digest(
+            request.headers.get("authorization", "").encode(),
+            ("Bearer " + token).encode(),
+        ):
+            raise HTTPException(403, "需監控金鑰")
+        return Response(telemetry.metrics(), media_type="text/plain; version=0.0.4")
 
     @app.get("/canvas.mjs")
     def canvas():

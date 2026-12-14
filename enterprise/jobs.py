@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -73,6 +74,7 @@ def enqueue_next(db, job, version):
     params = {
         **params,
         "remaining": params["remaining"] - 1,
+        "attempt": 0,
         "find": render_date(params["replacement"], job.due),
     }
     key = db.execute(
@@ -89,12 +91,22 @@ def enqueue_next(db, job, version):
 
 
 class Scheduler:
-    def __init__(self, ledger, roles):
+    def __init__(self, ledger, roles, directory=None):
+        self.directory = directory
         self.ledger = ledger
         self.roles = roles
 
     def schedule(
-        self, user, doc, version, find, replacement, due, repeat="once", runs=1
+        self,
+        user,
+        doc,
+        version,
+        find,
+        replacement,
+        due,
+        repeat="once",
+        runs=1,
+        policy=None,
     ):
         now = int(time.time())
         if due is None:
@@ -106,18 +118,26 @@ class Scheduler:
         if repeat != "once" and (runs < 2 or "{{date}}" not in replacement):
             raise Rejected("週期替換請設定至少兩次並在替換文字加入 {{date}}", 422)
         with self.ledger.write() as db:
-            row = document(db, doc)
+            row = document(db, doc, editing=True)
             if row.owner != user:
                 raise Rejected("限擁有者編輯", 403)
             if version != row.version:
                 raise Rejected("版本已更新")
             if not row.name.lower().endswith((".txt", ".csv")):
                 raise Rejected("僅支援 TXT、CSV", 422)
+            state = "queued"
+            if policy is not None:
+                from .policies import policy_route
+
+                spec, route = policy_route(db, user, policy, doc, version)
+                find, replacement = spec["find"], spec["replacement"]
+                if route == "review":
+                    state = "review"
             if db.scalar(
                 select(jobs.c.id).where(
                     jobs.c.doc == doc,
                     jobs.c.version == version,
-                    jobs.c.state.in_(["queued", "running"]),
+                    jobs.c.state.in_(["queued", "running", "review"]),
                 )
             ):
                 raise Rejected("此版本已有編輯排程")
@@ -127,8 +147,9 @@ class Scheduler:
                     doc=doc,
                     version=version,
                     due=due,
-                    state="queued",
+                    state=state,
                     params={
+                        "policy": policy,
                         "find": find,
                         "replacement": replacement,
                         "repeat": repeat,
@@ -136,8 +157,8 @@ class Scheduler:
                     },
                 )
             ).inserted_primary_key[0]
-            record(db, user, "edit.queued", doc, version, reason=str(key))
-            return {"id": key, "due": due}
+            record(db, user, "edit." + state, doc, version, reason=str(key))
+            return {"id": key, "due": due, "state": state}
 
     def list(self, user):
         with self.ledger.engine.connect() as db:
@@ -157,6 +178,12 @@ class Scheduler:
 
     def end(self, row, state, reason):
         with self.ledger.write() as db:
+            if row.state == "running":
+                current = db.scalar(
+                    select(jobs.c.params).where(jobs.c.id == row.id).with_for_update()
+                )
+                if current.get("claim") != row.params.get("claim"):
+                    return
             result = db.execute(
                 update(jobs)
                 .where(jobs.c.id == row.id, jobs.c.state == row.state)
@@ -175,7 +202,9 @@ class Scheduler:
             row = (
                 db.execute(
                     select(jobs).where(
-                        jobs.c.id == key, jobs.c.actor == user, jobs.c.state == "queued"
+                        jobs.c.id == key,
+                        jobs.c.actor == user,
+                        jobs.c.state.in_(["queued", "review"]),
                     )
                 )
                 .mappings()
@@ -196,12 +225,19 @@ class Scheduler:
         for row in interrupted:
             self.end(row, "failed", "服務重啟，請重新排程")
 
-    def tick(self):
+    def tick(self, key=None):
+        if self.directory:
+            self.directory.sync()
+        claim = secrets.token_hex(16)
         with self.ledger.write() as db:
             row = (
                 db.execute(
                     select(jobs)
-                    .where(jobs.c.state == "queued", jobs.c.due <= int(time.time()))
+                    .where(
+                        jobs.c.state == "queued",
+                        jobs.c.due <= int(time.time()),
+                        jobs.c.id == key if key else True,
+                    )
                     .order_by(jobs.c.due, jobs.c.id)
                     .limit(1)
                     .with_for_update()
@@ -214,16 +250,26 @@ class Scheduler:
             db.execute(
                 update(jobs)
                 .where(jobs.c.id == row.id)
-                .values(state="running", started=int(time.time()))
+                .values(
+                    state="running",
+                    started=int(time.time()),
+                    params={
+                        **row.params,
+                        "claim": claim,
+                        "attempt": row.params.get("attempt", 0) + 1,
+                    },
+                )
             )
             record(
                 db, row.actor, "edit.running", row.doc, row.version, reason=str(row.id)
             )
         with self.ledger.engine.connect() as db:
             row = db.execute(select(jobs).where(jobs.c.id == row.id)).mappings().one()
+        if row.state != "running" or row.params.get("claim") != claim:
+            return False
         try:
             with self.ledger.write() as db:
-                doc = document(db, row.doc)
+                doc = document(db, row.doc, editing=True)
                 if doc.owner != row.actor or self.roles.get(row.actor) != "employee":
                     raise Rejected("編輯權限已撤回", 403)
                 if row.version != doc.version:
@@ -239,11 +285,38 @@ class Scheduler:
                 if source.count(find) != 1 or replacement in source:
                     raise Rejected("週期排程須有唯一的替換位置且新文字不可重複", 422)
             output = transform(source, find, replacement)
+            if self.directory:
+                self.directory.sync()
+                if self.roles.get(row.actor) != "employee":
+                    raise Rejected("編輯權限已撤回", 403)
             self.ledger.publish(
-                row.actor, doc.name, output, row.doc, row.version, job=row.id
+                row.actor,
+                doc.name,
+                output,
+                row.doc,
+                row.version,
+                job=row.id,
+                claim=claim,
             )
         except Rejected as exc:
-            self.end(row, "failed", str(exc))
+            if key and exc.status == 503:
+                from .worker import retry
+
+                with self.ledger.write() as db:
+                    current = (
+                        db.execute(
+                            select(jobs).where(jobs.c.id == row.id).with_for_update()
+                        )
+                        .mappings()
+                        .one()
+                    )
+                    if (
+                        current.state == "running"
+                        and current.params.get("claim") == claim
+                    ):
+                        retry(db, current, str(exc))
+            else:
+                self.end(row, "failed", str(exc))
         except Exception:
             self.end(row, "failed", "編輯失敗，原版本保留")
         return True

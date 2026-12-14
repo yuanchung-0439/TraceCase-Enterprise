@@ -4,6 +4,7 @@ import base64
 import hashlib
 import os
 import secrets
+import ssl
 import time
 from threading import Lock
 from urllib.parse import urlencode, urlsplit
@@ -27,6 +28,10 @@ def challenge(verifier):
         .decode()
         .rstrip("=")
     )
+
+
+def tls_context():
+    return ssl.create_default_context(cafile=os.getenv("TRACECASE_IDP_CA"))
 
 
 class BrowserLogin:
@@ -112,7 +117,9 @@ class BrowserLogin:
             code_verifier=attempt[2],
         )
         try:
-            with httpx.Client(trust_env=False, timeout=10) as client:
+            with httpx.Client(
+                trust_env=False, timeout=10, verify=tls_context()
+            ) as client:
                 response = client.post(
                     self.exchange,
                     data=data,

@@ -491,3 +491,57 @@ summary {
   background: #ecf5f6;
   border-radius: 8px;
 }
+#toolbox > .line,
+#tools,
+#tools form,
+#tools .scroll {
+  margin: 14px 0;
+}
+#tools .scroll {
+  max-height: 260px;
+  overflow: auto;
+}
+#tools input:not([type="checkbox"]) {
+  min-width: 150px;
+  flex: 1;
+}
+#tools .fileline {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  border-bottom: 1px solid #dfe8ef;
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+}
+.fileline button:first-of-type {
+  margin-left: auto;
+}
+#tools blockquote {
+  margin: 12px 0;
+  background: #f6f9fc;
+  border-left: 3px solid #00786c;
+  padding: 12px;
+}
+#pipeline {
+  position: relative;
+  margin: 14px 0;
+  background:
+    radial-gradient(#ccdfea 1px, transparent 1px) 0 0/16px 16px,
+    #f7fbfe;
+  border: 1px solid #d7e6ec;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#pipeline .viewport {
+  height: 300px;
+}
+#pipeline .review {
+  border-color: #c1871c;
+}
+#pipeline .deny {
+  border-color: #c25d4b;
+}
+#pipeline .run {
+  border-color: #0b896d;
+}

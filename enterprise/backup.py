@@ -106,14 +106,18 @@ def restore(source, destination, public):
                     (at.isoformat(), kind, doc, v, key),
                 )
             db.execute(
-                "insert into tc_events (at,actor,kind,doc,version,reason) select ?,'system','edit.cancelled',doc,version,'restore' from tc_edits where state in ('queued','running')",
+                "insert into tc_events (at,actor,kind,doc,version,reason) select ?,'system','edit.cancelled',doc,version,'restore' from tc_edits where state in ('queued','running','review')",
                 (at.isoformat(),),
             )
             db.execute(
-                "update tc_edits set state='cancelled', params='{}', finished=?,result='restore' where state in ('queued','running')",
+                "update tc_edits set state='cancelled', params='{}', finished=?,result='restore' where state in ('queued','running','review')",
                 (int(at.timestamp()),),
             )
             db.execute("delete from tc_grants")
+            if db.execute(
+                "select 1 from sqlite_master where name='tc_delegations'"
+            ).fetchone():
+                db.execute("delete from tc_delegations")
         os.link(path, destination)
     return manifest
 

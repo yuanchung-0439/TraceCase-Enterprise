@@ -28,16 +28,24 @@ services:
       AWS_SECRET_ACCESS_KEY: ${OBJECT_SECRET}
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: ["python","-m","enterprise.bootstrap"]
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
   gateway:
     image: tracecase-gateway:local
     build: .
     depends_on:
+      redis:
+        condition: service_started
       postgres:
         condition: service_healthy
       bootstrap:
         condition: service_completed_successfully
     environment:
       <<: *storage
+      TRACECASE_REDIS: redis://redis:6379/0
+      TRACECASE_METRICS_TOKEN: ${METRICS_SECRET}
+      TRACECASE_OTLP: ${TRACECASE_OTLP:-}
       TRACECASE_DATABASE_URL: postgresql+psycopg://postgres:${PG_SECRET}@postgres:5432/tracecase
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8093/api/config')"]
@@ -46,6 +54,36 @@ services:
       retries: 12
     ports: ["127.0.0.1:8095:8093"]
     volumes: [keys:/srv/data]
+  worker:
+    image: tracecase-gateway:local
+    entrypoint: ["python","-m","enterprise.worker"]
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      <<: *storage
+      TRACECASE_REDIS: redis://redis:6379/0
+      TRACECASE_DATABASE_URL: postgresql+psycopg://postgres:${PG_SECRET}@postgres:5432/tracecase
+    deploy:
+      replicas: 2
+  collector:
+    profiles: ["monitor"]
+    build: {context: ops, dockerfile: Collector}
+    command: ["--config=/etc/otelcol/config.yaml"]
+  prometheus:
+    profiles: ["monitor"]
+    build: {context: ops, dockerfile: Prometheus}
+    environment:
+      METRICS_SECRET: ${METRICS_SECRET}
+    entrypoint: ["/bin/sh","-ec",'umask 077; printf "%s" "$$METRICS_SECRET" > /tmp/scrape-token; exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus']
+    ports: ["127.0.0.1:9095:9090"]
+  grafana:
+    profiles: ["monitor"]
+    build: {context: ops, dockerfile: Grafana}
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${DASHBOARD_SECRET}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports: ["127.0.0.1:3095:3000"]
 volumes:
   pgdata:
   objects:

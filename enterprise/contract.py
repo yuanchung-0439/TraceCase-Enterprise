@@ -7,6 +7,30 @@ from pathlib import Path
 from .server import make_app
 
 ENDPOINTS = {
+    "organize": ("employee", "批次整理文件", "ids:list action:str"),
+    "trash": (
+        "employee",
+        "回收桶",
+        "[id:int name:str folder:str version:int owner:str]",
+    ),
+    "compare": (
+        "employee",
+        "比較已發布版本",
+        "versions:list changed:bool lines:list count:int",
+    ),
+    "answer": ("employee", "跨文件引用與摘要", "mode:str citations:list"),
+    "design": ("employee", "儲存條件流程", "id:int"),
+    "flows": ("employee", "取得流程", "[id:int spec:dict]"),
+    "executeFlow": ("employee", "執行指定版本流程", "id:int state:str due:int"),
+    "inbox": ("authenticated", "覆核佇列", "reviews:list delegations:list"),
+    "resolve": ("authenticated", "處理編輯簽核", "state:str"),
+    "delegate": ("manager", "設定或撤回代理", "agent:str expires:int"),
+    "behavior": (
+        "analyst",
+        "帳號行為基線",
+        "[actor:str downloads:int denied:int baseline:float score:int evidence:list]",
+    ),
+    "health": ("analyst", "資料庫與工作狀態", "ok:bool queue:str jobs:dict"),
     "config": (
         "public",
         "取得登入方式及模型",
@@ -23,7 +47,7 @@ ENDPOINTS = {
     "indexing": ("employee", "建立或移除文件內文索引", "parts:int model:str?"),
     "lookup": ("employee", "查找授權文件", "filters:dict hits:list"),
     "tag": ("employee", "修改文件標籤", "tags:str"),
-    "edit": ("employee", "建立文字編輯排程", "id:int due:int"),
+    "edit": ("employee", "建立文字編輯排程", "id:int due:int state:str"),
     "tasks": (
         "employee",
         "查詢最近 100 筆編輯",
@@ -79,6 +103,7 @@ def response_schema(fields):
         entry = {
             "type": {
                 "int": "integer",
+                "float": "number",
                 "str": "string",
                 "bool": "boolean",
                 "list": "array",
@@ -112,6 +137,7 @@ def contract():
         "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
     }
     spec["paths"].pop("/canvas.mjs", None)
+    spec["paths"].pop("/metrics", None)
     for path, operations in spec["paths"].items():
         for operation in operations.values():
             key = operation["operationId"].split("_")[0]

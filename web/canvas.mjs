@@ -230,7 +230,7 @@ export function board(
       active = drag.node.id;
       paint();
       if (drag.moved) onMove?.(drag.node);
-      onSelect(drag.node);
+      else onSelect(drag.node);
     }
     drag = null;
   };

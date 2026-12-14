@@ -1,3 +1,4 @@
+import { toolbox } from "./toolbox.mjs";
 import { catalog, editor, resetCatalog } from "./catalog.mjs";
 import { operations, classification } from "./operations.mjs";
 const $ = (id) => document.querySelector(id);
@@ -99,6 +100,7 @@ function save(name, blob) {
 const desk = operations({ api, save, labels });
 function clear() {
   desk.clear();
+  $("#toolbox").replaceChildren();
   resetCatalog();
   token = "";
   epoch++;
@@ -140,6 +142,7 @@ async function refresh() {
     model: config.model,
     embedding: config.embedding,
   });
+  toolbox({ api, workspace, refresh, message });
   desk.show(role);
   if (role === "reviewer") return;
   $("#stats").innerHTML = [
