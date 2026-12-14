@@ -1,56 +1,66 @@
-# Relay Lab ｜ 代理執行稽核
+# MalChronos ｜ 惡意程式家族分類紅隊驗收台
 
-同一張發票交給兩個辨識代理，兩邊都回報成功，帳單也出現兩次費用。Relay Lab 讓維運人員匯入批次執行紀錄，找出需要核對的工作、費用與事件時間，再用內建的排程模型檢查修正方式。
+如果分類器對每一筆資料都指定一個已知家族，分析師應該直接採用哪些標籤，又要預留多少人力複核？本專案用跨時間測試和換版配對實驗，檢查自動分類可能帶來的錯誤。
 
-![發票辨識批次的異常執行與事件時間軸](docs/dashboard.png)
+預設實驗中，自動採用的 7,977 筆家族標籤有 95.66% 正確。然而，301 筆來自訓練期未見家族的樣本仍有 58 筆被誤收。依範例設定的 15% 上限，這次驗收結果為暫緩採用。
 
-## 快速開始
+![BODMAS 逐月驗收與人工複核量試算](docs/dashboard.png)
 
-在專案根目錄執行以下指令，開啟[本機工作台](http://127.0.0.1:8080)。匯入的檔案只在瀏覽器記憶體中處理，重新整理後會回到範例。
+## 本機展示
+
+在儲存庫根目錄執行以下指令，開啟[驗收台](http://127.0.0.1:8080)。內附三次 BODMAS 實驗及 Malimg 配對統計。展示不需要模型權重、GPU 或外部服務。
 
 ```sh
 python3 -m http.server 8080 --bind 127.0.0.1 --directory web
 ```
 
-首頁預載[合成發票辨識紀錄](web/example.jsonl)。8 次執行共記錄 US$62.40，並行上限設為 2 時有 3 次異常。
+### 演練一　檢查未見家族誤收
 
-| 工作 | 觀察結果 | 下一步 |
-| --- | --- | --- |
-| invoice-084 | 兩次成功，第二次費用 US$12.60 | 核對輸出是否重複交付，確認是否為預定重跑 |
-| invoice-086 | 取消後才啟動，費用 US$7.40 | 比對佇列與工作者收到取消通知的時間 |
-| invoice-085 | 啟動時有 3 件並行 | 確認運算池設定。把上限調為 3，此筆即不再列為超額 |
-| invoice-087 | 首次失敗，重試成功 | 只成功一次，保留兩次費用但不列為重複完成 |
+1. 使用 Seed 42 的預設條件，點選 2020 年 7 月。79 筆未見家族樣本中有 22 筆被自動採用，誤收率 27.85%。
+2. 將門檻從 90% 移至 99%。比較誤收數與送審量。手動調整的報告標示為探索模式。
+3. 選取 Seed 43，查看驗證期找不到可行門檻的原因。修改人工複核率上限後按「執行驗收」，觀察結果。
+4. 按「匯出報告」下載目前實驗的 Markdown，保留驗收條件、樣本分母和各月結果。
 
-待核對費用為 US$20.00。並行超額本身不計入這個數字。同時命中重複完成和取消後啟動的執行只計一次。實際可節省的金額需依交付需求和計費明細確認。
+### 演練二　檢查換版造成的退步
 
-## 匯入自己的紀錄
+在「模型換版回歸」選擇基準模型。Malimg 的兩個 ResNet-18 在同一批 1,197 張影像中有 24 張正誤不同。ImageNet 微調版修正 14 張，同時新增 10 張錯判。精確 McNemar 雙尾檢定 p = 0.5413，無法據此認定換版優勢穩定。
 
-每個檔案涵蓋同一運算池，使用 UTF-8 JSONL，每行一筆。瀏覽器接受最大 5 MiB 的檔案。系統假設每個 job 預期成功一次，定期重跑應使用不同 job。時間相同時依原始行號判定先後。
+## 驗收結果
 
-```jsonl
-{"id":"e1","at":"2026-12-10T09:00:00.000Z","job":"batch-1","type":"start","run":"r1","agent":"worker-1"}
-{"id":"e2","at":"2026-12-10T09:00:10.000Z","job":"batch-1","type":"success","run":"r1","agent":"worker-1","cents":120}
-```
+預設條件為自動分類正確率至少 95%、未見家族誤收率至多 15%、人工複核率至多 50%。這組數值是展示用的業務假設，可依團隊需求調整。三次訓練使用相同樣本，不可把筆數相加視為三批獨立資料。
 
-- id 為事件識別碼，job 為邏輯工作，run 為一次執行的唯一編號，agent 為工作者。識別碼限 1 至 100 個英數字、底線、點、冒號或連字號。
-- at 使用 UTC，保留三位毫秒。start 表示開始，success 與 failure 結束執行，cents 填寫該次實際費用，以美分計。cancel 只需 id、at、job、type，表示該工作後續不應再啟動。
-- 重送相同事件會去重。相同 id 內容衝突、結束事件找不到對應開始紀錄或欄位不符時，整批拒收並顯示行號。缺少結束事件的工作持續占用名額，費用未知。
-- 選取異常可查看證據行號及處理建議。匯出報告包含整批執行摘要與證據，不受畫面篩選影響。請自行保管含識別碼的報告。
+| 實驗報告 | 驗證期選定門檻 | 測試期自動分類正確率 | 未見家族誤收 | 結論 |
+| --- | ---: | ---: | ---: | --- |
+| [Seed 42](docs/reports/seed-42.md) | 90% | 95.66% | 58 / 301 | 暫緩採用 |
+| [Seed 43](docs/reports/seed-43.md) | 無解 | — | — | 未進入測試期驗收 |
+| [Seed 44](docs/reports/seed-44.md) | 81% | 93.42% | 147 / 301 | 暫緩採用 |
 
-## 排程演練
+## 命令列與 CI
 
-點選事件旁的模擬案例，在另一分頁檢查同類問題的簡化模型。模型不推斷實際事故原因，也不呼叫外部代理。選「資源超配」與 2 個代理，手動安排 A、A、A、B、B、B，再從第 2 步改排 B、A、B、B，觀察舊狀態如何造成超配。
-
-[演算法與驗證方法](docs/architecture.md) 說明有限狀態搜尋、最短反例與模型限制。
-
-## 批次稽核與測試
-
-使用 Node.js 22 以上版本，無須安裝套件。第一行的最後一個參數為並行上限，預設 2。稽核結果輸出至標準輸出。結束碼 0 表示無異常且已全部結束，1 表示有異常或未結束的工作，2 表示輸入錯誤。範例預期回傳 1。
+Node.js 22 以上可直接使用。命令列和工作台共用驗收邏輯。
 
 ```sh
-node scripts/audit.mjs web/example.jsonl 2
+node scripts/verify.mjs web/evidence-42.json > report.md
 node --test
-node scripts/benchmark.mjs
+python3 -m unittest discover -s tests
 ```
 
-從演練頁下載的排程檔可用 `node scripts/benchmark.mjs ~/Downloads/relay-capacity.json` 重新驗證。稽核報告與排程檔使用不同格式。
+可在證據檔後加上政策 JSON 路徑，格式為 `{"accuracy":95,"unseen":15,"review":50}`。結束碼 0 代表符合條件，1 代表暫緩採用或無可行門檻，2 代表輸入錯誤。GitHub Actions 核對內附研究資料的預期結論，測試成功不表示模型通過驗收。
+
+## 用研究資料重建證據
+
+以下步驟使用本機 MalChronos 研究輸出。將 ROOT 指向包含 data、results、runs 的研究目錄。只載入可信任來源的權重和資料。可將輸出的 BODMAS JSON 透過「匯入證據」載入工作台。
+
+```sh
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+ROOT="/path/to/MalChronos"
+.venv/bin/python scripts/build_evidence.py "$ROOT" --out web/evidence-42.json
+.venv/bin/python scripts/build_evidence.py "$ROOT" --experiment runs/bodmas-43 --out web/evidence-43.json
+.venv/bin/python scripts/build_evidence.py "$ROOT" --experiment runs/bodmas-44 --out web/evidence-44.json
+.venv/bin/python scripts/compare_images.py "$ROOT" --out web/images.json
+```
+
+資料來源為 [BODMAS](https://whyisyoung.github.io/BODMAS/) 與 [Malimg](https://huggingface.co/datasets/yanjunxi/Malimg) 的既有研究實驗。儲存庫只保存彙整值，不含執行檔、原始樣本、樣本雜湊或模型權重。檔案是否有害、能否安全執行均不在驗收範圍內。
+
+更多細節見[實驗設計與輸入契約](docs/architecture.md)。
