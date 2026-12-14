@@ -199,6 +199,7 @@ const fs = require("node:fs");
         .waitFor({ timeout: 80000 });
       await p.click("#refresh");
       await p.getByText("Payroll-demo.csv　v3").waitFor();
+      await p.setViewportSize({ width: 1400, height: 1000 });
       await p.click("#metadata summary");
       await p.click("#tasks summary");
       await p.waitForSelector("#jobs .event");

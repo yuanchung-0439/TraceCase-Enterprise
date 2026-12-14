@@ -86,7 +86,7 @@ export function catalog({ api, refresh, role, model }) {
       jobs
         .map(
           (j) =>
-            `<div class="event"><b>#${j.id}　DOC-${j.doc} v${j.version}　·　${stages[j.state]}</b>　${esc(j.result)} ${j.state === "queued" ? `<button data-cancel="${j.id}">取消</button>` : ""}<small>預定 ${new Date(j.due * 1000).toISOString()}${j.finished ? "　結束 " + new Date(j.finished * 1000).toISOString() : ""}</small></div>`,
+            `<div class="event"><b>#${j.id}　DOC-${j.doc} v${j.version}　·　${stages[j.state]}</b>　${j.state === "cancelled" ? "" : esc(j.result)} ${j.state === "queued" ? `<button data-cancel="${j.id}">取消</button>` : ""}<small>預定 ${new Date(j.due * 1000).toISOString()}${j.finished ? "　結束 " + new Date(j.finished * 1000).toISOString() : ""}</small></div>`,
         )
         .join("") || "<p>尚無排程。選擇自己的 TXT 或 CSV 建立編輯任務。</p>";
     $("#jobs")
