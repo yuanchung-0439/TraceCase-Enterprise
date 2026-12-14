@@ -3,30 +3,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
-<title>Relay · AI 紅隊演練管理平台</title>
+<title>Relay Lab · AI 代理風險評測</title>
 <link rel="stylesheet" href="style.css">
-<header><div class="wrap line">
-<strong><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#64e1bd" stroke-width="5"><path d="M3 25 14 6h12L15 25M23 25l6-10"/></svg>Relay</strong>
-<span>AI 紅隊演練管理平台</span><small>展示環境</small>
+<header><div class="wrap flex">
+<svg width="34" height="34" viewBox="0 0 34 34" fill="none"><rect width="34" height="34" rx="10" fill="#5443da"/><path stroke="white" stroke-width="3" d="M7 22 14 10h6l-7 12m5 2 8-14"/></svg>
+<strong>Relay Lab</strong><span>模型評測工作台</span>
+<button id="export">↓　匯出評測報告</button>
 </div></header>
 <main class="wrap">
-<div class="line heading"><div><b>RT–2026–04　/　年度演練</b><h1>企業 AI 客服安全評估</h1></div>
-<button id="export">↓　匯出全部 JSON</button></div>
-<section id="cards" aria-label="依模組篩選"></section>
+<div class="flex intro"><div><h1>AI 代理風險評測</h1>
+<p>邏輯迴歸　/　1,200 筆合成事件　/　對照組為固定規則</p></div>
+<nav aria-label="資料情境"><button id="test">標準測試</button><button id="stress">高雜訊測試</button></nav></div>
+<section class="banner flex"><strong id="status" aria-live="polite"></strong><span>驗收條件　召回率 ≥ 85%　·　誤攔率 ≤ 10%</span><small id="noise"></small></section>
+<section id="metrics"></section>
+<div class="grid">
 <section class="panel">
-<div class="line tools"><h2>案件追蹤</h2><button id="all">全部模組</button>
-<label><input type="search" placeholder="搜尋案件、資產或編號" aria-label="搜尋案件"></label>
-<select aria-label="案件狀態"><option value="">全部狀態</option><option value="0">待改善</option><option value="1">待複驗</option><option value="2">已結案</option></select></div>
-<div id="list"></div>
+<div class="flex"><h2>攔截門檻</h2><output id="value"></output><button id="reset">套用驗證集建議值</button></div>
+<p>風險分數達到門檻即攔截。拖曳滑桿，觀察兩種錯誤的取捨。</p>
+<div id="chart"></div>
+<input type="range" min="1" max="99" aria-label="攔截門檻">
+<div class="flex legend"><span>召回率</span><span>誤攔率</span><small>門檻 0.01 – 0.99</small></div>
 </section>
-<footer>合成資料　·　處置紀錄僅保存在此瀏覽器</footer>
+<section class="panel"><h2>混淆矩陣</h2><p>選取格子，檢視下方的事件紀錄。</p>
+<div id="matrix"><span></span><span>模型攔截</span><span>模型放行</span>
+<span>應攔截</span><button id="TP"></button><button id="FN"></button>
+<span>應放行</span><button id="FP"></button><button id="TN"></button></div>
+</section>
+</div>
+<section class="panel records"><div class="flex"><h2 id="heading"></h2><button id="prev">上一頁</button><button id="next">下一頁</button></div>
+<div id="rows"></div></section>
+<footer>模型在瀏覽器內訓練　·　訓練集 2,400 筆　·　驗證集 800 筆　·　資料僅供實驗</footer>
 </main>
-<dialog aria-labelledby="title">
-<button id="close" aria-label="關閉">×</button>
-<b id="ref"></b><h2 id="title"></h2>
-<div id="detail"></div>
-<form><label>處置說明<textarea required maxlength="500" placeholder="記錄修補版本、複驗依據或退回原因"></textarea></label>
-<div id="buttons"></div></form>
-</dialog>
+<dialog aria-labelledby="title"><button id="close" aria-label="關閉">×</button><h2 id="title"></h2><div id="detail"></div></dialog>
 <script type="module" src="app.mjs"></script>
 </html>
