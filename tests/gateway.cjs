@@ -35,6 +35,15 @@ const fs = require("node:fs");
     await p.fill("#tags input", "企業月結");
     await p.click("#tags button");
     await p.getByText("已更新文件標籤。").waitFor();
+    await p.click("#metadata summary");
+    const scope = process.env.EMBED_CHECK ? "semantic" : "keyword";
+    await p.click('[data-index="' + scope + '"]');
+    await p.getByText(/索引已建立/).waitFor({ timeout: 80000 });
+    await p.selectOption("#scope", scope);
+    await p.fill("#search input:first-child:not([type=checkbox])", "salary");
+    await p.click("#search .primary");
+    await p.waitForSelector(".hit", { timeout: 65000 });
+    assert.match(await p.innerText(".hit"), /內文第 1 段/);
     await apply("月結對帳");
     await role("MGR-02", "下載申請簽核");
     await p.click("#approve");
@@ -190,21 +199,27 @@ const fs = require("node:fs");
       .waitFor();
     if (process.env.FLOW_CHECK) {
       await p.fill("#edit [name=find]", "revised");
-      await p.fill("#edit [name=replacement]", "updated");
+      await p.selectOption("#edit [name=repeat]", "weekly");
+      await p.fill("#edit [name=runs]", "3");
+      await p.fill("#edit [name=replacement]", "更新日期 {{date}}");
       await p.click("#edit button");
       await p
         .locator("#jobs")
         .getByText(/已發布/)
         .first()
         .waitFor({ timeout: 80000 });
+      await p.getByText(/每週 · 剩 2 次/).waitFor();
       await p.click("#refresh");
       await p.getByText("Payroll-demo.csv　v3").waitFor();
       await p.setViewportSize({ width: 1400, height: 1000 });
       await p.click("#metadata summary");
       await p.click("#tasks summary");
       await p.waitForSelector("#jobs .event");
+      await p.selectOption("#edit [name=repeat]", "weekly");
       if (process.env.SHOTS)
         await p.screenshot({ path: "docs/assets/catalog.png", fullPage: true });
+      await p.click("[data-cancel]");
+      await p.waitForSelector("[data-cancel]", { state: "detached" });
     }
     assert.deepEqual(errors, []);
     console.log("Document workflow passed");

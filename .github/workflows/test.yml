@@ -31,10 +31,13 @@ jobs:
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://postgres:tracecase_ci@localhost:5432/gateway_test
       - run: python -m benchmarks.run
-      - uses: actions/upload-artifact@v4
+      - run: python -m benchmarks.extensions
+      - uses: actions/upload-artifact@v6
         with:
           name: gateway-load
-          path: docs/performance/core.json
+          path: |
+            docs/performance/core.json
+            docs/performance/extensions-core.json
       - run: npm ci --ignore-scripts && npm test
       - run: google-chrome --version
       - name: Validate the enterprise design walkthrough
