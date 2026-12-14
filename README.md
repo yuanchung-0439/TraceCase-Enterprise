@@ -10,9 +10,9 @@
 
 **主管核准了薪資表下載。主機有沒有送出檔案？送出的是哪一版？能證明文件已經外傳嗎？**
 
-TraceCase 把文件版本、簽核、傳輸與後續調查串在一起。員工提出申請，主管決定是否核准，分析師以事件編號查證交付狀態。每份核准限指定版本使用一次。模型協助提出補查問題，沒有放行權限。
+TraceCase 管理經由閘道存取的文件。員工分享指定版本，主管核准一次下載。資安分析師從敏感資料告警進入調查畫布，根據事件編號核對實際交付範圍。稽核人員可退回補件，或結案並匯出可離線驗證的簽章報告。
 
-[啟動服務](#啟動服務) · [操作演練](#操作演練) · [系統架構](#系統架構) · [資料模型](#資料模型) · [調查畫布](#調查畫布) · [測試與限制](#測試與限制) · [企業部署藍圖](docs/enterprise/README.md)
+[啟動服務](#啟動服務) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [本機容器環境](#本機容器環境) · [系統架構](#系統架構) · [資料模型](#資料模型) · [調查畫布](#調查畫布) · [測試與限制](#測試與限制) · [企業部署藍圖](docs/enterprise/README.md)
 
 ![文件中心中三筆不同狀態的申請，以及一次完成回應的事件證據](docs/assets/workspace.png)
 
@@ -26,7 +26,7 @@ python3.11 -m venv .venv
 .venv/bin/python -m enterprise.server --demo
 ```
 
-開啟 [文件中心 · 8093](http://127.0.0.1:8093)。以另一個終端機啟動[鑑識工作台 · 8090](http://127.0.0.1:8090)。
+開啟 [文件中心 · 8093](http://127.0.0.1:8093) 即可走完立案與結案流程。需要匯入其他來源紀錄時，再以另一個終端機啟動[鑑識工作台 · 8090](http://127.0.0.1:8090)。
 
 ```sh
 .venv/bin/python -m tracecase
@@ -34,13 +34,13 @@ python3.11 -m venv .venv
 
 | 使用情境 | 設定 | 資料位置 |
 | --- | --- | --- |
-| 快速演練 | `--demo` 允許切換四個測試身分，僅限合成資料 | `data/demo.sqlite3` |
+| 快速演練 | `--demo` 允許切換五個測試身分，僅限合成資料 | `data/demo.sqlite3` |
 | 個人金鑰 | 省略 `--demo`，首次啟動建立 `data/credentials.json`。在各自的瀏覽器分頁輸入對應金鑰 | `data/documents.sqlite3` |
 | PostgreSQL | 金鑰模式設定 `TRACECASE_DATABASE_URL`，使用 `postgresql+psycopg://` 連線字串與專用空資料庫 | 指定的資料庫 |
 | 本機模型 | 啟動文件中心時附加 `--model qwen3:4b-instruct`，需已安裝該模型並啟動 Ollama | 僅連接 `127.0.0.1:11434` |
 | 事件重建 | `python -m tracecase`，可用 `--db` 指定案件庫 | `data/tracecase.sqlite3` |
 
-> 演練模式無身分驗證。金鑰模式使用單一組織、四個固定帳號。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫只能啟動一個服務程序。
+> 演練模式無身分驗證。金鑰模式使用單一組織、五個固定帳號。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫只能啟動一個服務程序。
 
 ## 操作演練
 
@@ -51,7 +51,10 @@ python3.11 -m venv .venv
 | 03 | FIN-17 | 按「下載一次」。第二次下載需重新申請。換成 FIN-18 可檢查文件隔離。 |
 | 04 | FIN-17、MGR-02 | 再次申請並核准，下載前上傳同名新版。原申請變為「版本失效」。 |
 | 05 | SOC-04 | 選第一筆申請，核對位元組數，點「研判補查方向」，再匯出 JSONL。 |
-| 06 | 調查人員 | 在 8090 新增案件、匯入 JSONL、篩選「閘道」，點事件核對代碼及紀錄編號，加入筆記後匯出 HTML。 |
+| 06 | SOC-04 | 在「告警與案件」選擇「版本失效」，立案並保存證據。輸入「哪些申請獲得核准？」產生草稿，確認「簽核與申請」後執行，點節點回查。 |
+| 07 | SOC-04 | 填入「第二筆申請核准 v1，升版後失效，未見該次完成回應紀錄」，引用結果並送審。 |
+| 08 | AUD-01 | 檢視送審引用，輸入覆核意見，結案並下載簽章報告。退回時可切回 SOC-04 補件。 |
+| 09 | 調查人員 | 在 8090 新增案件、匯入 JSONL、篩選「閘道」，點事件核對代碼及紀錄編號，加入筆記後匯出 HTML。 |
 
 <details>
 <summary>如何判讀這次交付？</summary>
@@ -59,6 +62,90 @@ python3.11 -m venv .venv
 應用程式送出回應後，會記下交給 ASGI 伺服器的位元組數。這項紀錄不能證實用戶端已落盤、帳號本人已閱讀或第三方已收件。收到中斷例外時記為 interrupted，服務重啟時缺少結尾的傳輸記為 unknown。未被觀察到的網路斷線仍可能留下完成紀錄。
 
 </details>
+
+## 告警與覆核
+
+![從版本失效告警進入案件，透過畫布查核簽核、傳輸與採用的證據](docs/assets/investigation.png)
+
+### 文件檢測與存取範圍
+
+`FIN-17` 可在「開放同單位申請」指定 `FIN-18`。同事只取得當版的遮罩預覽與申請資格。換版需重新開放。撤回時，待簽與已核准但未使用的申請一起失效。已開始送出的位元組無法收回。
+
+```mermaid
+flowchart LR
+  F["上傳 ≤ 5 MiB"] --> X{"格式解析"}
+  X --> T["文字、試算表<br/>PDF 文字層"]
+  X --> O["無文字層的 PDF 頁面<br/>英文 OCR"]
+  T & O --> D{"檢測成功且<br/>無私鑰標記？"}
+  D -->|否| R["拒絕發布"]
+  D -->|是| V["版本與 SHA-256"]
+  V --> P["遮罩預覽<br/>身分與時間浮水印"]
+  V --> A["擁有者或指定員工"]
+  A --> M["主管核准一次"] --> H["驗權與雜湊核對"] --> B["閘道分段回應"]
+  P & B --> E[("事件紀錄")]
+  classDef ok fill:#e0f6ee,stroke:#148679,color:#105447
+  classDef warn fill:#fff0d4,stroke:#c38731,color:#744119
+  class P,V,H,E ok
+  class R,D warn
+```
+
+| 檢測結果 | 判讀 | 交付時 |
+| --- | --- | --- |
+| L2 | 沒有命中本版規則 | 仍需簽核 |
+| L3 | 命中電子郵件或台灣手機格式 | 產生敏感文件告警 |
+| L4 | 命中身分證字號格式或薪資關鍵字 | 產生敏感文件告警 |
+| 拒絕發布 | 私鑰標記、解析錯誤、空白內容或逾時 | 不建立版本 |
+
+[檢測器](enterprise/inspection.py) 支援 UTF-8 TXT、CSV、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要系統安裝 Tesseract 與英文語言包。混合頁面只讀文字層。預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
+
+### 調查與簽章
+
+拒絕兌換、核准失效、傳輸中斷、缺少結尾及敏感文件完成回應都會產生告警。同帳號十分鐘內完成三次回應時，最新一筆改以頻率規則告警，保留三次事件編號。佇列每 15 秒更新。這是固定門檻，無法直接認定異常動機。
+
+```mermaid
+flowchart TB
+  E["事件與告警同一交易提交"] --> S["分析師立案<br/>固定事件、檢測版本與文件摘要"]
+  S --> Q["輸入問題或手選篩選條件"]
+  Q -.-> L["本機模型選擇事件類別"]
+  L -.-> C["人工確認類別與帳號"]
+  Q --> C --> F["查詢快照並重算事件引用"]
+  F --> N["分析師附調查意見送審"]
+  N --> A{"稽核覆核"}
+  A -->|退回並說明原因| Q
+  A -->|結案| J["下載 Ed25519 簽章 JSON"]
+  J --> V["以另行保管的公鑰離線驗證"]
+  classDef act fill:#eaf2ff,stroke:#477eb0,color:#153a63
+  classDef sign fill:#dcf5ed,stroke:#087369,color:#12473f
+  class C,N,A act
+  class S,F,J,V sign
+```
+
+[調查查詢](enterprise/query.py) 只在當案快照內運算。模型只收到問題與五種事件類別，請勿在問題中輸入機密。模型離線時改用關鍵字。點選畫布節點可查閱中間結果，送審時由伺服器重算最後節點。立案後發生的事件仍可在交付紀錄查詢。
+
+假設下載的報告是 `C8.json`，在儲存庫根目錄驗章。演練庫與金鑰模式分別使用 `data/demo/signing.pub` 與 `data/gateway/signing.pub`。
+
+```sh
+.venv/bin/python -m enterprise.seal ~/Downloads/C8.json --public data/demo/signing.pub
+```
+
+簽章涵蓋文件摘要、事件快照、篩選條件、引用、調查及覆核歷程。服務每次狀態轉換都重新簽署。以可信管道事先保存公鑰。驗章只能確認內容與該服務簽署時一致，無法排除簽署前竄改、整份回滾或簽章主機遭入侵。
+
+## 本機容器環境
+
+需要 Docker Compose、OpenSSL 和可用的 8095 連接埠。啟動腳本將建置檔放入暫存目錄，避免非 ASCII 路徑影響 BuildKit。首次執行建立 `data/stack.env`。保留該檔與三個命名磁碟區。
+
+```sh
+./scripts/stack.sh up --build --wait
+./scripts/stack.sh exec gateway cat data/credentials.json
+./scripts/stack.sh cp gateway:/srv/data/gateway/signing.pub "$PWD/data/container.pub"
+./scripts/stack.sh down
+```
+
+啟動後開啟 [文件中心 · 8095](http://127.0.0.1:8095)，輸入對應的個人金鑰。第二行僅供本機管理者初次取用金鑰，勿把輸出貼入工單或版本庫。最後一行於使用完畢後執行。此配置使用 PostgreSQL 16 和 MinIO，只有閘道對本機發布連接埠。物件寫入後若資料庫提交失敗，可能留下未被引用的物件。測試環境共用 MinIO 管理憑證，正式部署應配置專用儲存權限及獨立金鑰管理。
+
+### 企業權杖接入
+
+在主機的非演練模式設定 `TRACECASE_DIRECTORY` 指向 [身分映射範例](examples/directory.json) 的本機副本，填入企業實際的 issuer、API audience、JWKS HTTPS 位址及 subject。啟用後停用個人金鑰登入，接受已核發的 RS256 Bearer 權杖。帳號、單位和角色由伺服器端映射，變更後重啟。員工分享與主管簽核限同單位，分析與覆核角色具全組織範圍。此介面尚未包含瀏覽器登入跳轉及自動續期。
 
 ## 系統架構
 
@@ -72,6 +159,7 @@ flowchart TB
     U["員工 · 文件與申請"]
     M["主管 · 簽核"]
     A["分析師 · 事件核對"]
+    R["稽核 · 覆核結案"]
   end
   subgraph GW["文件中心 · 8093"]
     API["FastAPI · 角色與擁有者檢查"]
@@ -79,10 +167,14 @@ flowchart TB
     DB[("SQLite 或 PostgreSQL")]
     REV["引用核對與補查建議"]
     API --> TX --> DB
+    TX -->|選配| O[("MinIO 版本物件")]
+    DB --> Q["告警與案件快照"]
+    Q --> C["調查畫布與覆核"]
+    C --> K["Ed25519 簽章報告"]
     API --> REV
     DB -->|事件| REV
   end
-  U & M & A --> API
+  U & M & A & R --> API
   REV -.->|事件編號與類型| L["本機 Ollama"]
   API -->|選定申請| J[/"JSONL"/]
   subgraph IR["鑑識工作台 · 8090"]
@@ -97,7 +189,7 @@ flowchart TB
   style UI fill:#eef3fa,stroke:#a5bad1,color:#183f5d
   style GW fill:#f1f9f7,stroke:#8ebbb2,color:#17463c
   style IR fill:#f1f9f7,stroke:#8ebbb2,color:#17463c
-  class U,M,A,H blue
+  class U,M,A,R,H blue
   class API,TX,G teal
   class DB,S,N blue
   class REV,L,J amber
@@ -167,7 +259,7 @@ stateDiagram-v2
 
 ### 04　文件版本與事件
 
-每個文件版本以文件 ID 和版號定位。文件以二進位欄位保存在資料庫。下圖表示邏輯關聯，版本與申請的對應由服務交易檢查。
+每個文件版本以文件 ID 和版號定位。預設將原檔保存在資料庫，設定物件儲存後改存物件鍵與摘要。下圖表示邏輯關聯，版本與申請的對應由服務交易檢查。
 
 ```mermaid
 erDiagram
@@ -175,6 +267,11 @@ erDiagram
   DOCUMENT ||--o{ REQUEST : receives
   DOCUMENT ||--|{ EVENT : records
   REQUEST o|--|{ EVENT : traces
+  VERSION ||--o| INSPECTION : classifies
+  VERSION ||--o| PREVIEW : masks
+  VERSION ||--o{ GRANT : authorizes
+  EVENT ||--o| ALERT : triggers
+  ALERT ||--o| REVIEW : snapshots
   DOCUMENT {
     int id PK
     string owner
@@ -214,13 +311,20 @@ erDiagram
 
 | 路由 | 權限 | 回應或副作用 |
 | --- | --- | --- |
-| GET /api/workspace | 登入身分 | 員工只見自己文件，主管可看用途，分析師不回傳用途 |
+| GET /api/workspace | 登入身分 | 員工只見自己或獲授權的文件，主管可看用途，分析師不回傳用途 |
 | POST /api/documents | 員工 | 上傳原始位元組，以 name 指定檔名。升版帶 doc 與 base |
-| POST /api/requests | 文件擁有者 | 以 doc、version、purpose、nonce 建立申請 |
+| POST /api/requests | 擁有者或獲授權員工 | 以 doc、version、purpose、nonce 建立申請 |
 | POST /api/requests/{id}/decision | 主管 | approve 布林值，禁止自批 |
 | POST /api/requests/{id}/transfer | 原申請人 | 單次回應或拒絕 |
-| GET /api/requests/{id}/events | 分析師 | 該版發布事件與本次申請歷程 |
+| GET /api/requests/{id}/events | 分析師 | 該版發布、預覽、分享與本次申請歷程 |
 | POST /api/requests/{id}/review | 分析師 | 核對後的補查方向、事件引用及處理模式 |
+| POST /api/documents/{doc}/{version}/grant | 擁有者 | 開放或撤回指定員工的申請資格 |
+| POST /api/documents/{doc}/{version}/preview | 獲授權員工 | 紀錄預覽事件，回傳遮罩欄位與浮水印 |
+| GET /api/alerts | 分析師、覆核人 | 覆核人限已送審與已結案案件 |
+| GET、POST /api/cases/{id} | 分析師、覆核人 | 查閱快照，依角色與修訂序號執行立案、送審、退回或結案 |
+| POST /api/cases/{id}/plan | 分析師 | 將調查問題轉成篩選草稿 |
+| POST /api/cases/{id}/query | 分析師、覆核人 | 回傳條件、事件編號及交付統計 |
+| GET /api/cases/{id}/report | 分析師、覆核人 | 僅可匯出已結案且簽章有效的報告 |
 
 ### 05　模型使用範圍
 
@@ -245,11 +349,11 @@ flowchart TB
   class D,F,R,E b
 ```
 
-模型從「核對端點」「核對簽核」「補查傳輸」三種任務擇一，附上最後事件及繁中提問。服務檢查引用、分類及格式，問題本身仍須人工判讀。模型沒有文件存取權或執行操作的工具。CI 使用替身測試錯誤引用、錯誤分類與服務離線，實機推論另行驗證。
+模型從「核對端點」「核對簽核」「補查傳輸」三種任務擇一，附上最後事件。服務檢查引用與分類，只顯示該任務預先定義的補查問題。模型沒有文件存取權或執行操作的工具。CI 使用替身測試錯誤引用、錯誤分類與服務離線，實機推論另行驗證。
 
 ## 調查畫布
 
-### 06　從證據到事件重建
+### 06　鑑識工作台 · 從證據到事件重建
 
 下圖使用鑑識工作台首次啟動時的薪資表異動案件。它含三份合成來源，與文件中心下載範例是兩個獨立案件。
 
@@ -318,10 +422,10 @@ npm test
 
 | 已交付 | 目前限制 |
 | --- | --- |
-| 文件中心與授權交易 | 單組織、固定角色、單程序；每檔最多 5 MiB。僅檢查 TXT、CSV、PDF、XLSX 副檔名，未做內容掃描 |
-| 事件時間軸與雜湊核對 | 案件庫與文件庫分離，人工交換 JSONL。未整合不可變儲存、獨立簽章或完整的證據保管鏈 |
+| 文件中心與授權交易 | 單組織、固定角色、單程序，每檔最多 5 MiB。無法觀察繞過閘道的 NAS、郵件附件或端點副本 |
+| 事件時間軸與雜湊核對 | 內建調查流程支援服務端簽章。獨立鑑識工作台以 JSONL 交換資料。未整合不可變儲存、外部時間戳或獨立金鑰託管 |
 | 案件工作台 | 限本機，無多人登入。每案 10,000 筆事件，每流程 20 個節點 |
-| 本機研判 | 支援事件引用和補查問題。尚未開放任意案件問答或自然語言自動建圖 |
+| 本機研判 | 支援補查問題與五類篩選草稿。沒有開放跨案查詢或任意 SQL |
 
 ### 08　企業部署藍圖 · 規劃中
 
