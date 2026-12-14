@@ -9,3 +9,6 @@ __pycache__/
 data/
 results/
 runs/
+
+*.sqlite3*
+!examples/files.csv

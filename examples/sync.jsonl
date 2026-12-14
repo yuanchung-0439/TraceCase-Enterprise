@@ -1,0 +1,3 @@
+{"at":"2026-11-03T01:16:12Z","host":"FIN-07","user":"LAB\\lin","kind":"access","process":"SyncAgent.exe","path":"D:\\Shared\\Payroll.xlsx"}
+{"at":"2026-11-03T01:16:18Z","host":"FIN-07","user":"LAB\\lin","kind":"create","process":"SyncAgent.exe","path":"D:\\History\\Payroll-v2.xlsx"}
+{"at":"2026-11-03T02:23:01Z","host":"FIN-02","user":"LAB\\svc","kind":"access","process":"Index.exe","path":"D:\\Shared\\Payroll.xlsx"}

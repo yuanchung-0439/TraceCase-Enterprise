@@ -1,0 +1,8 @@
+at,host,user,kind,process,path,pid
+2026-11-03T08:02:15+08:00,FIN-03,LAB\wu,modify,SheetDesk.exe,D:\Shared\Budget.xlsx,0x320
+2026-11-03T09:14:10+08:00,FIN-07,LAB\lin,access,Viewer.exe,D:\Shared\Manual.pdf,0x388
+2026-11-03T09:15:44+08:00,FIN-07,LAB\lin,create,SheetDesk.exe,D:\Shared\Draft.tmp,0x4a0
+2026-11-03T09:16:02+08:00,FIN-07,LAB\lin,modify,SheetDesk.exe,D:\Shared\Payroll.xlsx,0x4a0
+2026-11-03T09:16:03+08:00,FIN-07,LAB\lin,delete,SheetDesk.exe,D:\Shared\Draft.tmp,0x4a0
+2026-11-03T09:16:05+08:00,FIN-03,LAB\wu,access,Viewer.exe,D:\Shared\Payroll.xlsx,0x423
+2026-11-03T11:30:00+08:00,FIN-02,LAB\svc,modify,Index.exe,D:\Index\cache.db,0x102
