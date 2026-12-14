@@ -1,40 +1,71 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sample, fit, experiment, evaluate, gate, calibrate, encode, logit } from '../web/engine.mjs'
+import { scenarios, initial, step, replay, explore } from '../web/engine.mjs'
 
-const run = experiment()
+// Independent enumeration: do not merge equivalent prefixes or use the solver's transitions.
+function enumerate(id, count) {
+  const orders = Array.from({length: count}, () => [])
+  let paths = 0
+  let failures = 0
+  let shortest = Infinity
+  function visit(t) {
+    if (t === count * 3) {
+      paths++
+      const first = Math.min(...orders.map(o => o[2]))
+      const commits = orders.map(([read,,commit], i) => {
+        if (id === 'cancel') return i && read < orders[0][2] && commit > orders[0][2]
+        return commit > first && (id === 'duplicate' || read < first)
+      })
+      if (commits.some(Boolean)) {
+        failures++
+        shortest = Math.min(shortest, ...orders.filter((_,i) => commits[i]).map(o => o[2]+1))
+      }
+      return
+    }
+    for (const list of orders) {
+      if (list.length === 3) continue
+      list.push(t)
+      visit(t+1)
+      list.pop()
+    }
+  }
+  visit(0)
+  return { paths, failures, shortest }
+}
 
-test('training is deterministic and does not mutate observations', () => {
-  const rows = sample(41, 2400)
-  assert.deepEqual(fit(rows), run.model)
-  assert.deepEqual(rows, sample(41, 2400))
+for (const id in scenarios) {
+  for (const count of [2,3,4]) {
+    test(id + ' / ' + count + ' agents matches exhaustive event ordering', () => {
+      const { paths, failures, witness } = explore(id, false, count)
+      assert.deepEqual({ paths, failures, shortest: witness.length }, enumerate(id, count))
+      const frames = replay(id, false, count, witness)
+      assert.equal(frames.findIndex(f => f.failed), witness.length - 1)
+      assert.equal(replay(id, true, count, witness).some(f => f.failed), false)
+      const fixed = explore(id, true, count)
+      assert.equal(fixed.failures, 0)
+      assert.equal(fixed.witness, null)
+      assert.equal(fixed.paths, paths)
+    })
+  }
+}
+
+test('valid work still commits after repair', () => {
+  for (const id in scenarios) {
+    const frames = replay(id, true, 2, [1,1,1,0,0,0])
+    assert.equal(frames.at(-1).state.total, 1)
+  }
 })
 
-test('noise changes observations while preserving paired labels', () => {
-  assert.deepEqual(run.test.map(r => r.label), run.stress.map(r => r.label))
-  assert.notDeepEqual(run.test.map(r => r.x), run.stress.map(r => r.x))
+test('branches do not mutate existing snapshots', () => {
+  const root = initial(2)
+  step('capacity', false, root, 0)
+  assert.deepEqual(root, initial(2))
 })
 
-test('interaction terms and signed contributions reconstruct the logit', () => {
-  const x = encode([1, 0, 1, 1, 0, 1])
-  assert.deepEqual(x.slice(6), [1, 0, 0])
-  assert.equal(logit(x, { weights: x, bias: -2 }), 3)
-})
-
-test('threshold is inclusive and undefined ratios cannot pass the gate', () => {
-  const rows = [0, 1].flatMap(label => [0.1, 0.5].map(risk => ({ risk, label })))
-  assert.deepEqual(evaluate(rows, 0.5),
-    { TP: 1, FP: 1, FN: 1, TN: 1, precision: 0.5, recall: 0.5, fpr: 0.5, cost: 6 })
-  assert.equal(evaluate(rows, 0.9).precision, null)
-  assert.equal(gate(evaluate([], 0.5)), false)
-  assert.equal(gate({ recall: 0.85, fpr: 0.1 }), true)
-})
-
-test('calibration uses highest threshold among minimum cost candidates', () => {
-  assert.equal(calibrate([{ risk: 0.36, label: 1 }, { risk: 0.2, label: 0 }]), 0.36)
-})
-
-test('standard and stressed inputs land on opposite sides of acceptance limits', () => {
-  assert.equal(gate(evaluate(run.test, run.threshold)), true)
-  assert.equal(gate(evaluate(run.stress, run.threshold)), false)
+test('invalid configurations and impossible actor sequences fail', () => {
+  assert.throws(() => explore('capacity', true, 5))
+  assert.throws(() => explore('unknown', false, 2))
+  for (const order of [[0,0,0,0], [2], [-1], ['0']]) {
+    assert.throws(() => replay('cancel', true, 2, order))
+  }
 })

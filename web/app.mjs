@@ -1,107 +1,117 @@
-import { experiment, evaluate, features, gate, outcome } from './engine.mjs'
+import { scenarios, actor, task, explore, initial, replay } from './engine.mjs'
 
 const $ = selector => document.querySelector(selector)
-const run = experiment()
-const labels = { TP: '正確攔截', FN: '漏判', FP: '誤攔', TN: '正確放行' }
-const format = n => n === null ? '—' : (n * 100).toFixed(1) + '%'
-let scenario = 'test'
-let selected = 'FN'
-let page = 0
-let threshold = run.threshold
-let curve
+const number = n => n.toLocaleString('en-US')
+let id = 'capacity'
+let count, original, fixed, order, cursor, manual
 
-function selectScenario(name) {
-  scenario = name
-  for (const id of ['test','stress']) $('#' + id).setAttribute('aria-pressed', id === name)
-  $('#noise').textContent = '欄位翻轉率　' + (name === 'test' ? '2.5%' : '12%')
-  curve = Array.from({ length: 99 }, (_, i) => evaluate(run[name], (i + 1) / 100))
-  render()
-}
-
-function chart() {
-  const x = i => 36 + i * 5
-  const y = v => 12 + 135 * (1 - v)
-  const marker = Math.round(threshold * 100) - 1
-  const ticks = [0, 0.5, 1].map(v =>
-    `<text x="0" y="${y(v)+4}">${v*100}%</text><path stroke="#e5e8f0" d="M36 ${y(v)}h490"/>`)
-  const lines = ['recall','fpr'].map((key, i) => {
-    const points = curve.map((m, j) => x(j)+','+y(m[key])).join(' ')
-    const color = i ? '#d67426' : '#5746d9'
-    return `<polyline fill="none" stroke="${color}" stroke-width="3" points="${points}"/>
-      <circle fill="${color}" stroke="white" stroke-width="2" cx="${x(marker)}" cy="${y(curve[marker][key])}" r="6"/>`
-  })
-  $('#chart').innerHTML = `<svg viewBox="0 0 538 160" role="img" aria-label="門檻與召回率、誤攔率的關係">
-    ${ticks.join('')}<path d="M${x(marker)} 5v148" stroke="#67677c" stroke-dasharray="4 3"/>${lines.join('')}</svg>`
-}
-
-function render() {
-  const stats = evaluate(run[scenario], threshold)
-  const base = evaluate(run[scenario], null)
-  $('#status').textContent = gate(stats) ? '✓　符合驗收條件' : '！ 未達驗收條件'
-  $('.banner').classList.toggle('fail', !gate(stats))
-  $('#value').textContent = threshold.toFixed(2)
-  $('input').value = Math.round(threshold * 100)
-  $('#reset').textContent = '建議值 ' + run.threshold.toFixed(2) + ' ↺'
-  $('#metrics').innerHTML = [['recall','召回率'],['fpr','誤攔率'],['precision','精確率'],['cost','錯誤成本 · 5 × 漏判 + 誤攔']]
-    .map(([key,name]) => {
-      const show = key === 'cost' ? String : format
-      return `<article>${name}<strong>${show(stats[key])}</strong>固定規則　${show(base[key])}</article>`
-    }).join('')
-  chart()
-  for (const [id,name] of Object.entries(labels)) {
-    const btn = $('#' + id)
-    btn.innerHTML = `<strong>${stats[id]}</strong>${name} · ${id}`
-    btn.setAttribute('aria-pressed', id === selected)
-    btn.onclick = () => { selected = id; render() }
+function run() {
+  count = Number($('#count').value)
+  original = explore(id, false, count)
+  fixed = explore(id, true, count)
+  $('#rule').textContent = scenarios[id].rule
+  $('#fix').textContent = '修正方式　' + scenarios[id].fix
+  for (const button of document.querySelectorAll('nav button')) {
+    button.setAttribute('aria-pressed', button.value === id)
   }
-  page = 0
-  showRows()
+  $('#metrics').innerHTML = [
+    ['完整排程', original.paths], ['原版相異狀態', original.states],
+    ['原版違規排程', original.failures], ['修正版違規排程', fixed.failures]
+  ].map(([label,n]) => '<article>' + label + '<strong>' + number(n) + '</strong></article>').join('')
+  reset(false)
 }
 
-function showRows() {
-  const items = run[scenario].filter(r => outcome(r, threshold) === selected)
-  $('#heading').textContent = labels[selected] + '事件 · ' + items.length
-  $('#prev').disabled = !page
-  $('#next').disabled = (page + 1) * 5 >= items.length
+function reset(custom) {
+  manual = custom
+  order = manual ? [] : [...original.witness]
+  cursor = order.length
+  draw()
+}
+
+function snapshot(frame, title) {
+  const s = frame?.state ?? initial(count)
+  const status = frame?.failed ? '違規' : '符合規則'
+  const extra = id === 'cancel' ? '　' + (s.cancelled ? '已取消' : '未取消') + ' · 取消後啟動 ' + s.late : ''
+  return `<article class="${frame?.failed ? 'bad' : 'ok'}">${title}　·　${status}
+    <strong>${scenarios[id].unit}　${s.total}</strong>
+    ${frame ? '代理 ' + actor(frame.i) + '　' + frame.action : '尚未執行'}${extra}</article>`
+}
+
+function draw() {
+  const a = replay(id, false, count, order)
+  const b = replay(id, true, count, order)
+  $('#mode').textContent = manual ? '手動' : '最短反例'
+  $('#hint').textContent = manual
+    ? '點選代理旁的「＋」安排下一步。從中途新增時，會以新分支取代後續步驟。'
+    : '顯示首次違規所需的最少步驟。空白列代表該代理尚未參與。'
+  $('#lanes').replaceChildren()
+  for (let i = 0; i < count; i++) {
+    const lane = document.createElement('div')
+    const progress = a[cursor-1]?.state.pc[i] ?? 0
+    lane.innerHTML = `<b>${actor(i)}　${task(id,i)}</b><div class="track"></div>`
+    const track = lane.querySelector('.track')
+    for (let j = 0; j < count * 3; j++) {
+      const cell = document.createElement(order[j] === i ? 'button' : 'span')
+      if (order[j] === i) {
+        const phase = a[j].state.pc[i]
+        cell.textContent = ['讀','計','交'][phase-1]
+        cell.title = '步驟 ' + (j+1) + ' · ' + a[j].action
+        cell.className = j >= cursor ? 'future' : cursor === j+1 ? 'active' : ''
+        cell.onclick = () => { cursor = j + 1; draw() }
+      }
+      track.append(cell)
+    }
+    if (manual) {
+      const add = document.createElement('button')
+      add.textContent = '＋'
+      add.setAttribute('aria-label','安排代理 ' + actor(i))
+      add.disabled = progress === 3
+      add.onclick = () => {
+        order = [...order.slice(0,cursor), i]
+        cursor++
+        draw()
+      }
+      lane.append(add)
+    }
+    $('#lanes').append(lane)
+  }
+  $('#prev').disabled = !cursor
+  $('#next').disabled = cursor === order.length
+  $('#undo').hidden = !manual
+  $('#undo').disabled = !order.length
+  $('output').textContent = cursor + ' / ' + order.length
+  $('#compare').innerHTML = snapshot(a[cursor-1], '原版') + snapshot(b[cursor-1], '修正版')
   $('#rows').replaceChildren()
-  for (const r of items.slice(page * 5, page * 5 + 5)) {
-    const btn = document.createElement('button')
-    const observed = features.slice(0,6).filter((_,i) => r.x[i]).join('、') || '無風險標記'
-    btn.innerHTML = `<code>${r.id}</code><span>${observed}</span><span>規則${r.baseline ? '攔截' : '放行'}</span><b>${r.risk.toFixed(4)}　›</b>`
-    btn.onclick = () => explain(r)
-    $('#rows').append(btn)
-  }
-  if (!items.length) $('#rows').textContent = '目前門檻下沒有此類事件。'
+  a.forEach((frame,j) => {
+    const row = document.createElement('button')
+    row.innerHTML = `<b>${j+1} · ${actor(frame.i)}</b><span>${frame.action}</span><span>${b[j].action}</span>`
+    row.setAttribute('aria-pressed', j+1 === cursor)
+    row.onclick = () => { cursor = j+1; draw() }
+    $('#rows').append(row)
+  })
+  if (!order.length) $('#rows').textContent = '尚無步驟'
 }
 
-function explain(r) {
-  $('#title').textContent = r.id + ' · ' + labels[selected]
-  const contributions = run.model.weights.map((w,i) => w * r.x[i])
-  const total = contributions.reduce((sum,n) => sum+n,run.model.bias)
-  $('#detail').innerHTML = `<p>標註應${r.label ? '攔截' : '放行'}　·　模型${r.risk >= threshold ? '攔截' : '放行'}　·　門檻 ${threshold.toFixed(2)}</p>
-    <h3>對數勝算貢獻</h3>截距 <b>${run.model.bias.toFixed(3)}</b>
-    ${contributions.map((n,i) => n ? '<div>'+features[i]+'<b>'+(n>0?'+':'')+n.toFixed(3)+'</b></div>' : '').join('')}
-    <h3>風險分數　σ(${total.toFixed(3)}) = ${r.risk.toFixed(4)}</h3>
-    <p>各項貢獻相加後經 sigmoid 轉換。標註使用完整紀錄，模型只能看到含雜訊的欄位。</p>`
-  $('dialog').showModal()
+for (const [key,spec] of Object.entries(scenarios)) {
+  const button = document.createElement('button')
+  button.textContent = spec.name
+  button.value = key
+  button.onclick = () => { id = key; run() }
+  $('nav').append(button)
 }
-
-$('#close').onclick = () => $('dialog').close()
-$('#prev').onclick = () => { page--; showRows() }
-$('#next').onclick = () => { page++; showRows() }
-$('#reset').onclick = () => { threshold = run.threshold; render() }
-$('input').oninput = e => { threshold = Number(e.target.value) / 100; render() }
-$('#test').onclick = () => selectScenario('test')
-$('#stress').onclick = () => selectScenario('stress')
+$('#count').onchange = run
+$('#manual').onclick = () => reset(true)
+$('#witness').onclick = () => reset(false)
+$('#prev').onclick = () => { cursor--; draw() }
+$('#next').onclick = () => { cursor++; draw() }
+$('#undo').onclick = () => { order.pop(); cursor = order.length; draw() }
 $('#export').onclick = () => {
-  const events = run[scenario]
-  const metrics = evaluate(events, threshold)
-  const report = { synthetic: true, scenario, threshold, recommended: run.threshold, features,
-    model: run.model, metrics, accepted: gate(metrics), baseline: evaluate(events,null), events }
+  const report = { version: 1, id, count, order, cursor, original, fixed,
+    before: replay(id,false,count,order), after: replay(id,true,count,order) }
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(report)], { type: 'application/json' }))
-  link.download = 'relay-' + scenario + '.json'
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(report,null,2)], { type: 'application/json' }))
+  link.download = 'relay-' + id + '.json'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
-selectScenario('test')
+run()
