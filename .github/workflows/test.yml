@@ -18,6 +18,8 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: npm ci --ignore-scripts && npm test
       - run: google-chrome --version
+      - name: Validate the enterprise design walkthrough
+        run: BROWSER_CHANNEL=chrome node tests/enterprise.cjs
       - name: Run browser investigation against a fresh case database
         run: |
           python -m tracecase --port 8091 --db "$RUNNER_TEMP/browser.sqlite3" &
