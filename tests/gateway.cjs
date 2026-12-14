@@ -33,7 +33,7 @@ const fs = require("node:fs");
     ]);
     assert.equal(
       fs.readFileSync(await d.path(), "utf8"),
-      "department,month,amount\nDemo,2026-11,80000\n",
+      "department,month,salary\nDemo,2026-11,80000\n",
     );
     await p.getByText("申請 #1 · 主機回應完成").waitFor();
     await apply("再次核對");
@@ -83,12 +83,78 @@ const fs = require("node:fs");
       ],
       { input: fs.readFileSync(await ev.path()) },
     );
+    await p.click("#alerts");
+    await p.click("#openCase");
+    await p.waitForSelector("#board .node");
+    assert.equal(
+      await p.locator("#board .node.source").evaluate((el) => el.offsetWidth),
+      176,
+    );
+    await p.fill("#question", "哪些申請獲得核准？");
+    await p.click("#plan button");
+    await p.waitForFunction(
+      () =>
+        document.querySelector("#draft").textContent.includes("請確認下方條件"),
+      null,
+      { timeout: 60000 },
+    );
+    if (process.env.MODEL_CHECK)
+      assert.match(await p.innerText("#draft"), /本機模型/);
+    await p.selectOption("#group", "approval");
+    await p.click("#filters button");
+    await p.waitForSelector("#board .node");
+    assert.equal(await p.locator("#evidence .event").count(), 3);
+    await p.click("#board .node.source");
+    assert.equal(await p.locator("#evidence .event").count(), 4);
+    await p.fill("textarea", "新版發布使原核准失效，無當次完成回應紀錄。");
+    if (process.env.SHOTS)
+      await p.screenshot({
+        path: "docs/assets/investigation.png",
+        fullPage: true,
+      });
+    await p.click('[value="submit"]');
+    await p.getByRole("heading", { name: /版本失效.*待覆核/ }).waitFor();
+    await role("AUD-01", "案件覆核");
+    await p.fill("textarea", "請補上原核准的版本。");
+    await p.click('[value="return"]');
+    await p.getByRole("heading", { name: "尚無案件" }).waitFor();
+    await role("SOC-04", "交付證據調查");
+    await p.click("#alerts");
+    await p.waitForSelector("#board .node");
+    await p.fill("textarea", "原核准僅適用 v1，已失效。");
+    await p.click('[value="submit"]');
+    await p.getByRole("heading", { name: /版本失效.*待覆核/ }).waitFor();
+    await role("AUD-01", "案件覆核");
+    await p.fill("textarea", "已核對原版本。");
+    await p.click('[value="close"]');
+    const [report] = await Promise.all([
+      p.waitForEvent("download"),
+      p.click("#report"),
+    ]);
+    const bundle = JSON.parse(fs.readFileSync(await report.path(), "utf8"));
+    assert.equal(bundle.payload.history.length, 5);
+    assert.equal(bundle.payload.state, "closed");
+    assert.ok(bundle.signature);
     await p.setViewportSize({ width: 390, height: 850 });
     assert(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await role("FIN-18", "我的文件");
+    assert.equal(await p.locator(".row").count(), 0);
+    await role("FIN-17", "我的文件");
+    await p.fill("#share input", "FIN-18");
+    await p.click("#share button");
+    await p.waitForSelector("[data-revoke]");
+    await role("FIN-18", "我的文件");
+    await p.click("#preview");
+    await p.getByText(/FIN-18 · DOC-1 v2/).waitFor();
+    assert.equal(await p.locator("#replace").count(), 0);
+    await apply("月結補件");
+    await role("FIN-17", "我的文件");
+    await p.click("[data-revoke]");
+    await p.waitForSelector("[data-revoke]", { state: "detached" });
     await role("FIN-18", "我的文件");
     assert.equal(await p.locator(".row").count(), 0);
     assert.deepEqual(errors, []);
