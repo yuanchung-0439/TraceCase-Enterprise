@@ -25,11 +25,16 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt
+      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
       - run: python -m unittest discover -s tests
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://postgres:tracecase_ci@localhost:5432/gateway_test
+      - run: python -m benchmarks.run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gateway-load
+          path: docs/performance/core.json
       - run: npm ci --ignore-scripts && npm test
       - run: google-chrome --version
       - name: Validate the enterprise design walkthrough
@@ -48,4 +53,4 @@ jobs:
           pid=$!
           trap 'kill "$pid"' EXIT
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8094/api/config
-          BROWSER_CHANNEL=chrome node tests/gateway.cjs
+          BROWSER_CHANNEL=chrome FLOW_CHECK=1 node tests/gateway.cjs
