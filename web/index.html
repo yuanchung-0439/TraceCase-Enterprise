@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>Relay · AI 紅隊演練管理平台</title>
+<link rel="stylesheet" href="style.css">
+<header><div class="wrap line">
+<strong><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#64e1bd" stroke-width="5"><path d="M3 25 14 6h12L15 25M23 25l6-10"/></svg>Relay</strong>
+<span>AI 紅隊演練管理平台</span><small>展示環境</small>
+</div></header>
+<main class="wrap">
+<div class="line heading"><div><b>RT–2026–04　/　年度演練</b><h1>企業 AI 客服安全評估</h1></div>
+<button id="export">↓　匯出全部 JSON</button></div>
+<section id="cards" aria-label="依模組篩選"></section>
+<section class="panel">
+<div class="line tools"><h2>案件追蹤</h2><button id="all">全部模組</button>
+<label><input type="search" placeholder="搜尋案件、資產或編號" aria-label="搜尋案件"></label>
+<select aria-label="案件狀態"><option value="">全部狀態</option><option value="0">待改善</option><option value="1">待複驗</option><option value="2">已結案</option></select></div>
+<div id="list"></div>
+</section>
+<footer>合成資料　·　處置紀錄僅保存在此瀏覽器</footer>
+</main>
+<dialog aria-labelledby="title">
+<button id="close" aria-label="關閉">×</button>
+<b id="ref"></b><h2 id="title"></h2>
+<div id="detail"></div>
+<form><label>處置說明<textarea required maxlength="500" placeholder="記錄修補版本、複驗依據或退回原因"></textarea></label>
+<div id="buttons"></div></form>
+</dialog>
+<script type="module" src="app.mjs"></script>
+</html>
