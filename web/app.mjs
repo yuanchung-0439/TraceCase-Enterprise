@@ -115,3 +115,8 @@ $('#export').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 run()
+const scenario = location.hash.slice(1)
+if (Object.hasOwn(scenarios, scenario)) {
+  id = scenario
+  run()
+}

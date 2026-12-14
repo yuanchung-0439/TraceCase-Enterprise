@@ -2,29 +2,36 @@
 <html lang="zh-Hant">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
-<title>Relay Lab · 多代理並行演練</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<title>Relay Lab · 代理執行稽核</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="audit.css">
 <header><div class="wrap flex">
 <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#64e1bd" stroke-width="5"><path d="M3 25 14 6h12L15 25M23 25l6-10"/></svg>
-<strong>Relay Lab</strong><span>多代理並行演練</span>
-<button id="export">↓　匯出重播檔</button>
+<strong>Relay Lab</strong><span>代理執行稽核</span><a target="_blank" rel="noopener" href="simulator.html">排程演練 ↗</a>
 </div></header>
 <main class="wrap">
-<div class="flex intro"><h1>排程驗證工作台</h1>
-<label>代理數 <select id="count"><option>2</option><option selected>3</option><option>4</option></select></label></div>
-<nav class="flex" aria-label="演練情境"></nav>
-<div class="rule"><b id="rule"></b><span id="fix"></span></div>
-<section id="metrics"></section>
+<div class="flex intro"><div><h1>哪些工作多跑了一次？</h1>
+<p>匯入執行紀錄，核對重複完成、取消後啟動與並行超額。</p></div>
+<button id="load">↑　匯入 JSONL</button><input type="file" hidden accept=".jsonl,.ndjson" id="file">
+<button id="save">匯出報告</button></div>
+<div class="source flex"><b id="name"></b><a href="example.jsonl" download>下載範例</a>
+<button id="reset" hidden>還原範例</button>
+<label>並行上限 <input type="number" id="limit" min="1" max="10000" value="2"></label></div>
+<p id="error" role="alert"></p>
+<div id="metrics"></div>
+<p id="summary"></p>
+<div class="split">
 <section class="panel">
-<div class="flex"><h2>排程重播</h2><span id="mode"></span><button id="witness">最短反例</button><button id="manual">自訂排程</button></div>
-<p id="hint"></p>
-<div id="lanes"></div>
-<div class="flex controls"><button id="prev">← 上一步</button><output></output><button id="next">下一步 →</button><button id="undo">撤銷末步</button></div>
-<div id="compare" aria-live="polite"></div>
+<div class="flex"><h2>執行紀錄</h2>
+<select id="filter" aria-label="篩選執行紀錄"><option value="all">全部執行</option><option value="flag">僅顯示異常</option><option value="duplicate">重複完成</option><option value="cancel">取消後啟動</option><option value="capacity">並行超額</option><option value="pending">未結束</option></select>
+<input id="query" type="search" placeholder="搜尋工作、代理或執行編號" aria-label="搜尋執行紀錄"></div>
+<div id="list"></div>
+<div class="flex pag"><button id="prev">上一頁</button><output></output><button id="next">下一頁</button></div>
 </section>
-<section class="panel"><h2>逐步對照</h2><p>選取任一步驟，查看兩個版本在相同排程下的共享狀態。</p><div id="rows"></div></section>
-<footer>離線有限狀態模型　·　每個代理依序讀取、規劃、提交　·　排程筆數不代表實際發生機率</footer>
+<section class="panel" id="detail" aria-live="polite"></section>
+</div>
+<footer>紀錄只在本機分析　·　單一運算池　·　時間採 UTC　·　費用採美元</footer>
 </main>
-<script type="module" src="app.mjs"></script>
+<script type="module" src="review.mjs"></script>
 </html>
