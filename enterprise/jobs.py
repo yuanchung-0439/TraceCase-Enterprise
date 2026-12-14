@@ -1,4 +1,4 @@
-"""Durable one-shot edits. A queued job can publish only over its original version."""
+"""Durable version-bound edits. A queued job can publish only over its original version."""
 
 import json
 import logging
@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import select, update
@@ -52,17 +53,58 @@ def transform(text, find, replacement):
     return output.encode()
 
 
+PERIOD = {"daily": 86400, "weekly": 604800}
+
+
+def render_date(template, due):
+    return template.replace(
+        "{{date}}",
+        datetime.fromtimestamp(due, timezone(timedelta(hours=8))).date().isoformat(),
+    )
+
+
+def enqueue_next(db, job, version):
+    """Runs inside the publication transaction, never before publication succeeds."""
+    params = job.params
+    if params.get("remaining", 1) <= 1:
+        return
+    step = PERIOD[params["repeat"]]
+    due = job.due + max(1, (int(time.time()) - job.due) // step + 1) * step
+    params = {
+        **params,
+        "remaining": params["remaining"] - 1,
+        "find": render_date(params["replacement"], job.due),
+    }
+    key = db.execute(
+        jobs.insert().values(
+            actor=job.actor,
+            doc=job.doc,
+            version=version,
+            due=due,
+            state="queued",
+            params=params,
+        )
+    ).inserted_primary_key[0]
+    record(db, job.actor, "edit.queued", job.doc, version, reason=str(key))
+
+
 class Scheduler:
     def __init__(self, ledger, roles):
         self.ledger = ledger
         self.roles = roles
 
-    def schedule(self, user, doc, version, find, replacement, due):
+    def schedule(
+        self, user, doc, version, find, replacement, due, repeat="once", runs=1
+    ):
         now = int(time.time())
         if due is None:
             due = now
         if not now - 60 <= due <= now + 90 * 86400:
             raise Rejected("請設定 90 天內的排程", 422)
+        if repeat == "once" and runs != 1:
+            raise Rejected("單次排程只能執行一次", 422)
+        if repeat != "once" and (runs < 2 or "{{date}}" not in replacement):
+            raise Rejected("週期替換請設定至少兩次並在替換文字加入 {{date}}", 422)
         with self.ledger.write() as db:
             row = document(db, doc)
             if row.owner != user:
@@ -86,7 +128,12 @@ class Scheduler:
                     version=version,
                     due=due,
                     state="queued",
-                    params={"find": find, "replacement": replacement},
+                    params={
+                        "find": find,
+                        "replacement": replacement,
+                        "repeat": repeat,
+                        "remaining": runs,
+                    },
                 )
             ).inserted_primary_key[0]
             record(db, user, "edit.queued", doc, version, reason=str(key))
@@ -95,7 +142,11 @@ class Scheduler:
     def list(self, user):
         with self.ledger.engine.connect() as db:
             return [
-                {k: v for k, v in row.items() if k != "params"}
+                {
+                    **{k: v for k, v in row.items() if k != "params"},
+                    "repeat": row.params.get("repeat"),
+                    "remaining": row.params.get("remaining"),
+                }
                 for row in db.execute(
                     select(jobs)
                     .where(jobs.c.actor == user)
@@ -180,7 +231,14 @@ class Scheduler:
                 body, reason = self.ledger.read_version(db, row.doc, row.version)
                 if reason or len(body) > 256 * 1024:
                     raise Rejected("原檔驗證失敗或超過 256 KiB", 422)
-            output = transform(body.decode("utf8"), **row.params)
+            source = body.decode("utf8")
+            find = row.params["find"]
+            replacement = row.params["replacement"]
+            if row.params.get("repeat", "once") != "once":
+                replacement = render_date(replacement, row.due)
+                if source.count(find) != 1 or replacement in source:
+                    raise Rejected("週期排程須有唯一的替換位置且新文字不可重複", 422)
+            output = transform(source, find, replacement)
             self.ledger.publish(
                 row.actor, doc.name, output, row.doc, row.version, job=row.id
             )

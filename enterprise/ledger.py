@@ -111,6 +111,18 @@ tags = Table(
     Column("doc", ForeignKey(docs.c.id), primary_key=True),
     Column("labels", String, nullable=False),
 )
+index = Table(
+    "tc_passages",
+    meta,
+    Column("doc", ForeignKey(docs.c.id), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("part", Integer, primary_key=True),
+    Column("model", String, nullable=False),
+    Column("terms", JSON, nullable=False),
+    Column("vector", LargeBinary, nullable=False),
+)
+
+
 jobs = Table(
     "tc_edits",
     meta,
@@ -256,6 +268,7 @@ class Ledger:
                     raise Rejected("非文件擁有者", 403)
                 if base != row.version or row.name != name:
                     raise Rejected("版本已更新或檔名不符，請重新整理")
+                db.execute(delete(index).where(index.c.doc == doc))
                 version = row.version + 1
                 db.execute(update(docs).where(docs.c.id == doc).values(version=version))
                 old = (
@@ -308,6 +321,13 @@ class Ledger:
             )
             record(db, user, "version.published", doc, version, size=len(body))
             if job is not None:
+                from .jobs import enqueue_next
+
+                current = (
+                    db.execute(select(jobs).where(jobs.c.id == job).with_for_update())
+                    .mappings()
+                    .one()
+                )
                 done = db.execute(
                     update(jobs)
                     .where(
@@ -327,6 +347,7 @@ class Ledger:
                 if not done.rowcount:
                     raise Rejected("排程已變更")
                 record(db, user, "edit.completed", doc, version, reason=str(job))
+                enqueue_next(db, current, version)
             return dict(doc=doc, version=version, digest=digest)
 
     def grant(self, user, doc, version, recipient, enable):
@@ -626,6 +647,19 @@ class Ledger:
             documents = [
                 dict(row) for row in db.execute(d.order_by(docs.c.id.desc())).mappings()
             ]
+            if role == "employee" and not catalog_only:
+                indexed = {
+                    r.doc: (r.version, r.model)
+                    for r in db.execute(
+                        select(index.c.doc, index.c.version, index.c.model)
+                        .join(docs, docs.c.id == index.c.doc)
+                        .where(docs.c.owner == user, index.c.part == 1)
+                    )
+                }
+                for d in documents:
+                    value = indexed.get(d["id"])
+                    if value and value[0] == d["version"]:
+                        d["index"] = value[1] or "keyword"
             if catalog_only:
                 return {"documents": documents}
             if role == "employee":

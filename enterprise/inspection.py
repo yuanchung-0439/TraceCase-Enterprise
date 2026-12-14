@@ -129,7 +129,18 @@ def classify(payload, ext):
     )
 
 
-def inspect(name, body):
+def extract_text(body, ext):
+    lines = []
+    total = 0
+    for _, line in pages(body, ext):
+        total += len(line) + 1
+        if total > 48001:
+            raise ValueError()
+        lines.append(line)
+    return {"text": "\n".join(lines)}
+
+
+def inspect(name, body, extract=False):
     try:
         result = subprocess.run(
             [
@@ -137,6 +148,7 @@ def inspect(name, body):
                 "-m",
                 "enterprise.inspection",
                 name.rsplit(".", 1)[-1].lower(),
+                "extract" if extract else "scan",
             ],
             input=body,
             stdout=subprocess.PIPE,
@@ -155,4 +167,5 @@ if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_CPU, (12, 13))
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (768 * 1024**2, 768 * 1024**2))
-    print(json.dumps(classify(sys.stdin.buffer.read(), sys.argv[1])))
+    run = extract_text if sys.argv[2:] == ["extract"] else classify
+    print(json.dumps(run(sys.stdin.buffer.read(), sys.argv[1])))

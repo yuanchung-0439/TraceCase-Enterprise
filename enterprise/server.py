@@ -26,6 +26,7 @@ from .identity import Directory
 from .jobs import Scheduler
 from .ledger import Ledger, Rejected
 from .query import execute, plan
+from .retrieval import build, retrieve
 from .seal import signing_key
 from .storage import Bucket
 
@@ -39,7 +40,12 @@ ROLES = {
 MAX = 5 * 1024 * 1024
 
 
+class IndexRequest(BaseModel):
+    action: Literal["keyword", "semantic", "remove"]
+
+
 class Search(BaseModel):
+    scope: Literal["catalog", "keyword", "semantic"] = "catalog"
     question: str = Field(min_length=1, max_length=160, pattern=r"^\S.*$")
     use_model: StrictBool = True
 
@@ -49,6 +55,8 @@ class Tags(BaseModel):
 
 
 class Edit(BaseModel):
+    repeat: Literal["once", "daily", "weekly"] = "once"
+    runs: int = Field(default=1, ge=1, le=52)
     find: str = Field(min_length=1, max_length=100)
     replacement: str = Field(max_length=200)
     due: int | None = Field(default=None, ge=0)
@@ -175,11 +183,20 @@ class LocalOnly:
 
 
 def make_app(
-    url, *, demo=False, tokens=None, model=None, key=None, bucket=None, directory=None
+    url,
+    *,
+    demo=False,
+    tokens=None,
+    model=None,
+    key=None,
+    bucket=None,
+    directory=None,
+    embedding=None,
 ):
     if directory and (demo or tokens):
         raise ValueError("身分來源須互斥")
     roles = directory.roles if directory else ROLES
+    browser = directory.browser if directory else None
     if (
         not demo
         and not directory
@@ -234,6 +251,10 @@ def make_app(
 
     def authenticate(request: Request):
         auth = request.headers.get("authorization", "")
+        if browser and not auth:
+            user = browser.current(request)
+            if user:
+                return user
         if directory:
             return directory.authenticate(auth)
         for name in roles:
@@ -252,8 +273,36 @@ def make_app(
         return Depends(check)
 
     @app.get("/api/config")
-    def config():
-        return {"demo": demo, "model": model, "directory": bool(directory)}
+    def config(request: Request):
+        return {
+            "demo": demo,
+            "model": model,
+            "directory": bool(directory),
+            "embedding": embedding,
+            "sso": bool(browser),
+            "session": bool(
+                browser
+                and request.cookies.get("tc_session")
+                and browser.current(request)
+            ),
+        }
+
+    def login_provider():
+        if not browser:
+            raise HTTPException(404, "尚未設定企業登入")
+        return browser
+
+    @app.get("/api/sso/start")
+    def authorize(request: Request):
+        return login_provider().start(request)
+
+    @app.get("/api/sso/callback")
+    def callback(request: Request, code: str, state: str):
+        return login_provider().callback(request, code, state, directory)
+
+    @app.post("/api/sso/logout")
+    def logout(request: Request):
+        return login_provider().logout(request)
 
     @app.get("/api/workspace")
     def workspace(user=Depends(who)):
@@ -261,8 +310,25 @@ def make_app(
 
     @app.post("/api/search")
     def lookup(payload: Search, user=require("employee")):
+        if payload.scope != "catalog":
+            return retrieve(ledger, user, payload.question, payload.scope, embedding)
         return search(
             ledger, user, payload.question, model if payload.use_model else None
+        )
+
+    @app.post("/api/documents/{doc}/{version}/index")
+    def indexing(
+        doc: int, version: int, payload: IndexRequest, user=require("employee")
+    ):
+        if payload.action == "semantic" and not embedding:
+            raise Rejected("尚未設定本機嵌入模型", 503)
+        return build(
+            ledger,
+            user,
+            doc,
+            version,
+            embedding if payload.action == "semantic" else None,
+            payload.action == "remove",
         )
 
     @app.post("/api/documents/{doc}/{version}/tags")
@@ -386,6 +452,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--model")
+    parser.add_argument("--embedding")
     parser.add_argument("--port", type=int, default=8093)
     args = parser.parse_args()
     root = Path("data")
@@ -431,6 +498,7 @@ def main():
             demo=args.demo,
             tokens=tokens,
             model=args.model,
+            embedding=args.embedding,
             key=signing_key(signing),
             directory=directory,
             bucket=bucket,

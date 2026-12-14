@@ -60,7 +60,11 @@ window.onunhandledrejection = (e) => {
 };
 async function api(route, body) {
   const start = epoch;
-  const options = { headers: { Authorization: "Bearer " + token } };
+  const options = {
+    headers: token
+      ? { Authorization: "Bearer " + token }
+      : { "X-TraceCase": "1" },
+  };
   if (body !== undefined) {
     options.method = "POST";
     if (body instanceof Blob) options.body = body;
@@ -73,6 +77,10 @@ async function api(route, body) {
   const isFile = response.ok && route.endsWith("/transfer");
   const result = isFile ? await response.blob() : await response.json();
   if (start !== epoch) throw new DOMException("身分已變更", "AbortError");
+  if (response.status === 401 && config.session) {
+    config.session = false;
+    clear();
+  }
   if (!response.ok)
     throw Error(
       typeof result.detail === "string"
@@ -125,7 +133,13 @@ async function refresh() {
       "核對封存事件、引用及調查意見。退回需附原因，結案後可下載簽章報告。",
     analyst: "核對申請、簽核與傳輸結果。主機送出回應不能證明文件已被外傳。",
   }[role];
-  catalog({ api, refresh, role, model: config.model });
+  catalog({
+    api,
+    refresh,
+    role,
+    model: config.model,
+    embedding: config.embedding,
+  });
   desk.show(role);
   if (role === "reviewer") return;
   $("#stats").innerHTML = [
@@ -239,7 +253,7 @@ function details(d, r, staff) {
       box.innerHTML += `<h3>開放同單位申請</h3><p>僅適用目前版本。下載仍須主管簽核，撤回會使未使用的授權失效。</p>
         <form id="share" class="line"><input placeholder="員工帳號，例如 FIN-18" required maxlength="64"><button>開放申請</button></form>
         ${d.recipients.map((id) => `<div class="line">${esc(id)}<button data-revoke="${esc(id)}">撤回</button></div>`).join("")}`;
-      editor(d, api, refresh, message);
+      editor(d, api, refresh, message, config.embedding);
       $("#replace").onclick = () => {
         versionTarget = d;
         $("#file").click();
@@ -281,7 +295,7 @@ function details(d, r, staff) {
         try {
           save(d.name, await api("requests/" + r.id + "/transfer", {}));
         } finally {
-          if (token) await refresh();
+          if (token || config.session) await refresh();
         }
       };
   } else if (r.status === "pending") {
@@ -398,7 +412,20 @@ async function init() {
     token = $("#identity").value;
     refresh();
   };
-  $("#logout").onclick = clear;
+  if (config.sso) {
+    const link = document.createElement("a");
+    link.href = "/api/sso/start";
+    link.textContent = "使用企業帳號登入";
+    link.className = "sso";
+    $("#login").prepend(link);
+  }
+  $("#logout").onclick = async () => {
+    if (config.session) {
+      await api("sso/logout", {});
+      config.session = false;
+    }
+    clear();
+  };
   $("#login").onsubmit = async (e) => {
     e.preventDefault();
     token = $("#login input").value.trim();
@@ -416,5 +443,6 @@ async function init() {
   };
   clear();
   if (config.demo) $("#identity").onchange();
+  else if (config.session) await refresh();
 }
 init();

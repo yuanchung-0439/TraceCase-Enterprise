@@ -7,19 +7,27 @@ from pathlib import Path
 from .server import make_app
 
 ENDPOINTS = {
-    "config": ("public", "取得登入方式及模型", "demo:bool model:str? directory:bool"),
+    "config": (
+        "public",
+        "取得登入方式及模型",
+        "demo:bool model:str? directory:bool embedding:str? sso:bool session:bool",
+    ),
     "workspace": (
         "authenticated",
         "取得角色工作區",
         "user:str role:str documents:list requests:list",
     ),
+    "authorize": ("public", "轉向企業登入", ""),
+    "callback": ("public", "驗證回呼並建立工作階段", ""),
+    "logout": ("public", "清除瀏覽器登入", "ok:bool"),
+    "indexing": ("employee", "建立或移除文件內文索引", "parts:int model:str?"),
     "lookup": ("employee", "查找授權文件", "filters:dict hits:list"),
     "tag": ("employee", "修改文件標籤", "tags:str"),
-    "edit": ("employee", "建立一次性文字編輯", "id:int due:int"),
+    "edit": ("employee", "建立文字編輯排程", "id:int due:int"),
     "tasks": (
         "employee",
         "查詢最近 100 筆編輯",
-        "[id:int actor:str doc:int version:int due:int state:str result:str? started:int? finished:int?]",
+        "[id:int actor:str doc:int version:int due:int state:str result:str? started:int? finished:int? repeat:str? remaining:int?]",
     ),
     "cancel": ("employee", "取消尚未執行的編輯", "id:int"),
     "activity": (
@@ -94,7 +102,12 @@ def contract():
     spec["components"]["securitySchemes"] = {
         "access": {"type": "http", "scheme": "bearer"}
     }
-    spec["security"] = [{"access": []}]
+    spec["components"]["securitySchemes"]["browser"] = {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "tc_session",
+    }
+    spec["security"] = [{"access": []}, {"browser": []}]
     binary = {
         "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
     }
@@ -118,6 +131,12 @@ def contract():
                 if key == "download"
                 else {"application/json": {"schema": schema}}
             )
+            if key in ("authorize", "callback"):
+                responses.pop("200")
+                responses["303"] = {
+                    "description": "重新導向",
+                    "headers": {"Location": {"schema": {"type": "string"}}},
+                }
             for status, reason in {
                 "401": "未登入",
                 "403": "拒絕存取",

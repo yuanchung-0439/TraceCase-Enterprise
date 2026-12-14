@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 import jwt
 from fastapi import HTTPException
 
+from .sso import BrowserLogin
+
 
 class Directory:
     def __init__(self, path):
@@ -18,6 +20,9 @@ class Directory:
         ):
             raise ValueError("需要 HTTPS issuer、JWKS URL 和專用 audience")
         self.keys = jwt.PyJWKClient(config["jwks"], timeout=4)
+        self.browser = BrowserLogin(config["oidc"]) if "oidc" in config else None
+        if self.browser and self.browser.client == self.audience:
+            raise ValueError("登入與 API 必須使用不同的 audience")
         self.accounts = config["accounts"]
         self.roles = {}
         self.units = {}

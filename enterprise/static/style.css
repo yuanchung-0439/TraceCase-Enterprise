@@ -462,3 +462,32 @@ summary {
   border-radius: 5px;
   padding: 4px 8px;
 }
+.sso {
+  display: inline-block;
+  background: #11665e;
+  color: white;
+  text-decoration: none;
+  padding: 10px 18px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+.hit {
+  color: #087369;
+  font-weight: 600;
+}
+#edit select {
+  display: block;
+  margin-top: 4px;
+}
+#edit .line {
+  align-items: baseline;
+  margin-bottom: 14px;
+}
+#edit input[type="number"] {
+  width: 90px;
+}
+#scheduleHelp {
+  padding: 10px;
+  background: #ecf5f6;
+  border-radius: 8px;
+}
