@@ -1,0 +1,13 @@
+{
+  "name": "tracecase",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "test:browser": "node tests/browser.cjs",
+    "format": "prettier --write 'web/*.{mjs,css,html}' 'tests/*.{mjs,cjs}'"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1",
+    "prettier": "3.6.2"
+  }
+}

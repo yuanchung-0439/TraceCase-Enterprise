@@ -1,10 +1,11 @@
-name: Test
+name: TraceCase
 on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  evidence:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -13,12 +14,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: node --check web/app.mjs && node --test
+      - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests
-      - run: python -m py_compile scripts/build_evidence.py
-      - name: Verify expected hold decision for the reference experiment
+      - run: npm ci --ignore-scripts && npm test
+      - run: npx playwright install --with-deps chromium
+      - name: Run browser investigation against a fresh case database
         run: |
-          code=0
-          node scripts/verify.mjs web/evidence-42.json > report.md || code=$?
-          test "$code" = 1
-          grep -q '暫緩採用' report.md
+          python -m tracecase --port 8091 --db "$RUNNER_TEMP/browser.sqlite3" &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8091/api/cases
+          npm run test:browser
