@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="290" viewBox="0 0 1200 290" role="img" aria-label="TraceCase Enterprise — 文件存取、證據關聯、事件重建">
+<defs>
+ <linearGradient id="bg" x2="1" y2=".25"><stop stop-color="#0c1f33"/><stop offset="1" stop-color="#133954"/></linearGradient>
+ <pattern id="dots" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#8bbed1" opacity=".23"/></pattern>
+</defs>
+<rect width="1200" height="290" rx="18" fill="url(#bg)"/>
+<rect x="540" width="660" height="290" rx="18" fill="url(#dots)"/>
+<g font-family="system-ui, sans-serif" fill="#eff8ff">
+ <g transform="translate(52 42)" fill="none" stroke="#72e3c6" stroke-width="4"><path d="M0 2h36M18 2v31M18 16 4 32m14-16 14 16"/><circle cx="18" cy="16" r="5" fill="#10273b"/></g>
+ <text x="106" y="66" font-size="18" fill="#77e6ce" font-weight="700" letter-spacing="4">ENTERPRISE</text>
+ <text x="48" y="151" font-size="75" font-weight="750" letter-spacing="-3">TraceCase</text>
+ <text x="52" y="205" font-size="25" font-weight="600" letter-spacing="2">文件存取與數位鑑識平台</text>
+ <text x="54" y="248" font-size="15" fill="#b1ccdd" letter-spacing="1">ACCESS CONTROL　 /　 EVIDENCE　 /　 INVESTIGATION</text>
+ <g fill="none" stroke-width="2"><path stroke="#6cd6c4" d="M716 145H760Q773 145 773 132V77Q773 64 786 64H832M990 64H1028Q1041 64 1041 77V125Q1041 145 1060 145H1082"/>
+ <path stroke="#82a9c8" stroke-dasharray="6 5" d="M716 145H760Q773 145 773 158V213Q773 226 786 226H832M990 226H1028Q1041 226 1041 213V165Q1041 145 1060 145H1082"/></g>
+ <g fill="#183f57" stroke="#508199"><rect x="575" y="106" width="144" height="78" rx="14"/><rect x="832" y="26" width="158" height="76" rx="14" stroke="#68d5bf"/><rect x="832" y="188" width="158" height="76" rx="14"/></g>
+ <g font-size="14" fill="#9dc4d7" letter-spacing="1"><text x="593" y="133">DOCUMENT</text><text x="850" y="53" fill="#88e1cb">APPROVAL</text><text x="850" y="215">TRANSFER</text></g>
+ <g font-size="19" font-weight="600"><text x="593" y="163">薪資表 v1</text><text x="850" y="82">授權紀錄</text><text x="850" y="244">交付紀錄</text></g>
+ <circle cx="773" cy="145" r="5" fill="#72e3c6"/><circle cx="1041" cy="145" r="5" fill="#72e3c6"/>
+ <circle cx="1110" cy="145" r="38" fill="#14334a" stroke="#72e3c6" stroke-width="2"/>
+ <g fill="none" stroke="#72e3c6" stroke-width="4"><circle cx="1106" cy="141" r="14"/><path d="m1116 151 14 14"/></g>
+</g></svg>

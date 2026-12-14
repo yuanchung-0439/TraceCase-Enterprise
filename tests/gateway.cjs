@@ -62,7 +62,7 @@ const fs = require("node:fs");
     if (process.env.MODEL_CHECK)
       assert.match(await p.innerText(".note"), /模型選擇已核對/);
     if (process.env.SHOTS)
-      await p.screenshot({ path: "docs/assets/workspace.png" });
+      await p.screenshot({ path: "docs/assets/workspace.png", fullPage: true });
     const [ev] = await Promise.all([
       p.waitForEvent("download"),
       p.click("#export"),
