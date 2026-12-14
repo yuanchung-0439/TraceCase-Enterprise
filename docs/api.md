@@ -16,7 +16,7 @@ POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。其他 PO
 | POST /sso/logout | 瀏覽器 | 刪除本機工作階段，回傳 ok。無法登出企業身分服務 |
 | GET /workspace | 全體 | user、role、documents、requests。員工可見自己及當版獲授權文件。簽核人按單位篩選，分析師不取得用途，覆核人的兩份清單皆空 |
 | POST /search | 員工 | question 1–160 字。scope 預設 catalog，此模式下 use_model 預設 true。keyword、semantic 僅對應已索引的本人文件。回傳 filters、hits |
-| POST /documents | 員工 | 查詢字串 name 必填，升版須另附 doc 及 base。回傳 doc、version、digest |
+| POST /documents | 員工 | 查詢字串 name 必填，升版須另附 doc 及 base。回傳 doc、version、digest、held |
 | POST /documents/{doc}/{version}/index | 擁有者 | action 為 keyword、semantic 或 remove。回傳 parts、model。重建時會取代本版既有索引 |
 | POST /documents/{doc}/{version}/tags | 擁有者 | labels 最多 100 字，空字串清除。標籤跟隨文件，對有權查閱者可見 |
 | POST /documents/{doc}/{version}/grant | 擁有者 | recipient 為同單位員工代碼，enable 為布林值。撤回使先前待簽及未使用核准失效 |
@@ -90,6 +90,42 @@ curl -fsS -H 'Authorization: Bearer MGR-02' --json '{"approve":true}' "$api/inbo
 curl -fsS -H "$employee" "$api/edits"
 ```
 
+## 資安防護與隔離
+
+[技術設計與狀態轉換](security.md) · [對應程式](../enterprise/security.py)
+
+通過 HTTP 入口檢查後，閘道為每次請求產生 `X-Request-ID`。保留此回應標頭，交由分析師按完整編號查詢。一般 HTTP 紀錄和防護步驟的涵蓋範圍不同。若請求未執行防護檢查且沒有觸發拒絕，防護判定可能為空。
+
+| 方法與相對路徑 | 身分 | 輸入與結果 |
+| --- | --- | --- |
+| GET /security | 分析師、覆核人 | 選填 `action` 為 allow、sanitize、flag、block，另可給 `request_id` 精確比對。回傳 policy、rpm、parallel、pending、resolved、decisions。篩選只套用於 decisions |
+| POST /security/holds | 分析師 | `doc`、`version` 為正整數。`reason` 為 distribution、integrity 或 content。成功回傳 `{"id":1,"state":"held"}` |
+| POST /security/holds/{key}/release | 覆核人 | `key` 為隔離單號。`resolution` 為 verified 或 false_positive。成功回傳 `{"id":1,"state":"released"}` |
+
+`pending` 包含所有未解封單、文件持有人、大小、摘要和分類。`resolved` 回傳最近 30 筆解封紀錄。`decisions` 按編號倒序列出最多 100 筆，覆核人取得空陣列。判定記錄包括 request_id、actor、at、route、policy、status、action 和按順序排列的 steps。每一步含 stage、action、rule，有關聯版本時另有 doc 和 version。
+
+| 狀態 | 呼叫端處理 |
+| --- | --- |
+| 200 且 `held=true` | 文件已保存並隔離。顯示版本與隔離狀態，不開放後續資料操作 |
+| 403 | 查詢或編輯內容受限、角色不符、已隔離或無法自行解封。保存請求編號 |
+| 404 | 找不到該隔離單或文件 |
+| 409 | 版本改變、重複解封或原檔無法驗證。重新取得隔離單並核對來源 |
+| 422 | 欄位格式不符、無法解析或疑似憑證。失敗的上傳不建立版本 |
+| 429 | 最近 60 秒的模型請求或同時處理數超額。停止立即重送，稍後再試 |
+
+以下使用演練身分建立全新的合成文件，隔離後以另一個角色覆核。需有 jq。實際案件須先核對原檔來源與業務依據。
+
+```sh
+api=http://127.0.0.1:8093/api
+soc='Authorization: Bearer SOC-04'
+audit='Authorization: Bearer AUD-01'
+doc=$(curl -fsS -H 'Authorization: Bearer FIN-17' --data-binary 'sample policy' "$api/documents?name=hold-test.txt" | jq -er .doc)
+hold=$(curl -fsS -H "$soc" --json "{\"doc\":$doc,\"version\":1,\"reason\":\"distribution\"}" "$api/security/holds" | jq -er .id)
+curl -fsS -H "$soc" "$api/security?action=flag" | jq '.decisions[0]'
+curl -fsS -H "$audit" "$api/security" | jq --argjson k "$hold" '.pending[] | select(.id == $k)'
+curl -fsS -H "$audit" --json '{"resolution":"verified"}' "$api/security/holds/$hold/release"
+```
+
 ## 調查與稽核
 
 | 方法與相對路徑 | 權限 | 輸入及輸出 |
@@ -124,6 +160,6 @@ curl -fsS -H "$employee" "$api/edits"
 
 ## 失敗處理與維護
 
-錯誤通常回傳 `{"detail":"原因"}` 或 FastAPI 欄位錯誤陣列。400 為檔名或大小無效，401 需重新認證，403 表示拒絕執行，404 表示目標不存在，409 應重新取得版本或案件狀態，413 為請求長度錯誤，422 表示格式或內容檢測失敗，503 表示儲存服務不可用。未通過 Host 或 Origin 檢查時可能只有 403 狀態碼。排程入列後的失敗須查 `GET /edits`，202 僅表示入列成功。
+錯誤通常回傳 `{"detail":"原因"}`，輸入驗證失敗不回顯提交值。400 為檔名或大小無效，401 需重新認證，403 表示拒絕執行，404 表示目標不存在，409 應重新取得版本或案件狀態，413 為請求長度錯誤，422 表示格式或內容檢測失敗，429 表示模型限額已滿，503 表示儲存服務不可用。未通過 Host 或 Origin 檢查時可能只有 403 狀態碼。排程入列後的失敗須查 `GET /edits`，202 僅表示入列成功。
 
-執行 `python -m enterprise.contract` 從路由與欄位模型更新 OpenAPI。契約測試檢查 38 個操作與已提交檔案是否一致。巢狀回應以通用物件及陣列表達，狀態轉換與欄位語義以本頁和整合測試為準。
+執行 `python -m enterprise.contract` 從路由與欄位模型更新 OpenAPI。契約測試檢查 41 個操作與已提交檔案是否一致。巢狀回應以通用物件及陣列表達，狀態轉換與欄位語義以本頁和整合測試為準。

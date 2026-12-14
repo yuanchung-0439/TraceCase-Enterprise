@@ -12,7 +12,7 @@
 
 [快速啟動](#啟動服務) · [差旅規範改版](#差旅規範改版) · [文件查找與排程](#文件查找與排程) · [工作節點與復原](#工作節點與復原) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
-**開發文件**　[API 手冊](docs/api.md)　[OpenAPI 3.1](docs/openapi.json)　[分階段壓測報告](docs/performance/README.md)　[原始量測資料](docs/performance/baseline.json)
+**開發文件**　[資安架構與流程](docs/security.md)　[API 手冊](docs/api.md)　[OpenAPI 3.1](docs/openapi.json)　[分階段壓測報告](docs/performance/README.md)　[原始量測資料](docs/performance/baseline.json)
 
 ![文件中心中三筆不同狀態的申請，以及一次完成回應的事件證據](docs/assets/workspace.png)
 
@@ -41,6 +41,44 @@ python3.11 -m venv .venv
 | 事件重建 | `python -m tracecase`，可用 `--db` 指定案件庫 | `data/tracecase.sqlite3` |
 
 > 演練模式無身分驗證。金鑰模式使用單一組織、五個固定帳號。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫限一個 HTTP 閘道程序，可另設背景工作節點。
+
+## 資安防護中心
+
+[技術架構、資料表與處置流程](docs/security.md) · [防護 API](docs/api.md#資安防護與隔離) · [資安驗收數據](docs/performance/README.md#資安防護驗收)
+
+以 **SOC-04** 開啟「資安防護中心」，依請求編號查詢輸入、檢索、模型額度及輸出判定。遇到異常交付時，選擇當前版本並按「隔離並撤權」。以 **AUD-01** 核對持有人、版本、檔案摘要及來源，再決定是否解封。解封後需重新申請授權。
+
+![資安防護中心的隔離狀態及請求判定](docs/assets/security.png)
+
+```mermaid
+flowchart TB
+  U["員工上傳、查詢或編輯"] --> I["身分、角色與版本檢查"]
+  I --> F["解析與 DLP"]
+  I --> Q["輸入防護與執行限額"]
+  I --> J["Langflow 參數與租約檢查"]
+  F -->|憑證或解析失敗| X["拒絕發布"]
+  F -->|疑似提示指令| H["隔離文件，撤銷未使用授權"]
+  F -->|通過| V[("受管文件版本")]
+  Q --> A["自有文件檢索、遮罩與選句"]
+  A --> C["再查版本與索引，回傳引文"]
+  J --> F
+  S["分析師核對異常交付"] --> H
+  H --> R{"獨立覆核與原檔核對"}
+  R -->|通過| V
+  R -->|失敗| H
+  F & Q & J & H & R -.-> T[("請求判定與業務事件")]
+  classDef protect fill:#e4f6ef,stroke:#14766a,color:#104e45
+  classDef hold fill:#fff2d8,stroke:#b47722,color:#694000
+  class I,Q,A,C,J protect
+  class H,R hold
+```
+
+| 防護範圍 | 實作 | 驗收方式 |
+| --- | --- | --- |
+| 輸入與入庫 | Unicode 正規化、個資遮罩、憑證拒絕與可疑指令隔離 | 核對拒絕回應、隔離單與模型呼叫次數 |
+| 文件與模型 | 先遮罩再向量化，限制模型只能選句，回傳前重查授權與來源 | 推論期間隔離文件，確認沒有交付引文 |
+| 隔離與撤權 | 同筆 SQL 交易清除分享與索引，撤銷未用核准並取消編輯 | 測試舊授權重用、執行中任務及同時解封 |
+| 稽核與復原 | 以請求編號查看防護步驟，追溯文件版本與隔離單 | 在空白 PostgreSQL 與 MinIO 目標核對隔離狀態 |
 
 ## 差旅規範改版
 
@@ -137,7 +175,7 @@ flowchart TB
 ```mermaid
 flowchart TB
   A["擁有者選定文件版本"] --> B["核對雜湊並取出文字"]
-  B --> C["每段最多 900 字，重疊 100 字"]
+  B --> M["正規化、檢查來源與遮罩"] --> C["每段最多 900 字，重疊 100 字"]
   C --> D["中文雙字與英文單詞摘要"]
   C -->|選用語意索引| E["本機 Ollama 嵌入模型"]
   D & E --> F{"版本仍一致？"}
@@ -151,7 +189,7 @@ flowchart TB
   class G,I,R good
 ```
 
-[檢索程式](enterprise/retrieval.py) 只對主動建立索引的文件運作。支援上傳時可解析的格式，文字最多 48,000 字，超限拒絕建立。詞組模式要求同一段落包含全部查詢詞，未驗證詞序。語意模式的最低相似度為 0.35，使用相同模型及向量維度比較。目前採線性比對，適合小型目錄。嵌入模型接收原文與查詢，僅連至本機。詞組摘要和向量仍屬敏感衍生資料。共享資格不開放內文搜尋，升版後必須為新版重新建立索引。
+[檢索程式](enterprise/retrieval.py) 只對主動建立索引的文件運作。支援上傳時可解析的格式，文字最多 48,000 字，超限拒絕建立。詞組模式要求同一段落包含全部查詢詞，未驗證詞序。語意模式的最低相似度為 0.35，使用相同模型及向量維度比較。目前採線性比對，適合小型目錄。嵌入模型接收經規則遮罩的段落與查詢，僅連至本機。詞組摘要和向量仍屬敏感衍生資料。共享資格不開放內文搜尋，升版後必須為新版重新建立索引。
 
 ### Langflow 編輯執行
 
@@ -202,7 +240,7 @@ stateDiagram-v2
 | 層級 | 技術 | 在專案中的用途 | 實作 |
 | --- | --- | --- | --- |
 | 文件管理介面 | HTML、CSS、ES Modules、Fetch | 登入、上傳、分享、簽核、目錄查找與編輯排程 | [app.mjs](enterprise/static/app.mjs) · [catalog.mjs](enterprise/static/catalog.mjs) |
-| 調查介面 | SVG、Pointer Events | 拖曳、縮放、選節點回查引用。文件中心採固定流程，鑑識工作台支援自訂分支 | [operations.mjs](enterprise/static/operations.mjs) · [canvas.mjs](web/canvas.mjs) |
+| 調查介面 | SVG、Pointer Events | 拖曳、縮放、選節點回查引用。文件中心的案件調查採固定流程，鑑識工作台支援自訂分支 | [operations.mjs](enterprise/static/operations.mjs) · [canvas.mjs](web/canvas.mjs) |
 | HTTP 入口 | Python 3.11、FastAPI、Pydantic、Uvicorn | DTO 驗證、Host 與 Origin 檢查、角色限制、傳輸位元組記錄 | [server.py](enterprise/server.py) |
 | 認證 | 個人金鑰或 PyJWT、RS256、JWKS | 驗證企業存取權杖，使用 subject 查表取得單位及角色 | [identity.py](enterprise/identity.py) |
 | 文件交易 | SQLAlchemy Core、SQLite 或 PostgreSQL、psycopg | 版本鎖、簽核、授權撤回、事件寫入、告警判定及重啟對帳 | [ledger.py](enterprise/ledger.py) |
@@ -210,6 +248,7 @@ stateDiagram-v2
 | 內容處理 | openpyxl、pypdfium2、Pillow、Tesseract、正規表示式 | 子程序解析試算表、PDF 與文字，命中統計、分級及遮罩 | [inspection.py](enterprise/inspection.py) |
 | 模型與目錄 | HTTPX、Ollama、JSON Schema | 問題轉目錄條件、事件查詢草稿與補查問題。由程式計數、校驗及判斷降級 | [catalog.py](enterprise/catalog.py) · [query.py](enterprise/query.py) · [assistant.py](enterprise/assistant.py) |
 | 排程 | SQL 任務表、Python Thread、Langflow lfx | 本機模式由單一執行緒領取任務，以獨立程序執行圖，逾時 60 秒，禁止使用者上傳可執行圖 | [jobs.py](enterprise/jobs.py) · [flow_worker.py](enterprise/flow_worker.py) |
+| 分層防護與隔離 | Python、ContextVar、SQLAlchemy、BoundedSemaphore | 輸入與來源檢查、限制模型用量、隔離、撤權及解封 | [screen.py](enterprise/screen.py) · [security.py](enterprise/security.py) · [工作台](enterprise/static/security.mjs) |
 | 文件整理與畫布 | SQL 交易、SVG、Pointer Events | 批次移動、回收、鎖定、比對與條件範本 | [library.py](enterprise/library.py) · [toolbox.mjs](enterprise/static/toolbox.mjs) |
 | 內文問答 | BGE-M3、詞組索引、Ollama | 版本限定、句子排序、來源回查 | [retrieval.py](enterprise/retrieval.py) · [answers.py](enterprise/answers.py) |
 | 覆核與風險 | SQLAlchemy、DLP 等級與滑動時間窗 | 條件路由、代理、帳號統計 | [policies.py](enterprise/policies.py) |
@@ -279,9 +318,11 @@ flowchart TB
   F["上傳 ≤ 5 MiB"] --> X{"格式解析"}
   X --> T["文字、試算表<br/>PDF 文字層"]
   X --> O["無文字層的 PDF 頁面<br/>英文 OCR"]
-  T & O --> D{"檢測成功且<br/>無私鑰標記？"}
+  T & O --> D{"檢測成功且<br/>無憑證標記？"}
   D -->|否| R["拒絕發布"]
-  D -->|是| V["版本與 SHA-256"]
+  D -->|是| I{"疑似提示指令？"}
+  I -->|是| Q["上傳版本隔離待覆核"]
+  I -->|否| V["版本與 SHA-256"]
   V --> P["遮罩預覽<br/>身分與時間浮水印"]
   V --> A["擁有者或指定員工"]
   A --> M["主管核准一次"] --> H["驗權與雜湊核對"] --> B["閘道分段回應"]
@@ -297,7 +338,8 @@ flowchart TB
 | L2 | 沒有命中本版規則 | 仍需簽核 |
 | L3 | 命中電子郵件或台灣手機格式 | 產生敏感文件告警 |
 | L4 | 命中身分證字號格式或薪資關鍵字 | 產生敏感文件告警 |
-| 拒絕發布 | 私鑰標記、解析錯誤、空白內容或逾時 | 不建立版本 |
+| L4 隔離 | 疑似提示指令 | 暫停原檔交付與索引 |
+| 拒絕發布 | 私鑰或憑證格式、解析錯誤、空白內容或逾時 | 不建立版本 |
 
 [檢測器](enterprise/inspection.py) 支援 UTF-8 TXT、CSV、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要系統安裝 Tesseract 與英文語言包。混合頁面只讀文字層。預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
 
@@ -735,7 +777,7 @@ flowchart TB
 
 ## 測試與限制
 
-[壓力測試數據報告](docs/performance/README.md) 涵蓋 P1–P20。最近兩輪以 512 份與 4,096 份合成文件執行 9,160 次操作，均通過斷言。六個用戶端混合查詢的 P95 由 139.45 ms 上升至 637.33 ms。另一組容器驗收中，兩個節點中斷後完成八筆任務，四次聯合復原均通過回讀核對。
+[壓力測試數據報告](docs/performance/README.md) 涵蓋 P1–P23。P20 兩輪以 512 份與 4,096 份合成文件執行 9,160 次操作，均通過斷言。六個用戶端混合查詢的 P95 由 139.45 ms 上升至 637.33 ms。另一組容器驗收中，兩個節點中斷後完成八筆任務，四次聯合復原均通過回讀核對。
 
 ### 07　交付驗證
 
