@@ -71,3 +71,12 @@ jobs:
           BROWSER_CHANNEL=chrome FLOW_CHECK=1 node tests/gateway.cjs
           BROWSER_CHANNEL=chrome node tests/platform.cjs
           BROWSER_CHANNEL=chrome node tests/security.cjs
+      - name: Build desktop launchers and offline deployment guide
+        run: |
+          python -m pip install Markdown==3.10.2
+          python scripts/package_desktop.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tracecase-desktop
+          path: dist/TraceCase-Desktop.zip
+          if-no-files-found: error

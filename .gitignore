@@ -12,3 +12,5 @@ runs/
 
 *.sqlite3*
 !examples/files.csv
+
+/dist/

@@ -1,0 +1,74 @@
+# TraceCase 一鍵部署手冊
+
+在自己的電腦執行企業文件中心。先安裝 Docker Desktop，完整解壓縮部署包，再雙擊下表中的啟動檔。第一次建置需要連網下載映像及套件。主機不必另裝 Python、Node.js 或資料庫。
+
+| 作業系統 | 首次安裝 | 雙擊啟動 | 雙擊停止 |
+| --- | --- | --- | --- |
+| macOS | [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) | `TraceCase.command` | `Stop-TraceCase.command` |
+| Windows | [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) | `TraceCase.cmd` | `Stop-TraceCase.cmd` |
+
+> **登入網址**　[http://127.0.0.1:8095](http://127.0.0.1:8095)　只在部署的電腦開放。若已有 8093 演練服務，兩者的帳號和文件分開保存。
+
+## 01　第一次啟動
+
+1. **準備 Docker。** Mac 請依機型選擇 Apple 晶片或 Intel 版本。Windows 請依安裝程式完成 WSL 2 或適用的虛擬化設定，使用 Linux 容器。安裝後首次開啟 Docker Desktop，等引擎就緒。
+2. **解壓縮到個人資料夾。** 使用 `TraceCase-Desktop.zip`，或從專案取得完整原始碼。Windows 請先選「全部解壓縮」。進入能同時看到 `compose.yaml`、`enterprise` 和 `scripts` 的資料夾，保留原本的目錄結構。
+3. **雙擊啟動檔。** Mac 使用 `TraceCase.command`，Windows 使用 `TraceCase.cmd`。建置期間不要關閉終端機。若系統要求確認來源，先核對檔案與專案來源，請勿停用系統防護。
+4. **等到就緒。** 終端機應顯示 `Gateway / PostgreSQL / Redis / MinIO OK`，接著確認兩個工作節點正在執行。瀏覽器會開啟文件中心。若沒有自動開啟，請點上方登入網址。
+
+## 02　登入與驗收
+
+回到啟動時的終端機，輸入 `1` 並按 Enter。只複製金鑰那一行，貼到瀏覽器「個人存取金鑰」欄位登入。帳號代碼不能當作金鑰。
+
+| 選單 | 帳號 | 適合驗收的操作 |
+| --- | --- | --- |
+| 1 | FIN-17 | 上傳測試文件、建立私人詞組索引、提交下載申請 |
+| 2 | FIN-18 | 確認同事只見授權版本 |
+| 3 | MGR-02 | 核對申請用途並批准下載 |
+| 4 | SOC-04 | 查看交付紀錄、資安判定與隔離操作 |
+| 5 | AUD-01 | 獨立覆核案件或解除隔離 |
+
+**快速驗收**　用 FIN-17 上傳一份只含「差旅核銷需附發票」的 UTF-8 TXT，送出下載申請。登出後用選單 3 的金鑰簽核，再用選單 1 的金鑰登入下載。最後換選單 4，確認交付紀錄中有文件版本、核准與回應完成事件。
+
+**金鑰管理**　個人金鑰會顯示在本機終端機。請勿分享畫面、截圖或將金鑰貼入網址。需要另一個角色時再次輸入編號。不輸入編號直接按 Enter 即可離開選單，服務會保留。需要取回金鑰時可再次雙擊啟動檔或使用下方 `login` 指令。
+
+## 03　停止、再次啟動與更新
+
+- **停止**　雙擊對應的 Stop 檔。這會停止本機 `tracecase` 專案的服務，包含已手動啟用的監控服務，並保留資料卷。關閉瀏覽器或離開登入選單不會停止服務。
+- **再次啟動**　使用同一部署資料夾和同一 Docker 引擎，雙擊原啟動檔。先前建立的文件與個人金鑰會繼續使用。已停止的監控服務需另行啟動。
+- **更新**　先備份，停止服務，再更新原目錄的程式檔，保留 `data/stack.env`。若解壓到新資料夾，先將該設定檔安全地移至新目錄相同位置。重新啟動即會建置更新後的程式。
+- **資料位置**　PostgreSQL、MinIO、登入與簽章金鑰分別使用 `tracecase_pgdata`、`tracecase_objects`、`tracecase_keys`。`data/stack.env` 是連線設定，不含文件本體。請保留三個資料卷與設定檔，另行保管簽章金鑰。完整復原程序見 `docs/recovery.md`。
+
+> **請勿將刪除資料卷當成一般重新啟動。** 若看到已有資料卷但缺少設定檔，請找回原有的 `data/stack.env`。更換電腦或 Docker 引擎時，單純複製部署包和設定檔無法搬移文件。
+
+## 04　終端機指令
+
+在專案根目錄開啟終端機。Mac 用 Terminal，Windows 用 PowerShell。`start` 在背景啟動並檢查服務，不會開啟瀏覽器或顯示金鑰。`login` 需要互動式終端機。
+
+| 操作 | macOS | Windows |
+| --- | --- | --- |
+| 啟動 | `./TraceCase.command start` | `.\TraceCase.cmd start` |
+| 檢查 | `./TraceCase.command status` | `.\TraceCase.cmd status` |
+| 取用金鑰 | `./TraceCase.command login` | `.\TraceCase.cmd login` |
+| 停止 | `./TraceCase.command stop` | `.\TraceCase.cmd stop` |
+
+## 05　常見問題
+
+| 情況 | 處理方式 |
+| --- | --- |
+| Mac 顯示權限不足 | 確認來源後，在根目錄執行 `chmod +x TraceCase.command Stop-TraceCase.command`，再雙擊。也能以 `sh ./TraceCase.command` 執行 |
+| Windows 雙擊沒有看到登入選單 | 確認已解壓縮並使用 `.cmd`。在 PowerShell 執行 `.\TraceCase.cmd start` 查看錯誤。檢查 Docker Desktop、Windows PowerShell 與 curl 是否可用 |
+| 找不到 Docker 或引擎未就緒 | 開啟 Docker Desktop，確認使用本機 Linux 容器。執行 `docker compose version` 與 `docker info`，都成功後再試 |
+| 8095 連接埠已占用 | 先查明是否已有文件中心。可用 `docker ps` 檢查容器。請勿直接停止不明服務 |
+| 映像或套件下載失敗 | 確認網路、代理及公司套件來源設定，修復後再次啟動。若建置工具回報路徑問題，可改用短路徑如 `C:\TraceCase` |
+| bootstrap 已退出 | 它負責建立物件桶。`Exited (0)` 代表初始化成功。非零退出時檢查 MinIO 和設定檔 |
+| 服務檢查失敗 | 執行 `status`，確認 gateway、postgres、minio、redis 和兩個 worker 皆在執行。可在 Docker Desktop 查看失敗容器的 Logs。對外提供日誌前請移除敏感值 |
+| 登入失敗 | 確認使用 8095 的金鑰模式，重新選取正確角色，只貼上完整金鑰。8093 演練帳號無法直接在此登入 |
+
+## 06　預設部署範圍
+
+本機部署包含文件閘道、PostgreSQL、MinIO、Redis、兩個背景工作節點、Langflow lfx、文件檢測與資安防護中心。採單組織、五個本機帳號。適合以合成資料驗收。所有能管理本機 Docker 的人都可取用這套部署的登入金鑰。
+
+一鍵啟動未啟用 Ollama、企業 SSO、監控儀表板及獨立鑑識工作台。詞組搜尋、規則摘錄仍可使用。容器內的回環位址只指向該容器，主機已安裝 Ollama 也不會自動接入。模型操作與選配服務請參考專案 `README.md`。
+
+本機只開放 `127.0.0.1:8095`。這套設定不會自動接管其他員工的文件流量。正式企業部署前仍需處理網路入口、TLS、身分管理、最小權限與異地備份。

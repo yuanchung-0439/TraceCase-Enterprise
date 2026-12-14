@@ -10,11 +10,22 @@
 
 財務人員可用「找出薪資 CSV 文件」查詢獲授權的版本，向同事開放申請，或安排月結後統一替換文字。主管核准單次下載，資安人員能從交付告警查到申請、版本和主機實際送出的位元組，經獨立覆核後匯出簽章報告。
 
-[快速啟動](#啟動服務) · [差旅規範改版](#差旅規範改版) · [文件查找與排程](#文件查找與排程) · [工作節點與復原](#工作節點與復原) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
+[Mac 與 Windows 一鍵部署](docs/deploy.md) · [Python 啟動](#啟動服務) · [差旅規範改版](#差旅規範改版) · [文件查找與排程](#文件查找與排程) · [工作節點與復原](#工作節點與復原) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
 **開發文件**　[資安架構與流程](docs/security.md)　[API 手冊](docs/api.md)　[OpenAPI 3.1](docs/openapi.json)　[分階段壓測報告](docs/performance/README.md)　[原始量測資料](docs/performance/baseline.json)
 
 ![文件中心中三筆不同狀態的申請，以及一次完成回應的事件證據](docs/assets/workspace.png)
+
+## 一鍵部署
+
+先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/relay-redteam/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。瀏覽器開啟後回到終端機，輸入 `1` 取得 FIN-17 的個人金鑰，再貼入[文件中心](http://127.0.0.1:8095)登入。
+
+| 系統 | 啟動 | 停止並保留資料 |
+| --- | --- | --- |
+| macOS | [TraceCase.command](TraceCase.command) | [Stop-TraceCase.command](Stop-TraceCase.command) |
+| Windows | [TraceCase.cmd](TraceCase.cmd) | [Stop-TraceCase.cmd](Stop-TraceCase.cmd) |
+
+[部署手冊](docs/deploy.md) 說明首次安裝、角色切換、驗收、更新與故障排除。容器版使用 8095 和獨立資料卷，預設採詞組搜尋與規則摘錄。需要本機 Ollama 時請使用下方 Python 啟動方式。
 
 ## 啟動服務
 
@@ -381,7 +392,7 @@ flowchart TB
 
 ```sh
 ./scripts/stack.sh up --build --wait
-./scripts/stack.sh exec gateway cat data/credentials.json
+./scripts/stack.sh exec gateway python -m enterprise.desktop login
 ./scripts/stack.sh cp gateway:/srv/data/gateway/signing.pub "$PWD/data/container.pub"
 ./scripts/stack.sh down
 ```
