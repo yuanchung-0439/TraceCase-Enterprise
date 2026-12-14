@@ -25,6 +25,7 @@ from sqlalchemy import (
 )
 
 from .inspection import inspect
+from .screen import SECRETS, normalize, secret
 
 meta = MetaData()
 bindings = Table(
@@ -229,7 +230,9 @@ def allowed(db, row, user, units):
     )
 
 
-def document(db, doc, *, include_trash=False, editing=False):
+def document(db, doc, *, include_trash=False, editing=False, include_held=False):
+    from .security import active, note
+
     row = (
         db.execute(select(docs).where(docs.c.id == doc).with_for_update())
         .mappings()
@@ -237,6 +240,9 @@ def document(db, doc, *, include_trash=False, editing=False):
     )
     if not row:
         raise Rejected("找不到文件", 404)
+    if not include_held and active(db, doc):
+        note("access", "block", "held", doc, row.version)
+        raise Rejected("此文件正由資安人員隔離", 403)
     status = db.execute(select(filing).where(filing.c.doc == doc)).mappings().first()
     if status and status.trashed and not include_trash:
         raise Rejected("文件已移入回收桶", 409)
@@ -250,7 +256,7 @@ def ticket(db, key):
     if not req:
         raise Rejected("找不到申請", 404)
     # Always lock document before request, including during publication of a new version.
-    doc = document(db, req.doc, include_trash=True)
+    doc = document(db, req.doc, include_trash=True, include_held=True)
     req = (
         db.execute(select(requests).where(requests.c.id == key).with_for_update())
         .mappings()
@@ -266,6 +272,9 @@ class Ledger:
         self.engine = create_engine(
             url, connect_args={"timeout": 15} if url.startswith("sqlite") else {}
         )
+        from .security import holds
+
+        assert holds.metadata is meta
         meta.create_all(self.engine)
 
     @contextmanager
@@ -276,10 +285,24 @@ class Ledger:
             yield db
 
     def publish(self, user, name, body, doc=None, base=None, job=None, claim=None):
+        from .security import contain, note
+
         digest = hashlib.sha256(body).hexdigest()
         result = inspect(name, body)
-        if result["level"] == "未判定" or "私密金鑰" in result["fields"]:
-            raise Rejected("無法完成檢測或含有私密金鑰，禁止發布", 422)
+        if (
+            result["level"] == "未判定"
+            or SECRETS.intersection(result["fields"])
+            or secret(normalize(name))
+        ):
+            note(
+                "ingest",
+                "block",
+                "scan_failed" if result["level"] == "未判定" else "secret",
+            )
+            raise Rejected("無法完成檢測或含憑證格式，禁止發布", 422)
+        suspect = "疑似提示指令" in result["fields"]
+        if job and suspect:
+            raise Rejected("編輯結果含受限指令，原版保留", 422)
         with self.write() as db:
             if doc is None:
                 version = 1
@@ -381,7 +404,16 @@ class Ledger:
                     raise Rejected("排程已變更")
                 record(db, user, "edit.completed", doc, version, reason=str(job))
                 enqueue_next(db, current, version)
-            return dict(doc=doc, version=version, digest=digest)
+            note(
+                "ingest",
+                "flag" if suspect else "allow",
+                "instruction" if suspect else "scanned",
+                doc,
+                version,
+            )
+            if suspect:
+                contain(db, "system", doc, version, "instruction")
+            return dict(doc=doc, version=version, digest=digest, held=suspect)
 
     def grant(self, user, doc, version, recipient, enable):
         with self.write() as db:
@@ -557,11 +589,16 @@ class Ledger:
         return body, reason
 
     def reserve(self, user, key):
+        from .security import active, note
+
         with self.write() as db:
             doc, r = ticket(db, key)
             reason = None
             if r.owner != user:
                 reason = "wrong_owner"
+            elif active(db, doc.id):
+                reason = "security_hold"
+                note("access", "block", "held", doc.id, doc.version)
             elif (
                 r.status != "approved"
                 or r.version != doc.version
@@ -627,6 +664,8 @@ class Ledger:
                 )
 
     def view(self, user, role, catalog_only=False):
+        from .security import holds
+
         d = (
             select(
                 docs,
@@ -637,6 +676,10 @@ class Ledger:
                 filing.c.folder,
                 filing.c.locked,
                 filing.c.trashed,
+                select(holds.c.id)
+                .where(holds.c.doc == docs.c.id, holds.c.released.is_(None))
+                .exists()
+                .label("held"),
             )
             .outerjoin(filing, filing.c.doc == docs.c.id)
             .outerjoin(tags, tags.c.doc == docs.c.id)
@@ -753,7 +796,13 @@ class Ledger:
                     events.c.doc == first["doc"],
                     events.c.version == first["version"],
                     events.c.kind.in_(
-                        ["grant.added", "grant.revoked", "preview.masked"]
+                        [
+                            "grant.added",
+                            "grant.revoked",
+                            "preview.masked",
+                            "security.held",
+                            "security.released",
+                        ]
                     ),
                 )
             ).mappings()

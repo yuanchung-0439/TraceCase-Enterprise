@@ -8,7 +8,8 @@ import httpx
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from .inspection import PATTERNS, inspect
+from .inspection import inspect
+from .security import passage, note
 from .ledger import Rejected, index, record
 from .retrieval import owner, retrieve, tokens
 
@@ -63,7 +64,10 @@ def pick(model, question, mode, sentences):
                 },
             )
             response.raise_for_status()
-            ids = json.loads(response.json()["message"]["content"])["citations"]
+            data = json.loads(response.json()["message"]["content"])
+            if not isinstance(data, dict) or set(data) != {"citations"}:
+                raise ValueError()
+            ids = data["citations"]
             if (
                 not isinstance(ids, list)
                 or len(ids) > 4
@@ -120,12 +124,8 @@ def answer(ledger, user, query, model, embedding):
         text = inspect(row.name, body, extract=True).get("text")
         if not text:
             raise Rejected("無法解析文件")
+        text = passage(text, doc, v)
         start = (part - 1) * 800
-        for key, pattern in PATTERNS.items():
-            if key != "薪資欄位":
-                text = re.sub(
-                    pattern, lambda m: "•" * len(m[0]), text, flags=re.ASCII | re.I
-                )
         parts = [
             s.strip()[:180]
             for s in re.split(r"[。！？\n]", text[start : start + 900])
@@ -155,4 +155,5 @@ def answer(ledger, user, query, model, embedding):
             ):
                 raise Rejected("索引已移除")
             record(db, user, "rag." + query.mode, doc, v)
+    note("output", "flag" if mode == "fallback" else "allow", mode)
     return dict(mode=mode, citations=[citations[i] for i in ids])

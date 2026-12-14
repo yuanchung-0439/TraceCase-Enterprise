@@ -545,3 +545,115 @@ summary {
 #pipeline .run {
   border-color: #0b896d;
 }
+.guard-head {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 18px;
+  background: #132c43;
+  padding: 20px;
+  color: white;
+  border-radius: 10px;
+}
+.guard-head small {
+  display: block;
+  color: #b9cddd;
+}
+.guard-head strong {
+  font-size: 19px;
+}
+.guard-warning {
+  background: #fff8e9;
+  border: 1px solid #ecd49f;
+  border-left: 4px solid #bc7325;
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 12px 0;
+}
+.guard-warning code {
+  overflow-wrap: anywhere;
+  display: block;
+  color: #71511f;
+  font-size: 12px;
+}
+#hold-doc select {
+  max-width: min(55vw, 440px);
+}
+#hold-doc .danger {
+  background: #96352e;
+  color: white;
+  border-color: #96352e;
+}
+#resolved {
+  margin: 16px 0;
+}
+#decisions {
+  max-height: 520px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.guard-event {
+  border-top: 1px solid #dce6ef;
+  padding: 9px 4px;
+}
+.guard-event summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+.guard-event summary::before {
+  content: "＋";
+  color: #007568;
+}
+.guard-event[open] summary::before {
+  content: "－";
+}
+.guard-event time,
+.guard-event code {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.guard-event time {
+  color: #586779;
+  margin-left: auto;
+}
+.guard-tag {
+  display: inline-block;
+  font-size: 13px;
+  min-width: 64px;
+  text-align: center;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: #dcf5ee;
+  color: #065d51;
+}
+.guard-tag.block {
+  background: #fce2df;
+  color: #8e302a;
+}
+.guard-tag.flag {
+  background: #ffefcd;
+  color: #804f0f;
+}
+.guard-tag.sanitize {
+  background: #dfedff;
+  color: #134f91;
+}
+.guard-trace {
+  padding: 15px;
+  background: #f6f9fc;
+  border-radius: 8px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.guard-trace ol {
+  margin: 8px 0 0 19px;
+  padding-left: 12px;
+}
+.guard-trace li {
+  padding: 4px;
+}
+.guard-trace .guard-tag {
+  margin: 0 9px;
+}

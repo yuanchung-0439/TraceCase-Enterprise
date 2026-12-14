@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 import httpx
 from sqlalchemy import Column, Integer, String, Table, delete, select
 
+from . import security
+from .screen import normalize, redact, secret, instruction
 from .ledger import Rejected, document, meta, record, tags
 
 audit = Table(
@@ -94,6 +96,9 @@ def expand(question, model):
             )
             and isinstance(draft["term"], str)
             and len(draft["term"]) <= 80
+            and not secret(normalize(draft["term"]))
+            and not instruction(normalize(draft["term"]))
+            and redact(normalize(draft["term"])) == draft["term"]
         ):
             if group != "other" and draft["group"] == "other":
                 draft["group"] = group
@@ -112,6 +117,11 @@ def expand(question, model):
 
 def search(ledger, user, question, model):
     filters = expand(question, model)
+    security.note(
+        "output",
+        "flag" if filters["mode"] in ("rejected", "offline") else "allow",
+        filters["mode"],
+    )
     terms = GROUPS.get(filters["group"], [])
     word = filters["term"].strip().lower()
     if terms and any(w in word for w in terms):
@@ -162,6 +172,7 @@ def log_request(ledger, scope, status, ms):
         return
     params = scope.get("path_params", {})
     with ledger.write() as db:
+        security.save(db, scope, status)
         db.execute(
             audit.insert().values(
                 at=datetime.now(timezone.utc).isoformat(),

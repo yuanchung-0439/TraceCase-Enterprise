@@ -44,6 +44,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "401": {
@@ -132,6 +139,11 @@
             "description": "重新導向",
             "headers": {
               "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
                 "schema": {
                   "type": "string"
                 }
@@ -257,6 +269,11 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -343,6 +360,13 @@
                       "type": "boolean"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -451,6 +475,13 @@
                       "items": {}
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -563,6 +594,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -574,6 +612,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "模型使用量或同時執行數達上限"
           },
           "401": {
             "description": "未登入",
@@ -695,6 +736,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -706,6 +754,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "模型使用量或同時執行數達上限"
           },
           "401": {
             "description": "未登入",
@@ -819,6 +870,13 @@
                       "type": "string"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -951,6 +1009,13 @@
                       "type": "string"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1097,6 +1162,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "401": {
@@ -1202,6 +1274,13 @@
                       "type": "integer"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1334,6 +1413,13 @@
                       }
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1477,8 +1563,18 @@
                     },
                     "digest": {
                       "type": "string"
+                    },
+                    "held": {
+                      "type": "boolean"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1618,6 +1714,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -1738,6 +1841,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -1842,6 +1952,13 @@
                       "type": "integer"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1961,6 +2078,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -2062,6 +2186,13 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -2207,6 +2338,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -2336,6 +2474,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -2347,6 +2492,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "模型使用量或同時執行數達上限"
           },
           "401": {
             "description": "未登入",
@@ -2448,6 +2596,13 @@
                       }
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -2603,6 +2758,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -2744,6 +2906,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -2865,6 +3034,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -2876,6 +3052,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "模型使用量或同時執行數達上限"
           },
           "401": {
             "description": "未登入",
@@ -2996,6 +3175,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -3105,6 +3291,13 @@
                       "type": "object"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -3218,6 +3411,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -3327,6 +3527,13 @@
                       }
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -3465,6 +3672,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -3575,6 +3789,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -3586,6 +3807,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "模型使用量或同時執行數達上限"
           },
           "401": {
             "description": "未登入",
@@ -3675,6 +3899,13 @@
                       }
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -3779,6 +4010,13 @@
                       "type": "integer"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -3912,6 +4150,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -4011,6 +4256,13 @@
                       "items": {}
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -4130,6 +4382,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -4239,6 +4498,13 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -4317,6 +4583,411 @@
         ]
       }
     },
+    "/api/security": {
+      "get": {
+        "summary": "查詢防護判定與隔離紀錄",
+        "operationId": "securityReport",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "allow",
+                    "sanitize",
+                    "flag",
+                    "block"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "type": "string"
+                    },
+                    "rpm": {
+                      "type": "integer"
+                    },
+                    "parallel": {
+                      "type": "integer"
+                    },
+                    "pending": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "resolved": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "decisions": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "analyst",
+          "reviewer"
+        ]
+      }
+    },
+    "/api/security/holds": {
+      "post": {
+        "summary": "隔離當前文件版本",
+        "operationId": "contain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Containment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "analyst"
+        ]
+      }
+    },
+    "/api/security/holds/{key}/release": {
+      "post": {
+        "summary": "覆核並解除隔離",
+        "operationId": "release",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Release"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "reviewer"
+        ]
+      }
+    },
     "/api/behavior": {
       "get": {
         "summary": "帳號行為基線",
@@ -4352,6 +5023,13 @@
                       }
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -4454,6 +5132,13 @@
                       "type": "object"
                     }
                   }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -4649,6 +5334,36 @@
           "revision"
         ],
         "title": "Change"
+      },
+      "Containment": {
+        "properties": {
+          "doc": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Doc"
+          },
+          "version": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Version"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "distribution",
+              "integrity",
+              "content"
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc",
+          "version",
+          "reason"
+        ],
+        "title": "Containment"
       },
       "Decision": {
         "properties": {
@@ -4912,6 +5627,23 @@
           "question"
         ],
         "title": "Question"
+      },
+      "Release": {
+        "properties": {
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "false_positive"
+            ],
+            "title": "Resolution"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resolution"
+        ],
+        "title": "Release"
       },
       "Search": {
         "properties": {

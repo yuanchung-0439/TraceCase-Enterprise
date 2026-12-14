@@ -7,6 +7,13 @@ from pathlib import Path
 from .server import make_app
 
 ENDPOINTS = {
+    "securityReport": (
+        "analyst,reviewer",
+        "查詢防護判定與隔離紀錄",
+        "policy:str rpm:int parallel:int pending:list resolved:list decisions:list",
+    ),
+    "contain": ("analyst", "隔離當前文件版本", "id:int state:str"),
+    "release": ("reviewer", "覆核並解除隔離", "id:int state:str"),
     "organize": ("employee", "批次整理文件", "ids:list action:str"),
     "trash": (
         "employee",
@@ -59,7 +66,7 @@ ENDPOINTS = {
         "查詢操作紀錄",
         "[id:int at:str actor:str method:str route:str target:str status:int ms:int]",
     ),
-    "publish": ("employee", "發布檔案版本", "doc:int version:int digest:str"),
+    "publish": ("employee", "發布檔案版本", "doc:int version:int digest:str held:bool"),
     "grant": ("employee", "開放或撤回同單位申請", "granted:bool"),
     "preview": ("employee", "取得遮罩預覽", "lines:list watermark:str"),
     "apply": ("employee", "申請下載", "id:int"),
@@ -163,6 +170,11 @@ def contract():
                     "description": "重新導向",
                     "headers": {"Location": {"schema": {"type": "string"}}},
                 }
+            responses[
+                code if key not in ("authorize", "callback") else "303"
+            ].setdefault("headers", {})["X-Request-ID"] = {"schema": {"type": "string"}}
+            if key in ("lookup", "indexing", "answer", "draft", "review"):
+                responses["429"] = {"description": "模型使用量或同時執行數達上限"}
             for status, reason in {
                 "401": "未登入",
                 "403": "拒絕存取",

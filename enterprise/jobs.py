@@ -13,6 +13,7 @@ from pathlib import Path
 
 from sqlalchemy import select, update
 
+from .security import check_edit
 from .ledger import Rejected, document, jobs, record
 
 
@@ -133,6 +134,7 @@ class Scheduler:
                 find, replacement = spec["find"], spec["replacement"]
                 if route == "review":
                     state = "review"
+            check_edit(find, replacement)
             if db.scalar(
                 select(jobs.c.id).where(
                     jobs.c.doc == doc,
@@ -284,6 +286,7 @@ class Scheduler:
                 replacement = render_date(replacement, row.due)
                 if source.count(find) != 1 or replacement in source:
                     raise Rejected("週期排程須有唯一的替換位置且新文字不可重複", 422)
+            check_edit(find, replacement)
             output = transform(source, find, replacement)
             if self.directory:
                 self.directory.sync()

@@ -7,13 +7,7 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
-PATTERNS = {
-    "身分證格式": r"(?<![A-Za-z0-9])[A-Z][12][0-9]{8}(?![A-Za-z0-9])",
-    "行動電話": r"(?<![0-9])09[0-9]{2}[- ]?[0-9]{3}[- ]?[0-9]{3}(?![0-9])",
-    "電子郵件": r"[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,100}\.[a-z]{2,20}",
-    "薪資欄位": r"薪資|底薪|薪水|\b(?:salary|payroll|wages)\b",
-    "私密金鑰": r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
-}
+from .screen import PATTERNS, instruction, normalize
 
 
 def pages(payload, ext):
@@ -94,6 +88,7 @@ def classify(payload, ext):
         "電話",
     }
     nonempty = False
+    previous = ""
     for method, text in pages(payload, ext):
         methods.add(method)
         if method == "OCR" and not text.strip():
@@ -109,6 +104,11 @@ def classify(payload, ext):
                         for c in cells
                     )
                 )
+        text = normalize(text)
+        combined = previous + text
+        if instruction(combined):
+            counts["疑似提示指令"] = 1
+        previous = combined[-128:]
         for key, pattern in PATTERNS.items():
             hits = sum(1 for _ in re.finditer(pattern, text, re.I | re.ASCII))
             if hits:
@@ -117,7 +117,8 @@ def classify(payload, ext):
         raise ValueError()
     level = (
         "L4"
-        if counts.keys() & {"身分證格式", "薪資欄位", "私密金鑰"}
+        if counts.keys()
+        & {"身分證格式", "薪資欄位", "私密金鑰", "憑證格式", "疑似提示指令"}
         else ("L3" if counts else "L2")
     )
     return dict(
@@ -125,7 +126,7 @@ def classify(payload, ext):
         level=level,
         fields=counts,
         method=" + ".join(sorted(methods)),
-        rule="dlp-1",
+        rule="dlp-2",
     )
 
 
@@ -158,7 +159,7 @@ def inspect(name, body, extract=False):
         )
         return json.loads(result.stdout)
     except (ValueError, subprocess.SubprocessError, OSError):
-        return dict(level="未判定", fields={}, method="檢測失敗", rule="dlp-1")
+        return dict(level="未判定", fields={}, method="檢測失敗", rule="dlp-2")
 
 
 if __name__ == "__main__":

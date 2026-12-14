@@ -13,6 +13,7 @@ from sqlalchemy import (
 )
 
 from .inspection import inspect
+from .security import passage, note
 from .ledger import Rejected, docs, document, index, record
 
 
@@ -74,6 +75,7 @@ def build(ledger, user, doc, version, model, remove=False):
         text = inspect(row.name, body, extract=True).get("text")
         if not text:
             raise Rejected("無法完整取出內文或超過 48,000 字", 422)
+        text = passage(text, doc, version)
         parts = [text[i : i + 900] for i in range(0, max(1, len(text) - 100), 800)]
         vectors = embed(model, parts) if model else [b""] * len(parts)
         rows = [
@@ -92,6 +94,7 @@ def build(ledger, user, doc, version, model, remove=False):
         db.execute(delete(index).where(index.c.doc == doc))
         if not remove:
             db.execute(index.insert(), rows)
+        note("retrieval", "allow", "removed" if remove else "indexed", doc, version)
         record(db, user, "index.removed" if remove else "index.created", doc, version)
     return dict(parts=0 if remove else len(rows), model=None if remove else model)
 

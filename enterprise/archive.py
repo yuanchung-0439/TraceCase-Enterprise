@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from sqlalchemy import create_engine, select, text, update
 
-from . import catalog, policies
+from . import catalog, policies, security
 from .backup import backup, restore
 from .ledger import files, scans, meta
 from .storage import Bucket
@@ -24,7 +24,12 @@ from .seal import canonical, sign, verify
 
 def copy_data(source, target, *, read=None, write=None):
     # Register all tables, including the API audit and policy modules.
-    assert catalog.audit.metadata is policies.delegates.metadata is meta
+    assert (
+        catalog.audit.metadata
+        is policies.delegates.metadata
+        is security.holds.metadata
+        is meta
+    )
     meta.create_all(target)
     with source.connect() as src, target.begin() as dst:
         if src.dialect.name == "postgresql":

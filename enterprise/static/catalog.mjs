@@ -158,7 +158,7 @@ export function editor(d, api, refresh, message, embedding) {
   const enabled = /\.(txt|csv)$/i.test(d.name) && d.size <= 262144;
   const section = document.createElement("section");
   section.innerHTML = `<details id="metadata"><summary>文件標籤與編輯</summary>
-  <h3>私人內文索引</h3><p>${d.index ? "已索引 · " + esc(d.index) : "尚未索引"}。僅本人可查找，升版後清除。語意索引會將本版內文送往本機嵌入模型。</p>
+  <h3>私人內文索引</h3><p>${d.index ? "已索引 · " + esc(d.index) : "尚未索引"}。僅本人可查找，升版後清除。語意索引會將規則遮罩後的內文送往本機嵌入模型。</p>
   <div class="line"><button data-index="keyword">建立詞組索引</button>${embedding ? '<button data-index="semantic">建立語意索引</button>' : ""}${d.index ? '<button data-index="remove">移除索引</button>' : ""}</div>
   <form id="tags" class="line"><input maxlength="100" placeholder="標籤，例如年度預算" value="${esc(d.tags)}"><button>儲存標籤</button></form>
   ${

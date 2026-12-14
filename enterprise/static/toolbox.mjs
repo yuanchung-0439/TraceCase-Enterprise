@@ -1,3 +1,4 @@
+import { securityPanel } from "./security.mjs";
 import { board, esc, ops } from "./canvas.mjs";
 const $ = (s) => document.querySelector(s);
 const choice = (value, label) =>
@@ -8,6 +9,7 @@ const options = Object.entries(branch)
   .join("");
 Object.assign(ops, { file: "文件版本", level: "敏感等級", ...branch });
 const sections = {
+  security: "資安防護中心",
   library: "資料夾與回收桶",
   answers: "文件問答",
   flows: "流程畫布",
@@ -17,15 +19,15 @@ const sections = {
 export function toolbox({ api, workspace, refresh, message }) {
   const root = $("#toolbox");
   const { role, documents, user } = workspace;
-  const own = documents.filter((d) => d.owner === user);
+  const own = documents.filter((d) => d.owner === user && !d.held);
   const items = own
     .map((d) => choice(d.id, `#${d.id}　${d.name}　v${d.version}`))
     .join("");
   const menu = {
     employee: ["library", "answers", "flows", "inbox"],
     manager: ["inbox"],
-    analyst: ["risk"],
-    reviewer: [],
+    analyst: ["security", "risk"],
+    reviewer: ["security"],
   }[role];
   root.innerHTML = menu.length
     ? `<div class="line">${menu.map((id) => `<button data-section="${id}" aria-pressed="false">${sections[id]}</button>`).join("")}</div><section class="panel" hidden id="tools"></section>`
@@ -33,7 +35,15 @@ export function toolbox({ api, workspace, refresh, message }) {
   if (!menu.length) return;
   const panel = $("#tools");
   let active = "";
-  const actions = { library, answers, flows, inbox, risk };
+  const actions = {
+    library,
+    answers,
+    flows,
+    inbox,
+    risk,
+    security: (box) =>
+      securityPanel(box, { api, role, documents, refresh, message }),
+  };
   async function show(id) {
     active = id;
     root

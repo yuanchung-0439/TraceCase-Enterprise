@@ -22,6 +22,8 @@ const states = {
   unknown: "結尾未知",
 };
 const labels = {
+  "security.held": "已隔離",
+  "security.released": "已解除隔離",
   "tags.changed": "更新標籤",
   "grant.added": "開放申請",
   "grant.revoked": "撤回申請權限",
@@ -82,12 +84,14 @@ async function api(route, body) {
     config.session = false;
     clear();
   }
-  if (!response.ok)
-    throw Error(
+  if (!response.ok) {
+    const reference = response.headers.get("X-Request-ID");
+    const detail =
       typeof result.detail === "string"
         ? result.detail
-        : "請確認輸入格式與權限",
-    );
+        : "請確認輸入格式與權限";
+    throw Error(detail + (reference ? "　請求編號 " + reference : ""));
+  }
   return result;
 }
 function save(name, blob) {
@@ -194,7 +198,7 @@ async function refresh() {
       (r?.owner ?? d.owner) +
       (r ? "　/　申請 #" + r.id : "") +
       "</small></div><span>" +
-      (r ? states[r.status] : "尚未申請") +
+      (d.held ? "資安隔離" : r ? states[r.status] : "尚未申請") +
       "</span>";
     el.onclick = () => {
       selection = row.id;
@@ -239,6 +243,11 @@ function details(d, r, staff) {
         esc(r.purpose) +
         "</p>"
       : "");
+  if (d.held) {
+    box.innerHTML +=
+      '<div class="guard-warning" role="status"><b>資安隔離中</b><p>此版本已暫停預覽、下載、分享與編輯。請聯絡資安人員，提供文件編號與版本。</p></div>';
+    return;
+  }
   if (staff) {
     if (!r || !["pending", "approved", "streaming"].includes(r.status)) {
       box.innerHTML +=

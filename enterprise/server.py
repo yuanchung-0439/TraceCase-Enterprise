@@ -14,13 +14,14 @@ from urllib.parse import quote
 import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
-from . import answers, library, policies
+from . import answers, library, policies, security
 from .assistant import suggest
 from .cases import Docket
 from .catalog import label, log_request, recent, search
@@ -176,6 +177,9 @@ class LocalOnly:
                         message["status"],
                         round((time.perf_counter() - started) * 1000),
                     )
+                message["headers"].append(
+                    (b"x-request-id", scope["guard"]["request_id"].encode())
+                )
                 message["headers"].extend(
                     [
                         (b"cache-control", b"no-store"),
@@ -188,7 +192,11 @@ class LocalOnly:
                 )
             await send(message)
 
-        await self.app(scope, receive, secured)
+        token = security.start(scope)
+        try:
+            await self.app(scope, receive, secured)
+        finally:
+            security.trace.reset(token)
 
 
 def make_app(
@@ -232,6 +240,7 @@ def make_app(
         else None
     )
     telemetry = Telemetry(ledger, dispatch)
+    budget = security.Budget()
 
     def work(stop):
         if not dispatch:
@@ -268,9 +277,15 @@ def make_app(
         lifespan=lifespan,
     )
     app.state.scheduler = scheduler
+    app.state.budget = budget
     app.add_middleware(Observe, telemetry=telemetry)
     app.add_middleware(LocalOnly)
     app.state.ledger = ledger
+
+    @app.exception_handler(RequestValidationError)
+    async def malformed(request, exc):
+        # Pydantic errors can contain the submitted credentials or document text.
+        return JSONResponse({"detail": "請求格式或欄位內容不符"}, 422)
 
     @app.exception_handler(Rejected)
     async def rejected(request, exc):
@@ -348,11 +363,14 @@ def make_app(
 
     @app.post("/api/search")
     def lookup(payload: Search, user=require("employee")):
-        if payload.scope != "catalog":
-            return retrieve(ledger, user, payload.question, payload.scope, embedding)
-        return search(
-            ledger, user, payload.question, model if payload.use_model else None
+        question = security.question(payload.question)
+        needs_model = payload.scope == "semantic" or (
+            payload.scope == "catalog" and payload.use_model and model
         )
+        with budget.use(user, needs_model):
+            if payload.scope != "catalog":
+                return retrieve(ledger, user, question, payload.scope, embedding)
+            return search(ledger, user, question, model if payload.use_model else None)
 
     @app.post("/api/documents/{doc}/{version}/index")
     def indexing(
@@ -360,14 +378,15 @@ def make_app(
     ):
         if payload.action == "semantic" and not embedding:
             raise Rejected("尚未設定本機嵌入模型", 503)
-        return build(
-            ledger,
-            user,
-            doc,
-            version,
-            embedding if payload.action == "semantic" else None,
-            payload.action == "remove",
-        )
+        with budget.use(user, payload.action == "semantic"):
+            return build(
+                ledger,
+                user,
+                doc,
+                version,
+                embedding if payload.action == "semantic" else None,
+                payload.action == "remove",
+            )
 
     @app.post("/api/documents/{doc}/{version}/tags")
     def tag(doc: int, version: int, payload: Tags, user=require("employee")):
@@ -439,7 +458,8 @@ def make_app(
 
     @app.post("/api/requests/{key}/review")
     def review(key: int, user=require("analyst")):
-        result = suggest(ledger.evidence(key), model)
+        with budget.use(user, model):
+            result = suggest(ledger.evidence(key), model)
         if result["outcome"] != suggest(ledger.evidence(key), None)["outcome"]:
             raise Rejected("研判期間狀態已變更，請重新整理")
         return result
@@ -464,7 +484,9 @@ def make_app(
     @app.post("/api/cases/{number}/plan")
     def draft(number: int, payload: Question, user=require("analyst")):
         docket.get(number)
-        return plan(payload.question, model)
+        question = security.question(payload.question)
+        with budget.use(user, model):
+            return plan(question, model)
 
     @app.post("/api/cases/{number}/query")
     def run(number: int, payload: Query, user=Depends(investigator)):
@@ -489,10 +511,13 @@ def make_app(
 
     @app.post("/api/answers")
     def answer(payload: answers.Inquiry, user=require("employee")):
-        return answers.answer(ledger, user, payload, model, embedding)
+        payload.question = security.question(payload.question)
+        with budget.use(user, model or (embedding and payload.mode == "ask")):
+            return answers.answer(ledger, user, payload, model, embedding)
 
     @app.post("/api/flows")
     def design(payload: policies.Policy, user=require("employee")):
+        security.check_edit(payload.name, payload.find, payload.replacement)
         with ledger.write() as db:
             key = db.execute(
                 policies.policies.insert().values(owner=user, spec=payload.model_dump())
@@ -527,6 +552,24 @@ def make_app(
     @app.post("/api/delegations")
     def delegate(payload: policies.Delegate, user=require("manager")):
         return policies.delegate(ledger, user, roles, payload)
+
+    @app.get("/api/security")
+    def securityReport(
+        action: Literal["allow", "sanitize", "flag", "block"] | None = None,
+        request_id: str | None = None,
+        user=Depends(investigator),
+    ):
+        return security.report(
+            ledger, budget, roles[user] == "analyst", action, request_id
+        )
+
+    @app.post("/api/security/holds")
+    def contain(payload: security.Containment, user=require("analyst")):
+        return security.hold(ledger, user, payload)
+
+    @app.post("/api/security/holds/{key}/release")
+    def release(key: int, payload: security.Release, user=require("reviewer")):
+        return security.release(ledger, user, key, payload)
 
     @app.get("/api/behavior")
     def behavior(user=require("analyst")):
