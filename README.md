@@ -10,7 +10,7 @@
 
 財務人員可用「找出薪資 CSV 文件」查詢獲授權的版本，向同事開放申請，或安排月結後統一替換文字。主管核准單次下載，資安人員能從交付告警查到申請、版本和主機實際送出的位元組，經獨立覆核後匯出簽章報告。
 
-[快速啟動](#啟動服務) · [文件查找與排程](#文件查找與排程) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
+[快速啟動](#啟動服務) · [差旅規範改版](#差旅規範改版) · [文件查找與排程](#文件查找與排程) · [工作節點與復原](#工作節點與復原) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
 **開發文件**　[API 手冊](docs/api.md)　[OpenAPI 3.1](docs/openapi.json)　[分階段壓測報告](docs/performance/README.md)　[原始量測資料](docs/performance/baseline.json)
 
@@ -40,7 +40,61 @@ python3.11 -m venv .venv
 | 本機模型 | 啟動文件中心時附加 `--model qwen3:4b-instruct`，需已安裝該模型並啟動 Ollama | 僅連接 `127.0.0.1:11434` |
 | 事件重建 | `python -m tracecase`，可用 `--db` 指定案件庫 | `data/tracecase.sqlite3` |
 
-> 演練模式無身分驗證。金鑰模式使用單一組織、五個固定帳號。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫只能啟動一個服務程序。
+> 演練模式無身分驗證。金鑰模式使用單一組織、五個固定帳號。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫限一個 HTTP 閘道程序，可另設背景工作節點。
+
+## 差旅規範改版
+
+員工收到一份差旅費核銷規範。財務部改名後，他要找出舊規定、送主管確認替換內容，並保留舊版交付紀錄。以下步驟可在演練庫重現。
+
+1. 以 **FIN-17** 上傳 UTF-8 文字檔，內文為「差旅交通費核銷需附發票。主管審核後交財務部。」在「資料夾與回收桶」勾選文件並移至 `財務/差旅`。
+2. 在文件右側展開「文件標籤與編輯」建立詞組或語意索引。開啟「文件問答」輸入「差旅核銷要附什麼？」核對「發票」所在的文件、版本與段落。
+3. 開啟「流程畫布」，設定「L2 以上 → 主管覆核，其餘 → 停止處理」。將「財務部」替換為「會計部」。儲存後選取範本與文件，再按「執行所選流程」。
+4. 切換為 **MGR-02**，在「編輯覆核」核對版本與替換內容，再按「同意編輯」。也可委派同單位 **FIN-18** 覆核，期限 1–168 小時。申請者不能自批。
+5. 回到 **FIN-17**，在「Langflow 編輯排程」查看結果。完成後重新整理，在「資料夾與回收桶」比較上一版。若要查詢新內容，請為新版重建索引。
+
+![差旅規範流程畫布，命中條件後等待主管覆核](docs/assets/flows.png)
+
+### 文件生命週期
+
+```mermaid
+flowchart LR
+  A["持有文件 v1"] --> B{"批次操作"}
+  B -->|移動| C["更新邏輯資料夾"]
+  B -->|鎖定| D["禁止升版與移動"]
+  D -->|解鎖| A
+  B -->|回收| E["撤銷授權、索引與待辦"]
+  E --> T[("回收桶")]
+  T -->|還原| A
+  A -->|升版| V["v2 重新檢測"]
+  V --> H["雜湊與差異行號"]
+  classDef stop fill:#fff1e4,stroke:#b77724,color:#703f0e
+  classDef verified fill:#e1f6ee,stroke:#168074,color:#125249
+  class D,E stop
+  class V,H verified
+```
+
+一次最多處理 50 份自有文件。伺服器依文件編號順序取鎖，任一項失敗就回滾整批。回收保留內容與歷史事件，不會復活舊的授權。比較可查看兩版摘要、大小與分級。256 KiB 以內的 TXT、CSV 另列對應行號，最多顯示 100 行。
+
+### 引用如何產生
+
+```mermaid
+flowchart TB
+  Q["問題或摘要要求"] --> A["本人目前版本的私人索引"]
+  A --> B["詞組重疊與向量命中排序"]
+  B --> C["讀取原檔並驗證 SHA-256"]
+  C --> D["遮罩候選句，保留文件編號、版本與段落"]
+  D --> M{"本機模型選句"}
+  M -->|編號合法| V["回查版本與索引"]
+  M -->|離線或格式錯誤| F["規則摘錄"] --> V
+  V -->|仍有效| R["顯示有出處的原句"]
+  V -->|已更動| X["中止並提示重新查詢"]
+  classDef source fill:#eaf2ff,stroke:#477eb0,color:#153a63
+  classDef verified fill:#e1f6ee,stroke:#168074,color:#125249
+  class A,C,D source
+  class V,R verified
+```
+
+問答最多取六份文件，每份選一個 900 字以內的索引段落，再抽取最多四個候選句。摘要必須指定文件。模型只能提供句子編號，伺服器從已核對的文字取回最多四句。無候選或模型未選句時回傳空清單。這是段落摘錄，可能漏掉其他段落的例外條款。遮罩僅涵蓋已定義的格式和連續長數字，不能保證去識別化。
 
 ## 文件查找與排程
 
@@ -155,7 +209,13 @@ stateDiagram-v2
 | 原檔保管 | Boto3、S3 相容 MinIO、SHA-256 | 隨機物件鍵、後端取件、交付前驗長度與摘要。預設使用資料庫 BLOB | [storage.py](enterprise/storage.py) |
 | 內容處理 | openpyxl、pypdfium2、Pillow、Tesseract、正規表示式 | 子程序解析試算表、PDF 與文字，命中統計、分級及遮罩 | [inspection.py](enterprise/inspection.py) |
 | 模型與目錄 | HTTPX、Ollama、JSON Schema | 問題轉目錄條件、事件查詢草稿與補查問題。由程式計數、校驗及判斷降級 | [catalog.py](enterprise/catalog.py) · [query.py](enterprise/query.py) · [assistant.py](enterprise/assistant.py) |
-| 排程 | SQL 任務表、Python Thread、Langflow lfx | 單一執行緒領取任務，以獨立程序執行圖，逾時 60 秒，禁止使用者上傳可執行圖 | [jobs.py](enterprise/jobs.py) · [flow_worker.py](enterprise/flow_worker.py) |
+| 排程 | SQL 任務表、Python Thread、Langflow lfx | 本機模式由單一執行緒領取任務，以獨立程序執行圖，逾時 60 秒，禁止使用者上傳可執行圖 | [jobs.py](enterprise/jobs.py) · [flow_worker.py](enterprise/flow_worker.py) |
+| 文件整理與畫布 | SQL 交易、SVG、Pointer Events | 批次移動、回收、鎖定、比對與條件範本 | [library.py](enterprise/library.py) · [toolbox.mjs](enterprise/static/toolbox.mjs) |
+| 內文問答 | BGE-M3、詞組索引、Ollama | 版本限定、句子排序、來源回查 | [retrieval.py](enterprise/retrieval.py) · [answers.py](enterprise/answers.py) |
+| 覆核與風險 | SQLAlchemy、DLP 等級與滑動時間窗 | 條件路由、代理、帳號統計 | [policies.py](enterprise/policies.py) |
+| 分散式執行 | Redis、PostgreSQL | 排程補送、租約、逾時重試 | [worker.py](enterprise/worker.py) |
+| 監控 | Prometheus、Grafana、OpenTelemetry | 延遲分布、工作狀態與 HTTP 追蹤 | [telemetry.py](enterprise/telemetry.py) · [部署設定](ops/) |
+| 復原 | SQLite、PostgreSQL、S3 Object Lock | 聯合快照、保留與驗證還原 | [backup.py](enterprise/backup.py) · [archive.py](enterprise/archive.py) |
 | 調查與簽章 | cryptography、Ed25519、排序 JSON | 封存事件、退回與結案、簽署及離線驗章 | [cases.py](enterprise/cases.py) · [seal.py](enterprise/seal.py) |
 | 延伸鑑識 | Python、defusedxml、SQLite、graphlib | Windows XML、CSV、JSONL 正規化，流程拓撲排序與關聯圖 | [鑑識服務](tracecase/) · [欄位規格](docs/architecture.md) |
 | 交付驗證 | Docker Compose、GitHub Actions、unittest、Playwright、HTTPX | 本機容器啟動、資料庫競爭測試、瀏覽器角色驗收、分階段施壓 | [Compose](compose.yaml) · [CI](.github/workflows/test.yml) · [負載工具](benchmarks/run.py) |
@@ -284,11 +344,11 @@ flowchart TB
 ./scripts/stack.sh down
 ```
 
-啟動後開啟 [文件中心 · 8095](http://127.0.0.1:8095)，輸入對應的個人金鑰。第二行僅供本機管理者初次取用金鑰，勿把輸出貼入工單或版本庫。最後一行於使用完畢後執行。此配置使用 PostgreSQL 16 和 MinIO，只有閘道對本機發布連接埠。物件寫入後若資料庫提交失敗，可能留下未被引用的物件。測試環境共用 MinIO 管理憑證，正式部署應配置專用儲存權限及獨立金鑰管理。
+啟動後開啟 [文件中心 · 8095](http://127.0.0.1:8095)，輸入對應的個人金鑰。第二行僅供本機管理者初次取用金鑰，勿把輸出貼入工單或版本庫。最後一行於使用完畢後執行。此配置使用 PostgreSQL 16 和 MinIO，預設只有閘道對本機發布連接埠。物件寫入後若資料庫提交失敗，可能留下未被引用的物件。測試環境共用 MinIO 管理憑證，正式部署應配置專用儲存權限及獨立金鑰管理。
 
 ### 企業權杖接入
 
-在主機的非演練模式設定 `TRACECASE_DIRECTORY` 指向 [身分映射範例](examples/directory.json) 的本機副本，填入企業實際的 issuer、API audience、JWKS HTTPS 位址及 subject。啟用後停用個人金鑰登入，接受已核發的 RS256 Bearer 權杖。帳號、單位和角色由伺服器端映射，變更後重啟。員工分享與主管簽核限同單位，分析與覆核角色具全組織範圍。可另啟用下方瀏覽器登入。
+在主機的非演練模式設定 `TRACECASE_DIRECTORY` 指向 [身分映射範例](examples/directory.json) 的本機副本，填入企業實際的 issuer、API audience、JWKS HTTPS 位址及 subject。啟用後停用個人金鑰登入，接受已核發的 RS256 Bearer 權杖。帳號、單位和角色由伺服器端映射，更新 accounts 時以原子替換方式寫回目錄。下一次驗證或工作執行會重新讀取、撤銷舊工作階段並清理受影響的授權、代理與待辦。帳號與 issuer、subject 固定綁定。更動其他設定須重啟。員工分享與主管簽核限同單位，分析與覆核角色具全組織範圍。可另啟用下方瀏覽器登入。
 
 ### 瀏覽器企業登入
 
@@ -317,7 +377,7 @@ sequenceDiagram
   G->>G: 銷毀本機工作階段
 ```
 
-[登入模組](enterprise/sso.py) 適用於已登記的本機回呼。登入嘗試有效五分鐘，工作階段最長一小時且不超過 ID Token 期限，重啟即失效。登出只清除平台工作階段。整合測試採模擬身分服務與真實 RSA 簽章，正式接入前需另驗證企業租戶、HTTPS 反向代理及撤權策略。協定依據為 [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation) 與 [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1)。
+[登入模組](enterprise/sso.py) 適用於已登記的本機回呼。登入嘗試有效五分鐘，工作階段最長一小時且不超過 ID Token 期限，重啟即失效。登出只清除平台工作階段。已用本機 Dex 的 TLS 端點驗證登入、拒絕重放與撤權，正式接入前需另驗證企業租戶、HTTPS 反向代理及撤權策略。協定依據為 [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation) 與 [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1)。
 
 ### SQLite 備份與復原演練
 
@@ -341,7 +401,86 @@ flowchart TB
   class C,V,T good
 ```
 
-復原會將中途傳輸標為未知，保留已結案報告，並停用可能重複執行的任務。復原檔需另外驗收，工具不會切換線上服務。對有外部物件鍵的資料庫，工具拒絕簽發完整快照。PostgreSQL 和 MinIO 的聯合復原仍須另行部署驗證。
+復原會將中途傳輸標為未知，保留已結案報告，並停用可能重複執行的任務。復原檔需另外驗收，工具不會切換線上服務。對有外部物件鍵的資料庫，工具拒絕簽發完整快照。外部物件請改用下方聯合復原流程。
+
+## 工作節點與復原
+
+### 條件流程與排程
+
+```mermaid
+flowchart TB
+  U["流程畫布<br/>選擇自有文件版本"] --> C{"DLP 等級條件"}
+  C -->|停止| X["拒絕建立任務"]
+  C -->|覆核| H["主管或有效代理人"]
+  H -->|退回| Z["取消"]
+  H -->|同意| J[("PostgreSQL 任務表")]
+  C -->|直接執行| J
+  J -->|到期任務 ID| R[("Redis 有序集合")]
+  R --> W1["Worker 1"]
+  R --> W2["Worker 2"]
+  W1 & W2 --> L["交易領取與租約識別碼"]
+  L --> E["Langflow lfx 獨立程序"]
+  E --> P{"權限、版本、輸出與租約有效？"}
+  P -->|是| N["新版本與完成事件一起提交"]
+  P -->|否| F["保留原版"]
+  L -.->|租約逾時或暫時錯誤| J
+  classDef state fill:#eaf2ff,stroke:#477eb0,color:#153a63
+  classDef human fill:#fff1e4,stroke:#b77724,color:#703f0e
+  class J,R,L state
+  class H human
+```
+
+畫布儲存敏感等級、兩個分支與文字替換參數。拖曳只影響當下的排列。這是擁有者選用的單次範本，沒有取代管理者的全域權限檢查。一般編輯與週期更新使用獨立排程表單，不套用這個範本。請勿在範本輸入機密。
+
+Compose 預設一個閘道、兩個背景工作節點。閘道每秒從 SQL 補送最多 500 筆到期編號，Redis 不保存內文。工作節點領取後以交易檢查狀態。執行逾 180 秒或遇到可重試的 503，分別以 2 秒、4 秒退避，最多嘗試三次。執行可能重複，只有當前租約可發布。未設定 `TRACECASE_REDIS` 時由閘道內的單一執行緒處理，重啟時中斷任務標為失敗。
+
+### 帳號風險與監控
+
+切換為 **SOC-04** 開啟「帳號風險與服務」。每位帳號的基準為前七天成功交付次數除以七。近 24 小時每次拒絕兌換加 15 分，交付次數超過「兩次」與「基準兩倍」中的較大值時，超量每次加 10 分，總分上限 100。頁面列出近期最多十筆事件編號，供調查排序使用，不會自動停權。單位異動與停權由身分目錄管理。
+
+```mermaid
+flowchart LR
+  G["FastAPI"] -->|業務事件| DB[("SQL")]
+  DB --> B["八日行為統計"] --> S["SOC 工作區"]
+  G -->|路由延遲、狀態碼| M["受金鑰保護的 /metrics"]
+  M --> P["Prometheus"] --> D["Grafana"]
+  G -.->|OTLP HTTP| O["OpenTelemetry Collector"]
+  O --> T["摘要日誌"]
+  DB -->|任務統計| M
+  classDef observe fill:#edeafb,stroke:#7060a2,color:#372369
+  class P,D,O,T observe
+```
+
+```sh
+export TRACECASE_OTLP=http://collector:4318/v1/traces
+./scripts/stack.sh --profile monitor up --build --wait
+# 完成檢查後停止服務並保留資料卷
+./scripts/stack.sh --profile monitor down
+```
+
+[Prometheus](http://127.0.0.1:9095/targets) 顯示採集目標。[Grafana](http://127.0.0.1:3095/d/tracecase-gateway) 使用 admin 與 `data/stack.env` 內的 `DASHBOARD_SECRET`，提供流量、P95、任務及採集狀態。Collector 只寫入追蹤摘要。健康查詢檢查 SQL 與佇列連線，不保證每個節點、儲存服務和模型皆可用。
+
+### PostgreSQL 與物件儲存聯合復原
+
+```mermaid
+sequenceDiagram
+  participant P as PostgreSQL
+  participant S as 原始物件桶
+  participant A as 封存工具
+  participant V as 獨立備份桶
+  participant R as 空白資料庫與新桶
+  A->>P: 開啟唯讀一致性交易
+  P-->>A: 逐表輸出與版本指標
+  A->>S: 讀取所有被引用物件
+  S-->>A: 原檔位元組
+  A->>A: 核對長度、雜湊與案件簽章
+  A->>V: 快照、簽章清單和保留收據
+  V-->>A: 取回指定快照
+  A->>A: 驗章並撤銷舊授權與排程
+  A->>R: 寫入新物件並回讀，更新指標和流水號
+```
+
+[封存與復原操作手冊](docs/recovery.md) 說明四個命令、所需權限和驗收步驟。備份桶需啟用 Object Lock。範例保留期為 30 天，使用 Governance 模式。測試使用同一主機的不同資料庫與儲存桶，未驗證跨區搬移或整台主機失效。
 
 ## 系統架構
 
@@ -596,7 +735,7 @@ flowchart TB
 
 ## 測試與限制
 
-[壓力測試數據報告](docs/performance/README.md) 分兩輪涵蓋 11 階段、33 組負載與 532 次操作。測試使用合成資料及本機 SQLite。12 個用戶端時，上傳分類的 P95 為 156 ms，申請至交付為 164 ms，立案到簽章匯出為 206 ms。四個用戶端時，模型查找與排程編輯分別為 3.01 秒和 19.74 秒。第二輪的 BGE-M3 語意查找在四個用戶端的 P95 為 127 ms。身分服務採模擬，備份復原只含 SQLite。原始紀錄、樣本數與限制見報告。
+[壓力測試數據報告](docs/performance/README.md) 涵蓋 P1–P20。最近兩輪以 512 份與 4,096 份合成文件執行 9,160 次操作，均通過斷言。六個用戶端混合查詢的 P95 由 139.45 ms 上升至 637.33 ms。另一組容器驗收中，兩個節點中斷後完成八筆任務，四次聯合復原均通過回讀核對。
 
 ### 07　交付驗證
 
@@ -625,12 +764,12 @@ npm test
 
 | 已交付 | 目前限制 |
 | --- | --- |
-| 文件中心與授權交易 | 單組織、固定角色、單程序，每檔最多 5 MiB。無法觀察繞過閘道的 NAS、郵件附件或端點副本 |
-| 事件時間軸與雜湊核對 | 內建調查流程支援服務端簽章。獨立鑑識工作台以 JSONL 交換資料。未整合不可變儲存、外部時間戳或獨立金鑰託管 |
+| 文件中心與授權交易 | 單組織、固定角色、單閘道，每檔最多 5 MiB。無法觀察繞過閘道的 NAS、郵件附件或端點副本 |
+| 事件時間軸與雜湊核對 | 內建調查流程支援服務端簽章。獨立鑑識工作台以 JSONL 交換資料。物件保留僅適用備份。線上事件未整合外部時間戳或獨立金鑰託管 |
 | 案件工作台 | 限本機，無多人登入。每案 10,000 筆事件，每流程 20 個節點 |
 | 本機研判 | 支援補查問題與五類篩選草稿。沒有開放跨案查詢或任意 SQL |
 
-### 08　企業部署藍圖 · 規劃中
+### 08　正式環境延伸規劃
 
 下列是下一階段的部署目標。正式接入企業文件前，需先確認身分來源、受管通路、資料保存政策與調查權限。
 

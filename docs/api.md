@@ -26,9 +26,9 @@ POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。其他 PO
 
 | 方法與相對路徑 | 權限 | 輸入及輸出 |
 | --- | --- | --- |
-| POST /documents/{doc}/{version}/edits | 擁有者 | find 為 1–100 字，replacement 最多 200 字。due 可省略，最遠 90 天。repeat 為 once、daily 或 weekly，runs 為總次數。回傳 id、due |
+| POST /documents/{doc}/{version}/edits | 擁有者 | find 為 1–100 字，replacement 最多 200 字。due 可省略，最遠 90 天。repeat 為 once、daily 或 weekly，runs 為總次數。回傳 id、due、state |
 | GET /edits | 員工 | 個人最近 100 筆，包含基底版本、預定與起訖時間、state 及 result。排隊及執行時另有 repeat 和 remaining。無替換參數 |
-| POST /edits/{key}/cancel | 排程建立者 | 僅 queued 可取消，回傳 id |
+| POST /edits/{key}/cancel | 排程建立者 | queued 與 review 可取消，回傳 id |
 | POST /requests | 擁有者或受授權員工 | doc、version、purpose 2–160 字、nonce 8–80 字。相同人、相同內容與 nonce 重送回傳原 id，內容不同回 409 |
 | POST /requests/{key}/decision | 主管 | approve 必須為布林值，回傳 approved 或 denied。核准效期 900 秒 |
 | POST /requests/{key}/transfer | 申請者 | 以當版核准兌換一次，回傳 application/octet-stream。禁止盲目重試，先查工作區傳輸狀態 |
@@ -49,6 +49,46 @@ curl -fsS -H "$employee" --json '{"find":"日期待填","replacement":"更新日
 ```
 
 內文查找回傳至多 30 筆。每筆包含 id、name、version、part 及 score。part 從 1 起算，keyword 命中分數固定 1，semantic 依餘弦相似度排序。週期更新限定 2–52 次、替換文字包含 `{{date}}`，且原標記必須唯一。remaining 包含目前排程在內。每次成功會建立新任務 ID，透過 `GET /edits` 查看下一次執行與取消目標。單次任務的 runs 必須為 1。
+
+## 文件整理與引用
+
+| 方法與相對路徑 | 輸入 | 行為與回傳 |
+| --- | --- | --- |
+| POST /library | `ids` 1–50 個編號、`action`、選填 `folder` 最多 96 字 | 限擁有者。move、lock、unlock、trash、restore。回傳去重排序後的 ids 和 action。移回根目錄用空字串 |
+| GET /trash | 無 | 回傳本人的回收清單，包含 id、name、version、folder、owner |
+| GET /documents/{doc}/compare | `left` 與 `right` 為版本號 | 限擁有者。回傳兩個 versions、changed、差異行號 lines 和總行數差異 count。無法逐行比較時以 changed 為準 |
+| POST /answers | `question` 1–200 字，`mode` 為 ask 或 summary，`ids` 最多六個文件編號 | 僅取本人已索引的當前版本。ask 省略 ids 時自動挑選，summary 須提供。回傳 mode 和 citations，每句附 doc、version、part、quote |
+
+回答模式為 `ollama`、未配置模型時的 `extract`、模型錯誤時的 `fallback` 或無候選的 `insufficient`。回答前再查版本和索引。收到 409 時請重新取得工作區。`citations` 可以是空陣列，呼叫端應顯示證據不足。
+
+## 編輯流程與代理
+
+| 方法與相對路徑 | 身分 | 行為與回傳 |
+| --- | --- | --- |
+| POST /flows | 員工 | name 1–60 字、level 為 L2 至 L4、match 與 otherwise 分別指定 review、run 或 deny。find 1–100 字，replacement 最多 200 字。回傳 id |
+| GET /flows | 員工 | 依編號倒序取得本人的範本，每筆含 id、spec。另存範本會產生新編號 |
+| POST /flows/{key}/{doc}/{version} | 擁有者 | 送出 `{}`。當版分級達門檻走 match，否則走 otherwise。deny 回 403，其餘回 200 與 id、due、state。相同版本已有待辦回 409 |
+| GET /inbox | 已登入 | 回傳 reviews、delegations。主管或有效代理人可見同單位、非本人申請的待覆核替換內容 |
+| POST /inbox/{key} | 主管或代理人 | key 是任務編號。`approve` 僅限布林值。通過回 queued，退回為 cancelled，重複決定回 409 |
+| POST /delegations | 主管 | `agent` 為同單位員工，`hours` 為 1–168 小時，0 撤銷。回傳 agent、expires。只適用編輯覆核，下載核准權限不變 |
+| GET /behavior | 分析師 | 回傳依風險遞減的 actor、downloads、denied、baseline、score、evidence。事件編號供核對 |
+| GET /health | 分析師 | 讀取 ok、queue 與各狀態 jobs 筆數。故障時仍可能回 200，請檢查 ok |
+
+Prometheus 使用獨立的 `GET /metrics`，路徑不含 `/api`。需提供 `Authorization: Bearer <TRACECASE_METRICS_TOKEN>`。未配置或不符回 403，成功為文字格式的計數、延遲分布與任務數，未列入應用 API 契約。
+
+以下在演練庫建立測試文件，核對引文後交主管簽核。需安裝 jq 並啟用 lfx。
+
+```sh
+api=http://127.0.0.1:8093/api
+employee='Authorization: Bearer FIN-17'
+doc=$(curl -fsS -H "$employee" --data-binary '差旅交通費核銷需附發票。主管審核後交財務部。' "$api/documents?name=travel.txt" | jq -er .doc)
+curl -fsS -H "$employee" --json '{"action":"keyword"}' "$api/documents/$doc/1/index"
+curl -fsS -H "$employee" --json "{\"question\":\"差旅核銷要附什麼？\",\"ids\":[$doc]}" "$api/answers"
+flow=$(curl -fsS -H "$employee" --json '{"name":"差旅規範","level":"L2","match":"review","otherwise":"deny","find":"財務部","replacement":"會計部"}' "$api/flows" | jq -er .id)
+job=$(curl -fsS -H "$employee" --json '{}' "$api/flows/$flow/$doc/1" | jq -er .id)
+curl -fsS -H 'Authorization: Bearer MGR-02' --json '{"approve":true}' "$api/inbox/$job"
+curl -fsS -H "$employee" "$api/edits"
+```
 
 ## 調查與稽核
 
@@ -86,4 +126,4 @@ curl -fsS -H "$employee" "$api/edits"
 
 錯誤通常回傳 `{"detail":"原因"}` 或 FastAPI 欄位錯誤陣列。400 為檔名或大小無效，401 需重新認證，403 表示拒絕執行，404 表示目標不存在，409 應重新取得版本或案件狀態，413 為請求長度錯誤，422 表示格式或內容檢測失敗，503 表示儲存服務不可用。未通過 Host 或 Origin 檢查時可能只有 403 狀態碼。排程入列後的失敗須查 `GET /edits`，202 僅表示入列成功。
 
-執行 `python -m enterprise.contract` 從路由與欄位模型更新 OpenAPI。契約測試檢查 26 個操作與已提交檔案是否一致。巢狀回應以通用物件及陣列表達，狀態轉換與欄位語義以本頁和整合測試為準。
+執行 `python -m enterprise.contract` 從路由與欄位模型更新 OpenAPI。契約測試檢查 38 個操作與已提交檔案是否一致。巢狀回應以通用物件及陣列表達，狀態轉換與欄位語義以本頁和整合測試為準。
