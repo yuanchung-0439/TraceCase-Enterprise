@@ -12,7 +12,7 @@
 
 [快速啟動](#啟動服務) · [文件查找與排程](#文件查找與排程) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
-**開發文件**　[API 手冊](docs/api.md)　[OpenAPI 3.1](docs/openapi.json)　[七階段壓測報告](docs/performance/README.md)　[原始量測資料](docs/performance/baseline.json)
+**開發文件**　[API 手冊](docs/api.md)　[OpenAPI 3.1](docs/openapi.json)　[分階段壓測報告](docs/performance/README.md)　[原始量測資料](docs/performance/baseline.json)
 
 ![文件中心中三筆不同狀態的申請，以及一次完成回應的事件證據](docs/assets/workspace.png)
 
@@ -68,7 +68,36 @@ flowchart TB
   class D,F,H,P local
 ```
 
-模型只接收使用者問題及條件定義。服務在推論後才讀取可見目錄，支援薪資、個資、財務、合約與自訂關鍵字。查找範圍為文件中繼資料及檢測標記，未建立全文向量索引。輸入內容由本機 Ollama 處理，請勿在問題或標籤中輸入敏感值。關閉模型時仍可使用規則查找。
+模型只接收使用者問題及條件定義。服務在推論後才讀取可見目錄，支援薪資、個資、財務、合約與自訂關鍵字。授權目錄模式依文件中繼資料及檢測標記搜尋。輸入內容由本機 Ollama 處理，請勿在問題或標籤中輸入敏感值。關閉模型時仍可使用規則查找。
+
+### 私人內文索引
+
+在文件擁有者的「文件標籤與編輯」選擇「建立詞組索引」。回到搜尋列，切換至「我的內文」並輸入文件內出現過的中英文詞組。若要用近義表達查找，請先在本機 Ollama 安裝 BGE-M3，再改用以下啟動方式。
+
+```sh
+.venv/bin/python -m enterprise.server --demo --model qwen3:4b-instruct --embedding bge-m3:latest
+```
+
+對合成文件建立語意索引後，切換至「語意查找」。例如內文含「業務部差旅交通費核銷與住宿報帳」，可以查詢「員工出差旅費報銷」。結果標註命中段號和餘弦相似度。這個數值用於排序，無法判定文件中的陳述是否屬實。
+
+```mermaid
+flowchart TB
+  A["擁有者選定文件版本"] --> B["核對雜湊並取出文字"]
+  B --> C["每段最多 900 字，重疊 100 字"]
+  C --> D["中文雙字與英文單詞摘要"]
+  C -->|選用語意索引| E["本機 Ollama 嵌入模型"]
+  D & E --> F{"版本仍一致？"}
+  F -->|是| G[("段落詞組摘要與向量")]
+  F -->|否| H["捨棄結果"]
+  Q["查找問題"] --> I["詞組比對或向量排序"]
+  G -->|本人且為最新版| I
+  I --> R["每份取最高分段落，至多 30 份"]
+  V["升版或手動移除"] -->|清除| G
+  classDef good fill:#dcf5ed,stroke:#087369,color:#12473f
+  class G,I,R good
+```
+
+[檢索程式](enterprise/retrieval.py) 只對主動建立索引的文件運作。支援上傳時可解析的格式，文字最多 48,000 字，超限拒絕建立。詞組模式要求同一段落包含全部查詢詞，未驗證詞序。語意模式的最低相似度為 0.35，使用相同模型及向量維度比較。目前採線性比對，適合小型目錄。嵌入模型接收原文與查詢，僅連至本機。詞組摘要和向量仍屬敏感衍生資料。共享資格不開放內文搜尋，升版後必須為新版重新建立索引。
 
 ### Langflow 編輯執行
 
@@ -97,7 +126,22 @@ sequenceDiagram
   U->>G: 查詢排程與結果
 ```
 
-使用 Langflow 的 `lfx.Graph` 執行固定三節點流程。支援 256 KiB 以內的 UTF-8 TXT、CSV，按字面替換所有符合文字，包含 CSV 欄名。請先用合成檔案確認替換範圍。任務是單次排程，執行時間最遠 90 天。待執行時可取消，執行中的任務在服務重啟後標記失敗，已到期的待執行任務會繼續處理。替換參數在排隊期間保存在資料庫，進入終態即清除。若 lfx 安裝於另一個 Python 環境，請設定 `TRACECASE_LFX_PYTHON` 的絕對路徑。
+使用 Langflow 的 `lfx.Graph` 執行固定三節點流程。支援 256 KiB 以內的 UTF-8 TXT、CSV，按字面替換所有符合文字，包含 CSV 欄名。請先用合成檔案確認替換範圍。首次執行時間最遠 90 天。可選單次、每日或每週。待執行時可取消，執行中的任務在服務重啟後標記失敗，已到期的待執行任務會繼續處理。替換參數在排隊期間保存在資料庫，進入終態即清除。若 lfx 安裝於另一個 Python 環境，請設定 `TRACECASE_LFX_PYTHON` 的絕對路徑。
+
+**週期更新範例**　將文件中的唯一標記「日期待填」替換為「更新日 `{{date}}`」，選每週一次，共三次。每次依預定日套用台北日期，後續尋找上次寫入的完整文字。可設定 2–52 次，排程僅在前一次發布成功時才會建立下一次。遇到版本衝突、標記不唯一或檢測失敗就停止。服務離線時錯過多個日期，只執行一筆到期工作，再排至下一個未來時段。取消待執行項目即可終止整個系列。
+
+```mermaid
+stateDiagram-v2
+  [*] --> queued
+  queued --> cancelled: 手動取消
+  queued --> running: 到期且成功領取
+  running --> failed: 衝突、輸出異常或重啟
+  running --> completed: 新版與任務同一交易提交
+  completed --> queued: 尚有次數，建立下一筆
+  completed --> [*]: 已完成全部次數
+  failed --> [*]
+  cancelled --> [*]
+```
 
 ### 技術架構與程式位置
 
@@ -244,7 +288,60 @@ flowchart TB
 
 ### 企業權杖接入
 
-在主機的非演練模式設定 `TRACECASE_DIRECTORY` 指向 [身分映射範例](examples/directory.json) 的本機副本，填入企業實際的 issuer、API audience、JWKS HTTPS 位址及 subject。啟用後停用個人金鑰登入，接受已核發的 RS256 Bearer 權杖。帳號、單位和角色由伺服器端映射，變更後重啟。員工分享與主管簽核限同單位，分析與覆核角色具全組織範圍。此介面尚未包含瀏覽器登入跳轉及自動續期。
+在主機的非演練模式設定 `TRACECASE_DIRECTORY` 指向 [身分映射範例](examples/directory.json) 的本機副本，填入企業實際的 issuer、API audience、JWKS HTTPS 位址及 subject。啟用後停用個人金鑰登入，接受已核發的 RS256 Bearer 權杖。帳號、單位和角色由伺服器端映射，變更後重啟。員工分享與主管簽核限同單位，分析與覆核角色具全組織範圍。可另啟用下方瀏覽器登入。
+
+### 瀏覽器企業登入
+
+以 [OIDC 設定範例](examples/oidc.json) 建立本機設定檔。向身分服務登記相同的回呼網址，設定授權端點、權杖端點、金鑰來源與已配發的 subject。瀏覽器 client ID 必須與 API audience 不同。公開用戶端使用 PKCE，若服務要求用戶端密碼，另以 `TRACECASE_OIDC_SECRET` 設定 HTTP Basic 驗證。請勿提交實際的身分映射與密碼。
+
+```sh
+TRACECASE_DIRECTORY="$PWD/data/oidc.json" .venv/bin/python -m enterprise.server
+```
+
+```mermaid
+sequenceDiagram
+  actor U as 使用者
+  participant G as TraceCase
+  participant I as 企業身分服務
+  U->>G: 選擇企業登入
+  G->>G: 暫存 state、nonce 與 verifier
+  G-->>U: 303，附 S256 challenge
+  U->>I: 登入並授權
+  I-->>U: 重新導向，附 code 與 state
+  U->>G: 回呼及一次性 Cookie
+  G->>I: 比對 state 後以 code 和 verifier 換票
+  I-->>G: ID Token
+  G->>G: 驗簽、期限、nonce、受眾與帳號映射
+  G-->>U: HttpOnly 工作階段
+  U->>G: 登出
+  G->>G: 銷毀本機工作階段
+```
+
+[登入模組](enterprise/sso.py) 適用於已登記的本機回呼。登入嘗試有效五分鐘，工作階段最長一小時且不超過 ID Token 期限，重啟即失效。登出只清除平台工作階段。整合測試採模擬身分服務與真實 RSA 簽章，正式接入前需另驗證企業租戶、HTTPS 反向代理及撤權策略。協定依據為 [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation) 與 [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1)。
+
+### SQLite 備份與復原演練
+
+[備份工具](enterprise/backup.py) 適用於原檔保存在 SQLite 的文件中心。快照含文件及稽核紀錄，未加密，應存放於受保護的儲存空間。私鑰另行保管。以下使用演練庫，輸出目錄和復原檔不得已存在。
+
+```sh
+.venv/bin/python -m enterprise.backup backup data/demo.sqlite3 data/drill --key data/demo/signing.key
+.venv/bin/python -m enterprise.backup restore data/drill data/restored.sqlite3 --key data/demo/signing.pub
+```
+
+```mermaid
+flowchart TB
+  S[("SQLite 線上資料庫")] --> B["一致性快照"]
+  B --> C["完整性、各版摘要、案件驗章"]
+  C --> D["簽署清單與快照分開保存"]
+  D --> V{"可信公鑰驗章及內容驗證"}
+  V -->|未通過| X["停止復原"]
+  V -->|通過| R["清除分享、撤銷未用授權<br/>停用待執行任務"]
+  R --> T[("新的復原檔案")]
+  classDef good fill:#dcf5ed,stroke:#087369,color:#12473f
+  class C,V,T good
+```
+
+復原會將中途傳輸標為未知，保留已結案報告，並停用可能重複執行的任務。復原檔需另外驗收，工具不會切換線上服務。對有外部物件鍵的資料庫，工具拒絕簽發完整快照。PostgreSQL 和 MinIO 的聯合復原仍須另行部署驗證。
 
 ## 系統架構
 
@@ -370,6 +467,7 @@ erDiagram
   REQUEST o|--|{ EVENT : traces
   DOCUMENT ||--o| TAGS : describes
   VERSION ||--o{ EDIT : schedules
+  VERSION ||--o{ PASSAGE : indexes
   VERSION ||--o| INSPECTION : classifies
   VERSION ||--o| PREVIEW : masks
   VERSION ||--o{ GRANT : authorizes
@@ -498,7 +596,7 @@ flowchart TB
 
 ## 測試與限制
 
-[壓力測試數據報告](docs/performance/README.md) 包含七個階段、21 組併發條件與 398 次操作。測試使用合成資料及本機 SQLite。12 個用戶端時，上傳分類的 P95 為 156 ms，申請至交付為 164 ms，立案到簽章匯出為 206 ms。四個用戶端時，模型查找與排程編輯分別為 3.01 秒和 19.74 秒。原始紀錄、樣本數與限制見報告。
+[壓力測試數據報告](docs/performance/README.md) 分兩輪涵蓋 11 階段、33 組負載與 532 次操作。測試使用合成資料及本機 SQLite。12 個用戶端時，上傳分類的 P95 為 156 ms，申請至交付為 164 ms，立案到簽章匯出為 206 ms。四個用戶端時，模型查找與排程編輯分別為 3.01 秒和 19.74 秒。第二輪的 BGE-M3 語意查找在四個用戶端的 P95 為 127 ms。身分服務採模擬，備份復原只含 SQLite。原始紀錄、樣本數與限制見報告。
 
 ### 07　交付驗證
 
