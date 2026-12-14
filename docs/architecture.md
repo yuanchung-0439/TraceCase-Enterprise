@@ -1,58 +1,68 @@
-# 實驗設計與輸入契約
+# TraceCase 架構與資料契約
 
-## 資料流
+## 模組分工
 
 ```mermaid
 flowchart LR
-  X[BODMAS 數值特徵] --> P[MLP 離線推論]
-  W[最佳權重與切分清單] --> P
-  P --> V[原始預測逐筆核對]
-  V --> B[每月分數與正誤計數]
-  B --> E[驗證期選門檻]
-  E --> T[測試全期與逐月驗收]
-  T --> C[命令列退出碼]
-  T --> R[Markdown 報告]
-  M[Malimg 三組預測] --> D[影像摘要配對]
-  D --> A[正誤轉移與配對檢定]
-  A --> R
+  A[XML / CSV / JSONL] --> I[事件解析與 UTC 正規化]
+  I --> S[(SQLite)]
+  S --> T[事件時間軸]
+  S --> D[拓撲排序與集合運算]
+  D --> R[節點輸出快照]
+  R --> T
+  R --> G[SVG 關聯圖]
+  G --> T
+  T --> N[事件註記]
+  N --> S
+  S --> H[HTML 調查報告]
 ```
 
-## 跨時間驗收
+[本機服務](../tracecase/__main__.py) 使用 ThreadingHTTPServer，每個請求取得獨立的 SQLite 連線。寫入以 BEGIN IMMEDIATE 開啟交易。[資料層](../tracecase/store.py) 將來源原始位元組、雜湊及正規化事件一起提交。原始內容重複或任何有效格式的事件無法解析時，整個來源不寫入。相同檔案可以獨立匯入不同案件。
 
-[證據建置器](../scripts/build_evidence.py) 使用 Python 3.11，讀取 data/bodmas.npz 與指定實驗下的 config.json、splits.csv、time/best.pt、time/scale.npz、time/predictions.csv。從 57,288 筆去重後的資料核對特徵摘要、時間切分與訓練標籤。僅用訓練資料重建標準化參數，核對原有尺度後，將特徵截斷至 ±10。MLP 結構為 2381 → 256 → 128 → 479，推論時停用 dropout。測試集每個預測、月份與真實標籤均須符合研究紀錄。
+## 事件欄位
 
-2019 年 8 月至 2020 年 4 月為訓練期，2020 年 5 至 6 月為驗證期，7 至 9 月為測試期。原研究曾用驗證期選出最佳權重，此處再次使用同一驗證期選門檻。測試資料曾用於原研究及工作台開發，結果屬回溯分析。實際發布前應先固定政策，再以新的獨立時段驗收。
+CSV 使用 UTF-8 標題列，JSONL 每行一個物件。所有欄位皆為文字，每欄上限 512 字元。CSV 來源位置為該筆資料結束行號，JSONL 為行號，XML 為事件在檔案中的順序，另存 EventRecordID。
 
-### 證據檔 v1
+| 欄位 | 必填條件 | 內容 |
+| --- | --- | --- |
+| at | 必填 | ISO 8601，必須含時區，統一為 UTC，精度至微秒 |
+| host | 必填 | 主機名稱 |
+| kind | 必填 | login、process、access、create、modify、rename、delete、restore |
+| user | 選填 | 建議採用網域與帳號的完整組合，避免同名碰撞 |
+| process、pid、parent | 選填 | 程序名稱或路徑、程序編號、父程序名稱 |
+| path | 除 login、process 外必填 | 物件名稱或檔案路徑 |
+| code、record | 選填 | 事件類別代碼與來源紀錄編號 |
 
-瀏覽器接受上限 2 MiB 的 JSON。seed、epoch、families 分別記錄訓練種子、權重輪次及訓練家族數。bins 每列為分割、UTC 月份、分數整數百分點、判定類型及筆數。下例僅示範格式。
+XML 限 Microsoft-Windows-Security-Auditing 提供者的 Event 或 Events 文件。使用 defusedxml 拒絕 DTD。其他提供者與事件代碼計入略過數。若全部略過則拒收該檔。
 
-```json
-{"version":1,"seed":42,"epoch":15,"families":479,"bins":[
-  ["val","2020-05",96,"correct",80],
-  ["val","2020-05",50,"unseen",5],
-  ["test","2020-07",97,"correct",70],
-  ["test","2020-07",91,"wrong",2],
-  ["test","2020-07",20,"unseen",8]
-]}
-```
+| 事件 | 正規化方式 |
+| --- | --- |
+| [4624](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4624) | login，取 TargetDomainName 與 TargetUserName |
+| [4688](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4688) | process，取建立者 SubjectUserName、NewProcessName、NewProcessId 與 ParentProcessName |
+| [4663](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4663) | access，取主體、ProcessName、ProcessId 與 ObjectName。未從存取權限推斷內容遭修改 |
 
-最大 softmax 分數乘以 100 後向下取整。分數大於等於門檻時採用預測，其他送審。correct 和 wrong 分別表示訓練已見家族判對、判錯。unseen 表示真實標籤未出現在訓練集。已知與否只用於事後計分，分流僅使用模型分數。匯入時檢查格式、重複分組和月份順序，無法僅憑彙整檔證實來源或排除訓練資料外洩。
+## 畫布與歷史
 
-### 決策規則
+[流程引擎](../tracecase/flow.py) 接受固定操作集合，不執行使用者提供的程式。每個節點有 id、op、value、parents、x、y。來源沒有輸入，聯集與交集至少兩個輸入，其他節點只接受一個。執行前驗證輸入數量、參照與座標，再以 TopologicalSorter 檢查循環並決定順序。
 
-- 自動分類正確率 = 自動採用且判對的筆數 / 自動採用總數。
-- 未見家族誤收率 = 被自動採用的未見家族筆數 / 未見家族總數。
-- 人工複核率 = 分數低於門檻的筆數 / 全部筆數。送審不代表已正確處理。
-- [驗收引擎](../web/assessment.mjs) 搜尋驗證期 0 至 100 的整數門檻。第一個可行值具有最大自動採用量。若無解，正式報告不顯示測試期指標。任何必要分母為零均無法通過該項驗收。
-- 測試期各月與全期必須同時滿足條件。畫面另提供手動試算，報告與正式決策分開。原研究的已知家族準確率排除未見樣本，此處分母不同，不可直接比較。
+時間窗先將中心事件按主機及帳號分組，排序時間戳後以二分搜尋檢查每筆候選事件。前後邊界皆包含，空帳號只保留原事件，避免無帳號紀錄被串接。對 N 筆事件，單一時間窗的時間上界為 O(N log N)。保存的結果以事件 ID 參照資料庫，後續匯入不會改寫歷史。重新執行採用當前全部來源。
 
-## 影像換版
+[關聯圖](../web/canvas.mjs) 依一筆事件中的主機、帳號、程序、物件順序連接有值的相鄰欄位。程序按主機及名稱群組，不代表唯一的作業系統程序實例。帳號與路徑按原字串分組，同名路徑可能屬於不同磁碟。每條線保留共同事件 ID，線寬反映事件數。多跳路徑可能結合不同事件，調查時應回查對應來源。
 
-[配對工具](../scripts/compare_images.py) 讀取 results/malimg 下 cnn_ce、resnet_ce、imagenet_ce 的 predictions.csv。以去重影像 digest 連接，拒絕重複鍵、缺失配對與標籤衝突。只保存兩版皆對、僅新版正確、僅舊版正確、兩版皆錯四個計數。
+## 本機 API
 
-精確 McNemar 檢定使用僅一版正確的 n 對，虛無假設下新舊版各勝機率相等。雙尾 p 值取二項分布較小一側累積機率的兩倍，上限為 1。此處只對內附兩組比較做描述性分析，未做多重檢定校正。影像近似樣本可能造成相依，單一種子結果無法涵蓋訓練變異。
+| 方法 | 路徑 | 行為 |
+| --- | --- | --- |
+| GET / POST | /api/cases | 列出案件，或以 title 新增 |
+| GET | /api/case?case=1 | 取得案件、事件、筆記、來源與執行清單 |
+| POST | /api/import?case=1&name=files.csv | 原始檔位元組 |
+| GET | /api/verify?case=1 | 對已存原始內容重新計算 SHA-256 |
+| POST | /api/note?case=1 | 以 eid 與 note 附加筆記 |
+| POST | /api/run?case=1 | 執行 graph 節點陣列 |
+| GET | /api/run?case=1&id=1 | 讀取指定案例的歷史流程與結果 |
 
-## 邊界
+POST 需要 X-TraceCase 標頭值 1。服務綁定 127.0.0.1，限制 Host 與瀏覽器來源。具有本機存取能力的程式仍可操作 API 或修改 SQLite。資料庫與雜湊同處一個信任邊界，無外部時間戳、數位簽章或獨立保管紀錄。正式鑑識仍需另外保存原始媒體與取得過程。
 
-工作台只讀取彙整資料，按需在瀏覽器計算，不會執行任何惡意程式或接收可執行檔。分數未經校準，不能解讀為真實正確機率。資料集僅含惡意程式家族，沒有良性對照組，不能估算惡意程式偵測的誤報率或漏報率。
+## 測試範圍
+
+Python 測試涵蓋跨案隔離、重複來源、原始內容變更、無效事件、時區、圖形循環、集合與時間窗。Node.js 測試涵蓋節點分組、來源事件參照、標籤轉義和顯示上限。Playwright 以隔離案件庫操作調查流程，包含變更搜尋路徑、連線、輸出檔、筆記、雜湊檢查及窄螢幕版面。

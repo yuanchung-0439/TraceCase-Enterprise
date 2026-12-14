@@ -1,66 +1,65 @@
-# MalChronos ｜ 惡意程式家族分類紅隊驗收台
+# TraceCase ｜ 數位鑑識與事件重建平台
 
-如果分類器對每一筆資料都指定一個已知家族，分析師應該直接採用哪些標籤，又要預留多少人力複核？本專案用跨時間測試和換版配對實驗，檢查自動分類可能帶來的錯誤。
+財務部發現共享薪資表異動。哪台主機記錄了修改？當時使用哪個帳號與程序？其他人是否也在同一時間存取檔案？
 
-預設實驗中，自動採用的 7,977 筆家族標籤有 95.66% 正確。然而，301 筆來自訓練期未見家族的樣本仍有 58 筆被誤收。依範例設定的 15% 上限，這次驗收結果為暫緩採用。
+TraceCase 將 Windows 安全性事件、檔案異動與同步紀錄整理成同一條 UTC 時間軸。調查人員可在畫布組合查詢、從關聯圖回到證據，最後將調查範圍、事件與筆記匯出成獨立 HTML 報告。
 
-![BODMAS 逐月驗收與人工複核量試算](docs/dashboard.png)
+![用兩個分支定位薪資表異動，再擴展前後兩分鐘的同帳號事件](docs/dashboard.png)
 
-## 本機展示
+## 本機啟動
 
-在儲存庫根目錄執行以下指令，開啟[驗收台](http://127.0.0.1:8080)。內附三次 BODMAS 實驗及 Malimg 配對統計。展示不需要模型權重、GPU 或外部服務。
-
-```sh
-python3 -m http.server 8080 --bind 127.0.0.1 --directory web
-```
-
-### 演練一　檢查未見家族誤收
-
-1. 使用 Seed 42 的預設條件，點選 2020 年 7 月。79 筆未見家族樣本中有 22 筆被自動採用，誤收率 27.85%。
-2. 將門檻從 90% 移至 99%。比較誤收數與送審量。手動調整的報告標示為探索模式。
-3. 選取 Seed 43，查看驗證期找不到可行門檻的原因。修改人工複核率上限後按「執行驗收」，觀察結果。
-4. 按「匯出報告」下載目前實驗的 Markdown，保留驗收條件、樣本分母和各月結果。
-
-### 演練二　檢查換版造成的退步
-
-在「模型換版回歸」選擇基準模型。Malimg 的兩個 ResNet-18 在同一批 1,197 張影像中有 24 張正誤不同。ImageNet 微調版修正 14 張，同時新增 10 張錯判。精確 McNemar 雙尾檢定 p = 0.5413，無法據此認定換版優勢穩定。
-
-## 驗收結果
-
-預設條件為自動分類正確率至少 95%、未見家族誤收率至多 15%、人工複核率至多 50%。這組數值是展示用的業務假設，可依團隊需求調整。三次訓練使用相同樣本，不可把筆數相加視為三批獨立資料。
-
-| 實驗報告 | 驗證期選定門檻 | 測試期自動分類正確率 | 未見家族誤收 | 結論 |
-| --- | ---: | ---: | ---: | --- |
-| [Seed 42](docs/reports/seed-42.md) | 90% | 95.66% | 58 / 301 | 暫緩採用 |
-| [Seed 43](docs/reports/seed-43.md) | 無解 | — | — | 未進入測試期驗收 |
-| [Seed 44](docs/reports/seed-44.md) | 81% | 93.42% | 147 / 301 | 暫緩採用 |
-
-## 命令列與 CI
-
-Node.js 22 以上可直接使用。命令列和工作台共用驗收邏輯。
+使用 Python 3.11 以上版本。在儲存庫根目錄執行以下指令。
 
 ```sh
-node scripts/verify.mjs web/evidence-42.json > report.md
-node --test
-python3 -m unittest discover -s tests
-```
-
-可在證據檔後加上政策 JSON 路徑，格式為 `{"accuracy":95,"unseen":15,"review":50}`。結束碼 0 代表符合條件，1 代表暫緩採用或無可行門檻，2 代表輸入錯誤。GitHub Actions 核對內附研究資料的預期結論，測試成功不表示模型通過驗收。
-
-## 用研究資料重建證據
-
-以下步驟使用本機 MalChronos 研究輸出。將 ROOT 指向包含 data、results、runs 的研究目錄。只載入可信任來源的權重和資料。可將輸出的 BODMAS JSON 透過「匯入證據」載入工作台。
-
-```sh
-python3.11 -m venv .venv
+python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-ROOT="/path/to/MalChronos"
-.venv/bin/python scripts/build_evidence.py "$ROOT" --out web/evidence-42.json
-.venv/bin/python scripts/build_evidence.py "$ROOT" --experiment runs/bodmas-43 --out web/evidence-43.json
-.venv/bin/python scripts/build_evidence.py "$ROOT" --experiment runs/bodmas-44 --out web/evidence-44.json
-.venv/bin/python scripts/compare_images.py "$ROOT" --out web/images.json
+.venv/bin/python -m tracecase
 ```
 
-資料來源為 [BODMAS](https://whyisyoung.github.io/BODMAS/) 與 [Malimg](https://huggingface.co/datasets/yanjunxi/Malimg) 的既有研究實驗。儲存庫只保存彙整值，不含執行檔、原始樣本、樣本雜湊或模型權重。檔案是否有害、能否安全執行均不在驗收範圍內。
+開啟 [TraceCase](http://127.0.0.1:8090)。首次啟動會建立本機資料庫及模擬案件。網頁使用原生 JavaScript 與 SVG，執行平台不需要 Node.js。可用 `--db` 指定另一個 SQLite 檔案，或用 `--port` 改變埠號。
 
-更多細節見[實驗設計與輸入契約](docs/architecture.md)。
+## 重建薪資表異動
+
+1. 在「事件時間軸」開啟第 7 筆事件。檢查 [files.csv](examples/files.csv) 第 5 行，確認 FIN-07 上的 SheetDesk.exe 於 01:16:02 UTC 記錄修改。
+2. 進入「調查流程畫布」，點選「交集」。6 筆含 Payroll 的路徑紀錄與 3 筆修改事件只重合 1 筆。
+3. 點選「同機同帳號時間窗」再開啟「關聯圖」。9 筆相關紀錄包含登入、程序啟動、檔案存取與同步。點選 Payroll.xlsx 可定位其中 3 筆直接提及該物件的事件。
+4. 點選事件回到時間軸，記下觀察結果。另一台主機 FIN-03 有存取紀錄，現有證據無法據此認定該主機也曾修改檔案。
+5. 匯出 HTML，離線開啟或列印成 PDF。時間軸頁沿用目前篩選條件，圖譜頁沿用圖譜範圍，其餘頁面匯出全案事件。每份報告都會包含全案來源與筆記，分享前應檢查內容。
+
+![關聯圖中的主機、帳號、程序與檔案](docs/graph.png)
+
+## 建立自己的流程
+
+點選來源節點，選擇操作後按「加入節點」。也可從既有節點按「從此節點連線」再點目標，或在右側調整輸入。拖曳節點可安排位置，拖曳空白處平移，左下角提供縮放與適合視窗。
+
+| 節點 | 用途 |
+| --- | --- |
+| 全部事件 | 讀取本案正規化事件 |
+| 主機、帳號、程序、路徑、來源名稱 | 忽略大小寫的文字包含查詢 |
+| 事件類型 | 精確比對登入、程序啟動、存取、修改等類型 |
+| 交集、聯集 | 組合至少兩個分支，以事件 ID 去重 |
+| 同機同帳號時間窗 | 以輸入事件為中心，從全案取回同主機與帳號在前後指定秒數內的紀錄 |
+
+按「執行流程」保存節點配置、來源摘要及每個節點輸出的事件編號。匯出流程 JSON 可帶到其他案件使用，檔案保留查詢條件與座標，不含事件內容。未執行的修改不會自動保存。
+
+![時間軸、來源位置與事件筆記](docs/timeline.png)
+
+## 資料與限制
+
+- 範例來源為 [Windows XML](examples/security.xml)、[CSV](examples/files.csv) 和 [JSONL](examples/sync.jsonl)，全部為合成資料。支援 Windows 安全性稽核事件 4624、4688、4663。原生 EVTX 需先匯出成 XML。
+- 每個來源最多 5 MiB、5,000 筆有效事件，每案最多 10,000 筆，每個流程最多 20 個節點。圖譜依事件數各取前 10 個實體，完整資料保留於時間軸。
+- 原始檔、事件、筆記與執行紀錄存放於 data/tracecase.sqlite3。服務限本機使用，無多人權限管理或資料庫加密。只在受控電腦處理已獲授權的資料。
+- 雜湊核對僅檢查匯入後保存的原始內容。實體共現與時間接近是調查線索，不能證明因果、檔案實際內容差異或操作者身分。
+
+詳見[事件欄位、架構與信任邊界](docs/architecture.md)。
+
+## 測試
+
+```sh
+.venv/bin/python -m unittest discover -s tests
+npm ci
+npm test
+npx playwright install chromium
+```
+
+瀏覽器測試會新增筆記與案件，請使用獨立的全新測試資料庫。在另一個終端機啟動 `.venv/bin/python -m tracecase --port 8091 --db "$(mktemp -d)/browser.sqlite3"`，再執行 `npm run test:browser`。GitHub Actions 會自動建立測試環境。
