@@ -243,7 +243,9 @@ function inspect(e) {
     parent: "父程序",
     pid: "PID",
     path: "物件",
-    code: "Windows ID",
+    code: "事件代碼",
+    bytes: "位元組",
+    reason: "原因",
     record: "紀錄編號",
   };
   $("#info").innerHTML =
@@ -691,7 +693,7 @@ async function report() {
   <h2>調查筆記（全案）</h2>${data.notes.map((n) => "<p>#" + n.eid + "　" + esc(source(ids.get(n.eid))) + "　" + fmt(n.created) + "<br>" + esc(n.note) + "</p>").join("") || "尚未註記"}
   <h2>已保存的流程${run ? " #" + run.id : ""}</h2>${run ? "<p>" + fmt(run.created) + "　" + run.sources.length + " 份來源</p>" + run.graph.map((n) => "<p>#" + n.id + " " + ops[n.op] + " " + esc(n.value) + "　輸入 " + n.parents.join(",") + "　輸出 " + run.result[n.id].length + " 筆</p>").join("") : "無"}
   <h2>時間軸　${esc(scopeText)}　·　${list.length} 筆</h2><table><tr><th>事件 / UTC</th><th>類型</th><th>主機 / 帳號</th><th>程序 / 物件</th><th>來源</th></tr>
-  ${list.map((e) => `<tr><td>#${e.id}　${fmt(e.at)}</td><td>${kinds[e.kind]} ${esc(e.code)}</td><td>${esc(e.host)}<br>${esc(e.user)}</td><td>${esc(e.process)} ${esc(e.pid)}<br>${esc(e.path)}</td><td>${esc(source(e))} ${esc(e.record)}</td></tr>`).join("")}</table>
+  ${list.map((e) => `<tr><td>#${e.id}　${fmt(e.at)}</td><td>${kinds[e.kind]} ${esc(e.code)}</td><td>${esc(e.host)}<br>${esc(e.user)}</td><td>${esc(e.process)} ${esc(e.pid)}<br>${esc(e.path)}</td><td>${esc(source(e))} ${esc(e.record)} ${e.bytes ? esc(e.bytes) + " B" : ""} ${esc(e.reason)}</td></tr>`).join("")}</table>
   <p>帳號紀錄無法單獨證實實際操作者。時間接近與欄位共現不證明因果。雜湊只核對保存內容與匯入時的一致性。</p></html>`;
   download("TC-" + cid + ".html", html, "text/html");
 }

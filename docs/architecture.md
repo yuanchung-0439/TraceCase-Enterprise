@@ -31,6 +31,7 @@ CSV 使用 UTF-8 標題列，JSONL 每行一個物件。所有欄位皆為文字
 | user | 選填 | 建議採用網域與帳號的完整組合，避免同名碰撞 |
 | process、pid、parent | 選填 | 程序名稱或路徑、程序編號、父程序名稱 |
 | path | 除 login、process 外必填 | 物件名稱或檔案路徑 |
+| bytes、reason | 選填 | 文件閘道事件的位元組數與原因代碼，字串格式 |
 | code、record | 選填 | 事件類別代碼與來源紀錄編號 |
 
 XML 限 Microsoft-Windows-Security-Auditing 提供者的 Event 或 Events 文件。使用 defusedxml 拒絕 DTD。其他提供者與事件代碼計入略過數。若全部略過則拒收該檔。

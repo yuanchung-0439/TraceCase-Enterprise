@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TraceCase Enterprise · 受管文件中心</title>
+  <link rel="stylesheet" href="style.css" />
+  <header>
+    <div class="wrap line">
+      <svg
+        width="34"
+        height="34"
+        viewBox="0 0 32 32"
+        stroke="#7ee2c4"
+        stroke-width="3"
+        fill="none"
+      >
+        <path d="M4 6h24M16 6v19m0-9L6 26m10-10 10 10" />
+        <circle cx="16" cy="16" r="4" fill="#14283e" />
+      </svg>
+      <strong>TraceCase</strong><b>ENTERPRISE</b> <span id="env"></span
+      ><select id="identity" aria-label="切換演練身分" hidden>
+        <option value="FIN-17">FIN-17　財務專員</option>
+        <option value="FIN-18">FIN-18　財務專員</option>
+        <option value="MGR-02">MGR-02　審批主管</option>
+        <option value="SOC-04">SOC-04　資安分析師</option>
+      </select>
+      <button id="logout" hidden>登出</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <form id="login" class="panel" hidden>
+      <h2>登入受管文件中心</h2>
+      <p>請使用個人存取金鑰，金鑰僅保留在頁面記憶體中。</p>
+      <input
+        type="password"
+        required
+        placeholder="個人存取金鑰"
+        autocomplete="off"
+      /><button class="primary">登入</button>
+    </form>
+    <div id="message" role="status" hidden></div>
+    <section id="workspace" hidden>
+      <div class="line intro">
+        <div>
+          <small id="label"></small>
+          <h1></h1>
+        </div>
+        <button id="refresh">重新整理</button
+        ><button id="upload" class="primary">＋ 上傳文件</button
+        ><input id="file" type="file" accept=".pdf,.txt,.xlsx,.csv" hidden />
+      </div>
+      <div id="tip"></div>
+      <div id="stats"></div>
+      <div class="grid">
+        <div class="panel" id="list"></div>
+        <div class="panel" id="info"></div>
+      </div>
+    </section>
+    <footer>
+      本機工作區　·　事件時間 UTC　·　只使用可信任的測試文件，尚未啟用檔案掃描。
+    </footer>
+  </main>
+  <script type="module" src="app.mjs"></script>
+</html>

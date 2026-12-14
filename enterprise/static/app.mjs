@@ -1,0 +1,377 @@
+const $ = (id) => document.querySelector(id);
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const states = {
+  pending: "待簽核",
+  approved: "已核准",
+  denied: "已駁回",
+  expired: "已過期",
+  invalidated: "版本失效",
+  streaming: "傳輸中",
+  completed: "主機回應完成",
+  interrupted: "中斷",
+  unknown: "結尾未知",
+};
+const labels = {
+  "version.published": "發布文件",
+  "download.requested": "申請下載",
+  "approval.approved": "核准單次下載",
+  "approval.denied": "駁回申請",
+  "approval.invalidated": "升版失效",
+  "access.denied": "拒絕存取",
+  "transfer.started": "開始傳輸",
+  "transfer.completed": "主機回應完成",
+  "transfer.interrupted": "傳輸中斷",
+  "transfer.unknown": "缺少結尾",
+};
+const mode = {
+  rules: "規則判讀",
+  verified: "模型選擇已核對",
+  offline: "模型未回應，使用規則",
+  rejected: "引用或建議不符，使用規則",
+};
+const button = (id, title, primary = false) =>
+  `<button id="${id}" class="${primary ? "primary" : ""}">${title}</button>`;
+let token = "",
+  config,
+  workspace,
+  selection,
+  versionTarget,
+  epoch = 0;
+function message(s = "") {
+  $("#message").textContent = s;
+  $("#message").hidden = !s;
+}
+window.onunhandledrejection = (e) => {
+  if (e.reason.name !== "AbortError") message(e.reason.message);
+  e.preventDefault();
+};
+async function api(route, body) {
+  const start = epoch;
+  const options = { headers: { Authorization: "Bearer " + token } };
+  if (body !== undefined) {
+    options.method = "POST";
+    if (body instanceof Blob) options.body = body;
+    else {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+  }
+  const response = await fetch("/api/" + route, options);
+  const isFile = response.ok && route.endsWith("/transfer");
+  const result = isFile ? await response.blob() : await response.json();
+  if (start !== epoch) throw new DOMException("身分已變更", "AbortError");
+  if (!response.ok)
+    throw Error(
+      typeof result.detail === "string"
+        ? result.detail
+        : "請確認輸入格式與權限",
+    );
+  return result;
+}
+function save(name, blob) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+}
+function clear() {
+  token = "";
+  epoch++;
+  selection = versionTarget = workspace = null;
+  $("#workspace").hidden = true;
+  $("#list").replaceChildren();
+  $("#info").replaceChildren();
+  $("#login").hidden = config.demo;
+  $("#logout").hidden = true;
+  message();
+}
+async function refresh() {
+  workspace = await api("workspace");
+  const { user, role, documents, requests } = workspace;
+  const staff = role === "employee";
+  $("#login").hidden = true;
+  $("#logout").hidden = config.demo;
+  $("#workspace").hidden = false;
+  $("#upload").hidden = !staff;
+  $("#label").textContent = "受限文件　/　" + user;
+  $("h1").textContent = {
+    employee: "我的文件",
+    manager: "下載申請簽核",
+    analyst: "交付證據調查",
+  }[role];
+  $("#tip").textContent = {
+    employee:
+      "上傳後提出申請。每份核准綁定目前版本，有效 15 分鐘，只能下載一次。",
+    manager: "核對申請用途與文件版本。核准後仍須由申請人完成下載。",
+    analyst: "核對申請、簽核與傳輸結果。主機送出回應不能證明文件已被外傳。",
+  }[role];
+  $("#stats").innerHTML = [
+    ["受管文件", documents.length],
+    ["待簽核", requests.filter((r) => r.status === "pending").length],
+    ["回應完成", requests.filter((r) => r.status === "completed").length],
+  ]
+    .map(
+      ([name, n]) =>
+        "<article>" + name + "<strong>" + n + "</strong></article>",
+    )
+    .join("");
+  const list = $("#list");
+  list.innerHTML = "<h2>" + (staff ? "文件與最新版本" : "申請紀錄") + "</h2>";
+  const items = staff ? documents : requests;
+  if (!items.length) {
+    list.innerHTML += "<p>尚無紀錄。</p>";
+    $("#info").innerHTML = staff
+      ? "<h2>開始操作</h2><p>上傳一份 TXT、PDF、CSV 或 XLSX，最大 5 MiB。文件名稱與內容會保存在本機。</p>"
+      : "請由財務專員送出下載申請。";
+    if (config.demo && staff) {
+      $("#info").innerHTML += button("sample", "建立合成薪資範例", true);
+      $("#sample").onclick = () =>
+        publish(
+          new File(
+            ["department,month,amount\nDemo,2026-11,80000\n"],
+            "Payroll-demo.csv",
+          ),
+        );
+    }
+    return;
+  }
+  for (const row of items) {
+    const d = staff ? row : documents.find((x) => x.id === row.doc);
+    const r = staff
+      ? requests.find((x) => x.doc === d.id && x.version === d.version)
+      : row;
+    const el = document.createElement("button");
+    el.className = "row";
+    el.dataset.key = row.id;
+    el.innerHTML =
+      "<div><b>" +
+      esc(d.name) +
+      "</b><small>DOC-" +
+      d.id +
+      " · v" +
+      row.version +
+      "　" +
+      d.owner +
+      (r ? "　/　申請 #" + r.id : "") +
+      "</small></div><span>" +
+      (r ? states[r.status] : "尚未申請") +
+      "</span>";
+    el.onclick = () => {
+      selection = row.id;
+      message();
+      list
+        .querySelectorAll(".row")
+        .forEach((b) => b.setAttribute("aria-pressed", b === el));
+      if (role === "analyst") investigate(r);
+      else details(d, r, staff);
+    };
+    list.append(el);
+  }
+  const picked = items.find((x) => x.id === selection) || items[0];
+  list.querySelector('[data-key="' + picked.id + '"]').click();
+}
+function details(d, r, staff) {
+  const box = $("#info");
+  box.innerHTML =
+    "<h2>" +
+    esc(d.name) +
+    "　v" +
+    (r?.version ?? d.version) +
+    "</h2>" +
+    (staff
+      ? "<small>" +
+        d.size +
+        " bytes · SHA-256</small><code>" +
+        d.digest +
+        "</code>"
+      : "<small>申請人 " +
+        d.owner +
+        "　/　目前版本 v" +
+        d.version +
+        "</small>") +
+    (r
+      ? "<h3>申請 #" +
+        r.id +
+        " · " +
+        states[r.status] +
+        "</h3><p>用途　" +
+        esc(r.purpose) +
+        "</p>"
+      : "");
+  if (staff) {
+    if (!r || !["pending", "approved", "streaming"].includes(r.status)) {
+      box.innerHTML +=
+        '<form id="apply"><h3>申請單次下載</h3><input id="purpose" placeholder="用途，例如月結對帳" required minlength="2" maxlength="160"><button class="primary">送出申請</button></form>';
+    }
+    if (r?.status === "approved")
+      box.innerHTML +=
+        "<p>有效至 " +
+        new Date(r.expires * 1000).toISOString() +
+        "</p>" +
+        button("get", "下載一次", true);
+    box.innerHTML +=
+      '<div class="line">' +
+      button("replace", "上傳同名新版本") +
+      "</div><p>升版後，舊版待簽及已核准申請會失效。</p>";
+    $("#replace").onclick = () => {
+      versionTarget = d;
+      $("#file").click();
+    };
+    if ($("#apply")) {
+      const nonce = crypto.randomUUID();
+      $("#apply").onsubmit = async (e) => {
+        e.preventDefault();
+        await api("requests", {
+          doc: d.id,
+          version: d.version,
+          purpose: $("#purpose").value.trim(),
+          nonce,
+        });
+        await refresh();
+        message("已送出，請由主管簽核。");
+      };
+    }
+    if ($("#get"))
+      $("#get").onclick = async (e) => {
+        e.target.disabled = true;
+        try {
+          save(d.name, await api("requests/" + r.id + "/transfer", {}));
+        } finally {
+          if (token) await refresh();
+        }
+      };
+  } else if (r.status === "pending") {
+    box.innerHTML +=
+      '<div class="line">' +
+      button("approve", "核准一次", true) +
+      button("deny", "駁回") +
+      "</div>";
+    for (const id of ["approve", "deny"])
+      $("#" + id).onclick = async () => {
+        await api("requests/" + r.id + "/decision", {
+          approve: id === "approve",
+        });
+        await refresh();
+      };
+  }
+}
+async function investigate(r) {
+  const box = $("#info");
+  box.innerHTML = "<p>讀取證據…</p>";
+  const rows = await api("requests/" + r.id + "/events");
+  if (selection !== r.id) return;
+  box.innerHTML =
+    "<h2>申請 #" +
+    r.id +
+    " · 證據時間軸</h2>" +
+    rows
+      .map(
+        (e) =>
+          `<div class="event"><b>E${e.id}　${labels[e.kind]}</b>　${e.bytes === null ? "" : e.bytes + " B"}<small>${e.at.slice(0, 19).replace("T", " ")}　·　${e.actor}　·　v${e.version}</small></div>`,
+      )
+      .join("") +
+    '<div class="line">' +
+    button("review", "研判補查方向", true) +
+    button("export", "匯出 JSONL") +
+    '</div><div id="advice"></div>';
+  $("#export").onclick = () => {
+    const data = rows
+      .map((e) =>
+        JSON.stringify({
+          at: e.at,
+          host: "TraceCase-Gateway",
+          user: e.actor,
+          kind: "gateway",
+          bytes: String(e.bytes ?? ""),
+          reason: e.reason ?? "",
+          process: "Document API",
+          path: "DOC-" + e.doc + "/v" + e.version,
+          code: e.kind,
+          record: "R" + r.id + "-E" + e.id,
+        }),
+      )
+      .join("\n");
+    save(
+      "request-" + r.id + ".jsonl",
+      new Blob([data + "\n"], { type: "application/x-ndjson" }),
+    );
+  };
+  $("#review").onclick = async (e) => {
+    const output = $("#advice");
+    output.textContent = "核對證據中…";
+    e.target.disabled = true;
+    try {
+      const a = await api("requests/" + r.id + "/review", {});
+      if (!a.citations.every((id) => rows.some((row) => row.id === id)))
+        throw Error("證據已更新，請重新整理");
+      output.innerHTML =
+        '<div class="note"><b>' +
+        mode[a.mode] +
+        "　" +
+        esc(a.model) +
+        "</b><p>" +
+        esc(a.task) +
+        "</p>依據　" +
+        a.citations.map((id) => "E" + id).join(", ") +
+        " · " +
+        labels[a.outcome] +
+        (a.question
+          ? "<h3>補查問題草稿 · 待人工覆核</h3>" + esc(a.question)
+          : "") +
+        "</div>";
+    } finally {
+      e.target.disabled = false;
+    }
+  };
+}
+async function publish(file) {
+  const extra = versionTarget
+    ? "&doc=" + versionTarget.id + "&base=" + versionTarget.version
+    : "";
+  const result = await api(
+    "documents?name=" + encodeURIComponent(file.name) + extra,
+    file,
+  );
+  selection = result.doc;
+  await refresh();
+}
+async function init() {
+  config = await fetch("/api/config").then((r) => r.json());
+  $("#env").textContent = config.demo
+    ? "演練庫 · 可切換角色，限合成資料"
+    : "個人金鑰模式";
+  $("#refresh").onclick = refresh;
+  $("#identity").hidden = !config.demo;
+  $("#identity").onchange = () => {
+    clear();
+    token = $("#identity").value;
+    refresh();
+  };
+  $("#logout").onclick = clear;
+  $("#login").onsubmit = async (e) => {
+    e.preventDefault();
+    token = $("#login input").value.trim();
+    e.target.reset();
+    await refresh();
+  };
+  $("#upload").onclick = () => {
+    versionTarget = null;
+    $("#file").click();
+  };
+  $("#file").onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (f) publish(f);
+  };
+  clear();
+  if (config.demo) $("#identity").onchange();
+}
+init();

@@ -33,6 +33,7 @@ export const kinds = {
   delete: "刪除",
   rename: "重新命名",
   restore: "還原",
+  gateway: "閘道",
 };
 export function graph(events) {
   const map = new Map(),

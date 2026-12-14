@@ -11,6 +11,7 @@ from defusedxml.common import DefusedXmlException
 from xml.etree.ElementTree import ParseError
 
 KINDS = (
+    "gateway",
     "login",
     "process",
     "access",
@@ -128,6 +129,8 @@ def parse(name, data):
             "parent",
             "code",
             "record",
+            "bytes",
+            "reason",
         ):
             value = row.get(key, "")
             if (
