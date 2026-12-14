@@ -13,7 +13,7 @@ stage=$(mktemp -d /tmp/tracecase.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 cp Dockerfile .dockerignore compose.yaml requirements.txt "$stage/"
 mkdir -p "$stage/enterprise" "$stage/web"
-cp enterprise/*.py enterprise/requirements.txt "$stage/enterprise/"
+cp enterprise/*.py enterprise/*requirements.txt "$stage/enterprise/"
 cp -R enterprise/static "$stage/enterprise/"
 cp web/canvas.mjs "$stage/web/"
 envfile="$PWD/data/stack.env"

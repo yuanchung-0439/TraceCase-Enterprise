@@ -19,9 +19,22 @@ const fs = require("node:fs");
     const apply = async (purpose) => {
       await p.fill("#purpose", purpose);
       await p.click("#apply button");
-      await p.waitForSelector("#message:not([hidden])");
+      await p.getByText("已送出，請由主管簽核。").waitFor();
     };
     await p.click("#sample");
+    await p.waitForSelector("#metadata");
+    await p.fill(
+      "#search input:first-child:not([type=checkbox])",
+      "找出薪資 CSV 文件",
+    );
+    await p.click("#search .primary");
+    await p.getByText(/1 份符合條件/).waitFor({ timeout: 45000 });
+    if (process.env.MODEL_CHECK)
+      assert.match(await p.innerText("#matches"), /Ollama/);
+    await p.click("#metadata summary");
+    await p.fill("#tags input", "企業月結");
+    await p.click("#tags button");
+    await p.getByText("已更新文件標籤。").waitFor();
     await apply("月結對帳");
     await role("MGR-02", "下載申請簽核");
     await p.click("#approve");
@@ -157,6 +170,41 @@ const fs = require("node:fs");
     await p.waitForSelector("[data-revoke]", { state: "detached" });
     await role("FIN-18", "我的文件");
     assert.equal(await p.locator(".row").count(), 0);
+    await role("SOC-04", "交付證據調查");
+    await p.click("#catalog summary");
+    await p.waitForSelector("#log .event");
+    await role("FIN-17", "我的文件");
+    await p.click("#metadata summary");
+    await p.fill("#edit [name=find]", "revised");
+    await p.fill("#edit [name=replacement]", "updated");
+    await p.fill(
+      "#edit [name=when]",
+      new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+    );
+    await p.click("#edit button");
+    await p.click("[data-cancel]");
+    await p
+      .locator("#jobs")
+      .getByText(/已取消/)
+      .first()
+      .waitFor();
+    if (process.env.FLOW_CHECK) {
+      await p.fill("#edit [name=find]", "revised");
+      await p.fill("#edit [name=replacement]", "updated");
+      await p.click("#edit button");
+      await p
+        .locator("#jobs")
+        .getByText(/已發布/)
+        .first()
+        .waitFor({ timeout: 80000 });
+      await p.click("#refresh");
+      await p.getByText("Payroll-demo.csv　v3").waitFor();
+      await p.click("#metadata summary");
+      await p.click("#tasks summary");
+      await p.waitForSelector("#jobs .event");
+      if (process.env.SHOTS)
+        await p.screenshot({ path: "docs/assets/catalog.png", fullPage: true });
+    }
     assert.deepEqual(errors, []);
     console.log("Document workflow passed");
   } finally {

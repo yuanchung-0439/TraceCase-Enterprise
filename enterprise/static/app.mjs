@@ -1,3 +1,4 @@
+import { catalog, editor, resetCatalog } from "./catalog.mjs";
 import { operations, classification } from "./operations.mjs";
 const $ = (id) => document.querySelector(id);
 const esc = (s) =>
@@ -20,6 +21,7 @@ const states = {
   unknown: "結尾未知",
 };
 const labels = {
+  "tags.changed": "更新標籤",
   "grant.added": "開放申請",
   "grant.revoked": "撤回申請權限",
   "preview.masked": "遮罩預覽",
@@ -89,6 +91,7 @@ function save(name, blob) {
 const desk = operations({ api, save, labels });
 function clear() {
   desk.clear();
+  resetCatalog();
   token = "";
   epoch++;
   selection = versionTarget = workspace = null;
@@ -122,6 +125,7 @@ async function refresh() {
       "核對封存事件、引用及調查意見。退回需附原因，結案後可下載簽章報告。",
     analyst: "核對申請、簽核與傳輸結果。主機送出回應不能證明文件已被外傳。",
   }[role];
+  catalog({ api, refresh, role, model: config.model });
   desk.show(role);
   if (role === "reviewer") return;
   $("#stats").innerHTML = [
@@ -235,6 +239,7 @@ function details(d, r, staff) {
       box.innerHTML += `<h3>開放同單位申請</h3><p>僅適用目前版本。下載仍須主管簽核，撤回會使未使用的授權失效。</p>
         <form id="share" class="line"><input placeholder="員工帳號，例如 FIN-18" required maxlength="64"><button>開放申請</button></form>
         ${d.recipients.map((id) => `<div class="line">${esc(id)}<button data-revoke="${esc(id)}">撤回</button></div>`).join("")}`;
+      editor(d, api, refresh, message);
       $("#replace").onclick = () => {
         versionTarget = d;
         $("#file").click();

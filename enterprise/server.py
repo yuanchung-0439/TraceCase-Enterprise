@@ -4,7 +4,10 @@ import argparse
 import json
 import os
 import secrets
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Event, Thread
 from typing import Literal
 from urllib.parse import quote
 
@@ -18,7 +21,9 @@ from starlette.concurrency import run_in_threadpool
 
 from .assistant import suggest
 from .cases import Docket
+from .catalog import label, log_request, recent, search
 from .identity import Directory
+from .jobs import Scheduler
 from .ledger import Ledger, Rejected
 from .query import execute, plan
 from .seal import signing_key
@@ -32,6 +37,21 @@ ROLES = {
     "AUD-01": "reviewer",
 }
 MAX = 5 * 1024 * 1024
+
+
+class Search(BaseModel):
+    question: str = Field(min_length=1, max_length=160, pattern=r"^\S.*$")
+    use_model: StrictBool = True
+
+
+class Tags(BaseModel):
+    labels: str = Field(max_length=100, pattern=r"^[^\r\n]*$")
+
+
+class Edit(BaseModel):
+    find: str = Field(min_length=1, max_length=100)
+    replacement: str = Field(max_length=200)
+    due: int | None = Field(default=None, ge=0)
 
 
 class Grant(BaseModel):
@@ -110,6 +130,7 @@ class LocalOnly:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        started = time.perf_counter()
         request = Request(scope, receive)
         host = request.headers.get("host", "")
         if (
@@ -130,6 +151,14 @@ class LocalOnly:
 
         async def secured(message):
             if message["type"] == "http.response.start":
+                if scope["path"].startswith("/api/") and scope["path"] != "/api/config":
+                    await run_in_threadpool(
+                        log_request,
+                        scope["app"].state.ledger,
+                        scope,
+                        message["status"],
+                        round((time.perf_counter() - started) * 1000),
+                    )
                 message["headers"].extend(
                     [
                         (b"cache-control", b"no-store"),
@@ -168,7 +197,29 @@ def make_app(
     ledger = Ledger(url, bucket, directory.units if directory else None)
     docket = Docket(ledger, key or Ed25519PrivateKey.generate())
     ledger.recover()
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    scheduler = Scheduler(ledger, roles)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        scheduler.recover()
+        stop = Event()
+        thread = Thread(target=scheduler.work, args=(stop,), daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            await run_in_threadpool(thread.join, 70)
+
+    app = FastAPI(
+        title="TraceCase",
+        version="1.0.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.state.scheduler = scheduler
     app.add_middleware(LocalOnly)
     app.state.ledger = ledger
 
@@ -177,6 +228,11 @@ def make_app(
         return JSONResponse({"detail": str(exc)}, exc.status)
 
     def who(request: Request):
+        name = authenticate(request)
+        request.scope["actor"] = name
+        return name
+
+    def authenticate(request: Request):
         auth = request.headers.get("authorization", "")
         if directory:
             return directory.authenticate(auth)
@@ -202,6 +258,32 @@ def make_app(
     @app.get("/api/workspace")
     def workspace(user=Depends(who)):
         return ledger.view(user, roles[user])
+
+    @app.post("/api/search")
+    def lookup(payload: Search, user=require("employee")):
+        return search(
+            ledger, user, payload.question, model if payload.use_model else None
+        )
+
+    @app.post("/api/documents/{doc}/{version}/tags")
+    def tag(doc: int, version: int, payload: Tags, user=require("employee")):
+        return label(ledger, user, doc, version, payload.labels)
+
+    @app.post("/api/documents/{doc}/{version}/edits", status_code=202)
+    def edit(doc: int, version: int, payload: Edit, user=require("employee")):
+        return scheduler.schedule(user, doc, version, **payload.model_dump())
+
+    @app.get("/api/edits")
+    def tasks(user=require("employee")):
+        return scheduler.list(user)
+
+    @app.post("/api/edits/{key}/cancel")
+    def cancel(key: int, user=require("employee")):
+        return scheduler.cancel(user, key)
+
+    @app.get("/api/audit")
+    def activity(denied: bool = False, user=require("analyst")):
+        return recent(ledger, denied)
 
     @app.post("/api/documents")
     async def publish(

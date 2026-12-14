@@ -105,6 +105,26 @@ cases = Table(
     Column("id", ForeignKey(alerts.c.id), primary_key=True, autoincrement=False),
     Column("envelope", JSON, nullable=False),
 )
+tags = Table(
+    "tc_tags",
+    meta,
+    Column("doc", ForeignKey(docs.c.id), primary_key=True),
+    Column("labels", String, nullable=False),
+)
+jobs = Table(
+    "tc_edits",
+    meta,
+    Column("id", Integer, primary_key=True),
+    Column("actor", String, nullable=False),
+    Column("doc", ForeignKey(docs.c.id), nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("due", Integer, nullable=False),
+    Column("state", String, nullable=False, index=True),
+    Column("params", JSON, nullable=False),
+    Column("result", String),
+    Column("started", Integer),
+    Column("finished", Integer),
+)
 TTL = 900
 
 
@@ -219,7 +239,7 @@ class Ledger:
                 db.exec_driver_sql("BEGIN IMMEDIATE")
             yield db
 
-    def publish(self, user, name, body, doc=None, base=None):
+    def publish(self, user, name, body, doc=None, base=None, job=None):
         digest = hashlib.sha256(body).hexdigest()
         result = inspect(name, body)
         if result["level"] == "未判定" or "私密金鑰" in result["fields"]:
@@ -287,6 +307,26 @@ class Ledger:
                 )
             )
             record(db, user, "version.published", doc, version, size=len(body))
+            if job is not None:
+                done = db.execute(
+                    update(jobs)
+                    .where(
+                        jobs.c.id == job,
+                        jobs.c.state == "running",
+                        jobs.c.doc == doc,
+                        jobs.c.version == base,
+                        jobs.c.actor == user,
+                    )
+                    .values(
+                        state="completed",
+                        result=f"v{version}",
+                        finished=int(time.time()),
+                        params={},
+                    )
+                )
+                if not done.rowcount:
+                    raise Rejected("排程已變更")
+                record(db, user, "edit.completed", doc, version, reason=str(job))
             return dict(doc=doc, version=version, digest=digest)
 
     def grant(self, user, doc, version, recipient, enable):
@@ -432,6 +472,34 @@ class Ledger:
             record(db, user, "approval." + status, r.doc, r.version, key)
             return {"status": status}
 
+    def read_version(self, db, doc, version):
+        reason = None
+        data = (
+            db.execute(
+                select(files).where(files.c.doc == doc, files.c.version == version)
+            )
+            .mappings()
+            .one()
+        )
+        pointer = db.scalar(
+            select(scans.c.object_key).where(
+                scans.c.doc == doc, scans.c.version == version
+            )
+        )
+        body = data.body
+        if pointer:
+            try:
+                if not self.bucket:
+                    raise OSError()
+                body = self.bucket.read(pointer, data.size)
+            except (BotoCoreError, ClientError, OSError):
+                reason = "storage_unavailable"
+        if reason is None and (
+            len(body) != data.size or hashlib.sha256(body).hexdigest() != data.digest
+        ):
+            reason = "integrity_error"
+        return body, reason
+
     def reserve(self, user, key):
         with self.write() as db:
             doc, r = ticket(db, key)
@@ -452,33 +520,7 @@ class Ledger:
                     .values(status="expired")
                 )
             else:
-                data = (
-                    db.execute(
-                        select(files).where(
-                            files.c.doc == r.doc, files.c.version == r.version
-                        )
-                    )
-                    .mappings()
-                    .one()
-                )
-                pointer = db.scalar(
-                    select(scans.c.object_key).where(
-                        scans.c.doc == r.doc, scans.c.version == r.version
-                    )
-                )
-                body = data.body
-                if pointer:
-                    try:
-                        if not self.bucket:
-                            raise OSError()
-                        body = self.bucket.read(pointer, data.size)
-                    except (BotoCoreError, ClientError, OSError):
-                        reason = "storage_unavailable"
-                if reason is None and (
-                    len(body) != data.size
-                    or hashlib.sha256(body).hexdigest() != data.digest
-                ):
-                    reason = "integrity_error"
+                body, reason = self.read_version(db, r.doc, r.version)
                 if not reason:
                     db.execute(
                         update(requests)
@@ -528,9 +570,16 @@ class Ledger:
                     reason="restart",
                 )
 
-    def view(self, user, role):
+    def view(self, user, role, catalog_only=False):
         d = (
-            select(docs, files.c.size, files.c.digest, scans.c.result.label("scan"))
+            select(
+                docs,
+                files.c.size,
+                files.c.digest,
+                scans.c.result.label("scan"),
+                tags.c.labels.label("tags"),
+            )
+            .outerjoin(tags, tags.c.doc == docs.c.id)
             .join(
                 files, (files.c.doc == docs.c.id) & (files.c.version == docs.c.version)
             )
@@ -577,6 +626,8 @@ class Ledger:
             documents = [
                 dict(row) for row in db.execute(d.order_by(docs.c.id.desc())).mappings()
             ]
+            if catalog_only:
+                return {"documents": documents}
             if role == "employee":
                 by_id = {d["id"]: d for d in documents if d["owner"] == user}
                 for d in by_id.values():

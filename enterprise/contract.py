@@ -1,0 +1,155 @@
+"""Export the developer contract without enabling public API discovery."""
+
+import json
+import tempfile
+from pathlib import Path
+
+from .server import make_app
+
+ENDPOINTS = {
+    "config": ("public", "取得登入方式及模型", "demo:bool model:str? directory:bool"),
+    "workspace": (
+        "authenticated",
+        "取得角色工作區",
+        "user:str role:str documents:list requests:list",
+    ),
+    "lookup": ("employee", "查找授權文件", "filters:dict hits:list"),
+    "tag": ("employee", "修改文件標籤", "tags:str"),
+    "edit": ("employee", "建立一次性文字編輯", "id:int due:int"),
+    "tasks": (
+        "employee",
+        "查詢最近 100 筆編輯",
+        "[id:int actor:str doc:int version:int due:int state:str result:str? started:int? finished:int?]",
+    ),
+    "cancel": ("employee", "取消尚未執行的編輯", "id:int"),
+    "activity": (
+        "analyst",
+        "查詢操作紀錄",
+        "[id:int at:str actor:str method:str route:str target:str status:int ms:int]",
+    ),
+    "publish": ("employee", "發布檔案版本", "doc:int version:int digest:str"),
+    "grant": ("employee", "開放或撤回同單位申請", "granted:bool"),
+    "preview": ("employee", "取得遮罩預覽", "lines:list watermark:str"),
+    "apply": ("employee", "申請下載", "id:int"),
+    "decide": ("manager", "核准或駁回", "status:str"),
+    "download": ("employee", "兌換單次下載", ""),
+    "events": (
+        "analyst",
+        "取得申請證據",
+        "[id:int at:str actor:str kind:str doc:int version:int ticket:int? bytes:int? reason:str?]",
+    ),
+    "review": (
+        "analyst",
+        "研判補查方向",
+        "mode:str outcome:str citations:list task:str model:str? question:str?",
+    ),
+    "alerts": (
+        "analyst,reviewer",
+        "取得告警及案件佇列",
+        "[id:int at:str actor:str ticket:int rule:str state:str]",
+    ),
+    "action": (
+        "analyst,reviewer",
+        "執行立案、送審、退回或結案",
+        "schema:str case:int rule:str ticket:int doc:int version:int digest:str scan:dict? events:list history:list state:str",
+    ),
+    "detail": ("analyst,reviewer", "取得驗章後的案件", ""),
+    "draft": ("analyst", "將問題轉成調查草稿", "group:str mode:str"),
+    "run": (
+        "analyst,reviewer",
+        "查詢快照事件及重算統計",
+        "group:str actor:str matched:list citations:list summary:str",
+    ),
+    "report": ("analyst,reviewer", "取得結案簽章報告", "signature:str payload:dict"),
+}
+
+
+def response_schema(fields):
+    properties = {}
+    for pair in fields.strip("[]").split():
+        name, kind = pair.split(":")
+        entry = {
+            "type": {
+                "int": "integer",
+                "str": "string",
+                "bool": "boolean",
+                "list": "array",
+                "dict": "object",
+            }[kind.rstrip("?")]
+        }
+        if entry["type"] == "array":
+            entry["items"] = {}
+        if kind.endswith("?"):
+            entry["type"] = [entry["type"], "null"]
+        properties[name] = entry
+    schema = {"type": "object", "properties": properties}
+    return {"type": "array", "items": schema} if fields.startswith("[") else schema
+
+
+def contract():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = make_app("sqlite:///" + tmp + "/contract.db", demo=True)
+        spec = app.openapi()
+        app.state.ledger.engine.dispose()
+    spec["components"]["securitySchemes"] = {
+        "access": {"type": "http", "scheme": "bearer"}
+    }
+    spec["security"] = [{"access": []}]
+    binary = {
+        "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+    }
+    spec["paths"].pop("/canvas.mjs", None)
+    for path, operations in spec["paths"].items():
+        for operation in operations.values():
+            key = operation["operationId"].split("_")[0]
+            roles, summary, fields = ENDPOINTS[key]
+            operation.update(operationId=key, summary=summary, tags=roles.split(","))
+            if roles == "public":
+                operation["security"] = []
+            if key == "publish":
+                operation["requestBody"] = {"required": True, "content": binary}
+            responses = operation["responses"]
+            code = "202" if key == "edit" else "200"
+            schema = response_schema(
+                ENDPOINTS["action"][2] if key == "detail" else fields
+            )
+            responses[code]["content"] = (
+                binary
+                if key == "download"
+                else {"application/json": {"schema": schema}}
+            )
+            for status, reason in {
+                "401": "未登入",
+                "403": "拒絕存取",
+                "404": "資源不存在",
+                "409": "版本或狀態衝突",
+                "413": "長度錯誤",
+                "422": "資料未通過驗證",
+                "503": "儲存服務無法使用",
+            }.items():
+                responses[status] = {
+                    "description": reason,
+                    "content": {
+                        "application/json": {
+                            "schema": {"$ref": "#/components/schemas/Error"}
+                        }
+                    },
+                }
+    spec["components"]["schemas"]["Error"] = {
+        "type": "object",
+        "properties": {
+            "detail": {
+                "oneOf": [
+                    {"type": "string"},
+                    {"type": "array", "items": {"type": "object"}},
+                ]
+            }
+        },
+    }
+    return spec
+
+
+if __name__ == "__main__":
+    Path("docs/openapi.json").write_text(
+        json.dumps(contract(), ensure_ascii=False, indent=2) + "\n"
+    )

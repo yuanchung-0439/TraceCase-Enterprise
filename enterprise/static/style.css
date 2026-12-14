@@ -408,3 +408,57 @@ nav {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+#catalog .panel {
+  margin-top: 16px;
+  padding: 16px 20px;
+}
+#search input:first-child:not([type="checkbox"]),
+#tags input {
+  flex: 1;
+  min-width: 155px;
+}
+#search label,
+#edit label,
+#catalog label {
+  font-size: 14px;
+  color: #425a6f;
+}
+#catalog small {
+  margin-top: 6px;
+  font-size: 13px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #164b66;
+  font-size: 14px;
+}
+#tasks,
+#metadata {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #dbe6ef;
+}
+#jobs,
+#log {
+  max-height: 260px;
+  overflow: auto;
+}
+#catalog details[open] summary {
+  margin-bottom: 12px;
+}
+#edit input {
+  display: block;
+  width: 100%;
+  margin: 4px 0 12px;
+}
+.steps {
+  color: #087369;
+  font-size: 13px;
+}
+.steps span {
+  display: inline-block;
+  background: #ebf7f5;
+  border-radius: 5px;
+  padding: 4px 8px;
+}
