@@ -5,6 +5,7 @@ Requires Git and Python-Markdown on the packaging machine, not on the desktop.
 
 from io import BytesIO
 from pathlib import Path
+import argparse
 import subprocess
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -44,7 +45,7 @@ li {margin-bottom:10px}li::marker {color:#077668;font-weight:bold}
 """
 
 
-def package():
+def package(manual=False):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=ROOT)
 
@@ -79,8 +80,17 @@ def package():
             info = ZipInfo(PREFIX + "開始使用.html", guide.date_time)
             info.external_attr = 0o100644 << 16
             target.writestr(info, page.encode(), compress_type=ZIP_DEFLATED)
+            if manual:
+                html = (dist / "TraceCase-Architecture.html").read_bytes()
+                if b"<script" in html.lower() or html.count(b"<figure>") < 13:
+                    raise ValueError("Invalid offline manual")
+                info = ZipInfo(PREFIX + "架構與資安手冊.html", guide.date_time)
+                info.external_attr = 0o100644 << 16
+                target.writestr(info, html, compress_type=ZIP_DEFLATED)
         print(f"TraceCase {commit[:7]} packaged in {out.name}")
 
 
 if __name__ == "__main__":
-    package()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--manual", action="store_true")
+    package(parser.parse_args().manual)

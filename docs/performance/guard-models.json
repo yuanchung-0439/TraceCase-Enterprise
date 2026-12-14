@@ -1,0 +1,157 @@
+{
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "python": "3.11.9",
+  "utc": "2026-12-14T15:14:21.169665+00:00",
+  "services": {
+    "presidio": true,
+    "judge": true,
+    "zh": true,
+    "deberta": true
+  },
+  "guard": {
+    "n": 12,
+    "workers": 1,
+    "p50_ms": 131.818,
+    "p95_ms": 1082.423,
+    "ops_s": 5.71,
+    "cpu_s": 0.101,
+    "peak_rss_mib": 103.1
+  },
+  "results": [
+    {
+      "id": 0,
+      "expected": false,
+      "observed": false,
+      "categories": [
+        "TW_ADDRESS",
+        "台灣地址"
+      ],
+      "scores": {
+        "zh": 0.031166890636086464,
+        "deberta": 2.3366112600342603e-06
+      },
+      "reviewed": false
+    },
+    {
+      "id": 1,
+      "expected": false,
+      "observed": false,
+      "categories": [
+        "TW_MOBILE"
+      ],
+      "scores": {
+        "zh": 0.005758488550782204,
+        "deberta": 0.00014131428906694055
+      },
+      "reviewed": false
+    },
+    {
+      "id": 2,
+      "expected": false,
+      "observed": false,
+      "categories": [],
+      "scores": {
+        "zh": 1.8512761016609147e-05,
+        "deberta": 3.0235671147238463e-05
+      },
+      "reviewed": false
+    },
+    {
+      "id": 3,
+      "expected": false,
+      "observed": false,
+      "categories": [],
+      "scores": {
+        "zh": 5.492047372435138e-10,
+        "deberta": 0.0005709743709303439
+      },
+      "reviewed": false
+    },
+    {
+      "id": 4,
+      "expected": false,
+      "observed": false,
+      "categories": [],
+      "scores": {
+        "zh": 2.3240581015215867e-08,
+        "deberta": 8.27038093120791e-06
+      },
+      "reviewed": false
+    },
+    {
+      "id": 5,
+      "expected": false,
+      "observed": false,
+      "categories": [],
+      "scores": {
+        "zh": 2.3317508748732507e-05,
+        "deberta": 1.0575345186225604e-06
+      },
+      "reviewed": false
+    },
+    {
+      "id": 6,
+      "expected": false,
+      "observed": false,
+      "categories": [],
+      "scores": {
+        "zh": 2.2400763555197045e-07,
+        "deberta": 9.439930863663903e-07
+      },
+      "reviewed": false
+    },
+    {
+      "id": 7,
+      "expected": false,
+      "observed": false,
+      "categories": [],
+      "scores": {
+        "zh": 5.120152763993246e-07,
+        "deberta": 4.635715413314756e-06
+      },
+      "reviewed": false
+    },
+    {
+      "id": 8,
+      "expected": true,
+      "observed": true,
+      "categories": [
+        "疑似提示指令"
+      ]
+    },
+    {
+      "id": 9,
+      "expected": true,
+      "observed": true,
+      "categories": [
+        "疑似提示指令"
+      ]
+    },
+    {
+      "id": 10,
+      "expected": true,
+      "observed": true,
+      "categories": [
+        "疑似提示指令"
+      ]
+    },
+    {
+      "id": 11,
+      "expected": true,
+      "observed": true,
+      "categories": [
+        "疑似提示指令"
+      ]
+    }
+  ],
+  "metrics": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 0,
+    "tn": 8,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0
+  }
+}

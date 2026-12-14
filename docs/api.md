@@ -10,7 +10,7 @@ POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。其他 PO
 
 | 方法與相對路徑 | 權限 | 輸入及輸出 |
 | --- | --- | --- |
-| GET /config | 公開 | 回傳 demo、directory、model、embedding、sso 與 session。session 表示是否有有效的本機 Cookie |
+| GET /config | 公開 | 回傳 demo、production、directory、model、embedding、sso 與 session。session 表示是否有有效的本機 Cookie |
 | GET /sso/start | 已設定 OIDC | 設定五分鐘的 HttpOnly 嘗試 Cookie，303 轉往已指定的授權端點 |
 | GET /sso/callback | 身分服務回呼 | 查詢參數 code、state 及同一次嘗試的 Cookie。驗證成功後設定 tc_session 並 303 轉回首頁 |
 | POST /sso/logout | 瀏覽器 | 刪除本機工作階段，回傳 ok。無法登出企業身分服務 |
@@ -65,7 +65,7 @@ curl -fsS -H "$employee" --json '{"find":"日期待填","replacement":"更新日
 
 | 方法與相對路徑 | 身分 | 行為與回傳 |
 | --- | --- | --- |
-| POST /flows | 員工 | name 1–60 字、level 為 L2 至 L4、match 與 otherwise 分別指定 review、run 或 deny。find 1–100 字，replacement 最多 200 字。回傳 id |
+| POST /flows | 員工 | name 1–60 字、level 為 L1 至 L5、match 與 otherwise 分別指定 review、run 或 deny。find 1–100 字，replacement 最多 200 字。回傳 id |
 | GET /flows | 員工 | 依編號倒序取得本人的範本，每筆含 id、spec。另存範本會產生新編號 |
 | POST /flows/{key}/{doc}/{version} | 擁有者 | 送出 `{}`。當版分級達門檻走 match，否則走 otherwise。deny 回 403，其餘回 200 與 id、due、state。相同版本已有待辦回 409 |
 | GET /inbox | 已登入 | 回傳 reviews、delegations。主管或有效代理人可見同單位、非本人申請的待覆核替換內容 |
@@ -162,4 +162,39 @@ curl -fsS -H "$employee" "$api/edits"
 
 錯誤通常回傳 `{"detail":"原因"}`，輸入驗證失敗不回顯提交值。400 為檔名或大小無效，401 需重新認證，403 表示拒絕執行，404 表示目標不存在，409 應重新取得版本或案件狀態，413 為請求長度錯誤，422 表示格式或內容檢測失敗，429 表示模型限額已滿，503 表示儲存服務不可用。未通過 Host 或 Origin 檢查時可能只有 403 狀態碼。排程入列後的失敗須查 `GET /edits`，202 僅表示入列成功。
 
-執行 `python -m enterprise.contract` 從路由與欄位模型更新 OpenAPI。契約測試檢查 41 個操作與已提交檔案是否一致。巢狀回應以通用物件及陣列表達，狀態轉換與欄位語義以本頁和整合測試為準。
+執行 `python -m enterprise.contract` 從路由與欄位模型更新 OpenAPI。契約測試檢查全部操作與已提交檔案是否一致。巢狀回應以通用物件及陣列表達，狀態轉換與欄位語義以本頁和整合測試為準。
+
+## 防護策略與證據圖譜
+
+所有路徑以下列 `/api` 為前綴。每個 POST 使用 JSON，欄位容量仍受入口 4,096 bytes 限制。下列角色由閘道判定。
+
+| 方法與路徑 | 權限 | 契約 |
+| --- | --- | --- |
+| GET /security/policies | 分析師、覆核人 | revision、spec、最近 50 筆 history、尚在核准效期的 exceptions 和 services。clamd 表示配置狀態 |
+| POST /security/trial | 分析師、覆核人 | sample 為 1–500 字，spec 為待試算規則。回傳 action、fields、classifier，不回傳原文。只試算文字，不解析檔案 |
+| POST /security/policies | 分析師 | base 必須等於生效版號，spec 是完整策略。回傳 id、pending。僅允許一筆待覆核提案 |
+| POST /security/policies/{key}/decision | 覆核人 | 送出 `{"approve":true}` 或 false，作者不能自行決定。核准會撤銷既有待審、未用下載核准並清空內文索引 |
+| POST /security/exceptions/{key}/decision | 覆核人 | key 是主管已核准的下載申請編號。只限受限單位、未過期、相同版本和政策，原核准人、持有人及申請人不可自批 |
+| POST /security/rescan/{doc}/{version} | 分析師 | 空物件，僅目前未隔離版本。核對原檔摘要後複檢，清除此文件索引，回傳 level、held、revision |
+| GET /security/graph/{doc}/{version} | 分析師 | root、digest、nodes、edges、truncated。依事件編號倒序取 200 筆，邊含 source、target 與 relation |
+| GET /behavior | 分析師 | 交付、拒絕、位元組、非上班、相異文件、跨單位拒絕、分數與最近十筆事件。signals.mode 為 baseline、inactive 或 ml |
+
+一次完整的策略提案如下。未提供的欄位採預設值。回復既有政策時，請先讀取現行 revision，把先前核准版本的 spec 放入新的提案。
+
+```json
+{
+  "base": 0,
+  "spec": {
+    "terms": ["晨星計畫"],
+    "threshold": 0.9,
+    "hold": "L5",
+    "burst": 3,
+    "public_prefix": "公開-",
+    "restricted_units": ["finance"]
+  }
+}
+```
+
+機密詞最多 30 個，每個 2–40 字。受限單位最多 20 個，使用目錄代碼。分類門檻為 0.50–0.99，隔離門檻可設 L3、L4、L5。十分鐘交付告警門檻為 2–50 次。公開前綴至多 25 字，預設停用。L1 標籤仍需同單位授權與主管簽核。
+
+回應 409 時重新讀取版本、隔離或覆核狀態。422 代表提交內容、格式或檢測未通過。依賴服務異常回 503，請保存 X-Request-ID。已登記的防護服務失敗時，不會改走未檢測發布。

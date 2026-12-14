@@ -1,6 +1,173 @@
-# TraceCase 架構與資料契約
+# TraceCase 企業文件平台架構
 
-## 模組分工
+[快速部署](deploy.md) · [正式環境](production.md) · [安全控制](security.md) · [API](api.md) · [驗收報告](performance/security-release.md)
+
+員工以文件編號與版本申請存取，下載憑證只兌換一次。平台能追溯經過閘道的操作，包含文件上傳、共享、核准、實際傳送和中斷。員工直接使用其他檔案伺服器、轉寄已下載副本或拍攝螢幕，都超出本平台可觀測範圍。
+
+## 1　部署拓撲與信任邊界
+
+```mermaid
+flowchart TB
+  subgraph client["使用者端"]
+    U["員工 · 主管"]
+    S["資安分析師 · 稽核覆核人"]
+  end
+  U & S -->|HTTPS| TLS["企業反向代理"]
+  TLS --> G["FastAPI 文件閘道"]
+  G <-->|OIDC + PKCE / JWT| ID["企業 IdP 與身分目錄"]
+  G --> P["文件權限 · 單位 · 版本 · 隔離狀態"]
+  subgraph inspect["主機內的受控檢測"]
+    F["ClamAV · file · PDFium · OCR"]
+    D["DLP · 機密詞 · 憑證"]
+    C["Presidio · spaCy · 分類器"]
+    J["Ollama Judge"]
+    F --> D -->|Unix socket| C -->|需覆核| J
+  end
+  P --> F
+  P --> D
+  P --> Q["私人搜尋與引文問答"]
+  Q <-->|遮罩文字| L["BGE-M3 / Qwen"]
+  G --> R["Redis 工作編號"]
+  R --> W["Worker · Langflow lfx"]
+  W -->|新版重檢| F
+  G & W --> DB[("PostgreSQL · 版本、政策、任務與事件")]
+  G & W --> B[("MinIO / S3 · 原始位元組")]
+  DB --> A["行為分析、關聯圖、案件簽章"]
+  G -.-> M["Prometheus · OpenTelemetry"]
+  classDef edge fill:#e5efff,stroke:#4571b8,color:#163363
+  classDef guard fill:#e3f7f0,stroke:#18856e,color:#12473d
+  classDef durable fill:#fff2d6,stroke:#bd842d,color:#694318
+  class G,TLS,P edge
+  class D,C,F,J guard
+  class B,DB durable
+```
+
+圖中是企業配置。桌面版以本機金鑰取代企業入口，保留 PostgreSQL、MinIO 和 Redis。桌面預設執行格式檢測、OCR、DLP 規則與行為分析。ClamAV、模型防護程序、生成式問答及監控服務需分別配置。開發用 SQLite 可將原始檔存成 BLOB，省略 Redis 時由閘道內的排程執行緒領取工作。
+
+## 2　使用者如何完成文件交付
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor A as 擁有者
+  actor B as 同單位員工
+  participant G as 文件閘道
+  participant S as 檢測與策略
+  participant D as 文件庫
+  actor M as 主管
+  actor R as 獨立覆核人
+  A->>G: 上傳或更新版本
+  G->>S: 原檔與生效策略版本
+  alt 解析失敗、憑證或防毒拒絕
+    G-->>A: 終止發布並回傳請求編號
+  else 達隔離門檻
+    G->>D: 保存版本與隔離單，撤銷分享和未用授權
+  else 可使用
+    G->>D: 保存原檔、摘要、分級與遮罩預覽
+    A->>G: 授予該版本申請資格
+    B->>G: 提交用途與一次性申請編號
+    M->>G: 核准下載
+    opt 申請人單位受限
+      G->>D: 建立本筆下載例外
+      R->>G: 在原效期內覆核
+    end
+    B->>G: 兌換授權
+    G->>D: 鎖定版本，核對策略、身分、例外、期限、雜湊
+    alt 仍符合交付條件
+      G-->>B: 串流原始內容
+      G->>D: 記錄實際回應量及完成或中斷
+    else 權限已失效
+      G->>D: 記錄拒絕原因
+    end
+  end
+```
+
+主管核准的效期為 900 秒。受限單位的額外覆核不延長期限。完成回應表示閘道已送出資料，無法證明收件人已讀取或永久保存。
+
+## 3　模型資料路徑
+
+```mermaid
+flowchart LR
+  U["查詢或文件可讀文字"] --> N["NFKC 正規化"]
+  N --> R{"規則檢測"}
+  R -->|憑證| X["拒絕"]
+  R -->|指令或機密詞| H["查詢拒絕 / 版本隔離"]
+  R -->|通過| D["本機個資位置與遮罩副本"]
+  D -->|已配置| P["Presidio 中文辨識"]
+  P --> M["遮罩後分窗分類"]
+  M --> V{"風險判定"}
+  V -->|確認高風險| H
+  V -->|分歧或灰區| J["本機 Judge"]
+  J -->|有風險| H
+  J -->|通過| K["授權範圍內的遮罩內容"]
+  V -->|低風險| K
+  D -.->|本機純規則配置| K
+  K --> E["詞組雜湊或 BGE-M3 向量"]
+  E --> Q["選出候選句"]
+  Q --> L["模型只回傳句子編號"]
+  L --> T["驗證結構、重查版本與索引"]
+  T --> O["引文、版本、段落"]
+```
+
+檢測服務位於受信任主機內，Presidio 需讀取正規化原文以定位個資。分類與 Judge 使用遮罩副本。查找模型取得遮罩問題，回答模型取得遮罩問題和候選句。規則摘錄仍需通過相同權限與來源檢查。模型沒有 SQL、核准或下載工具。
+
+## 4　排程與策略生效
+
+```mermaid
+flowchart TB
+  F["員工流程畫布"] --> P{"依檢測等級分支"}
+  P -->|拒絕| X["停止"]
+  P -->|覆核| M["主管或有效代理人"]
+  M -->|核准| Q["SQL 佇列"]
+  P -->|執行| Q
+  Q --> R["Redis 通知與工作租約"]
+  R --> W["固定 lfx 文字替換圖"]
+  W --> S["檢測輸出並核對版本、租約與策略"]
+  S -->|通過| N["原子發布新版與事件"]
+  S -->|失敗| X
+  A["分析師試算並送審"] --> B{"另一名覆核人"}
+  B -->|駁回| C["保留現行策略"]
+  B -->|核准| D["新增生效版本"]
+  D --> E["清空內文索引，撤銷待審與未用下載核准"]
+  E --> G["按文件複檢與重新授權"]
+  D -.-> S
+```
+
+防護策略與員工編輯範本分開儲存。編輯範本無法變更資安門檻。複檢不變更原檔版本，命中隔離條件會撤銷分享並取消未完成的編輯。舊政策回復也要提交新提案。
+
+## 5　技術模組與持久資料
+
+| 功能 | 技術與程式入口 | 保存內容與限制 |
+| --- | --- | --- |
+| P1 環境與身分 | [deployment](../enterprise/deployment.py)、[identity](../enterprise/identity.py)、[sso](../enterprise/sso.py) | tc_environment 標記企業庫，tc_directory 綁定 issuer 與 subject 的摘要。角色和單位由伺服器映射 |
+| P2 資料外洩防護 | [dlp](../enterprise/dlp.py)、[台灣辨識器](../guard/tw.py) | Presidio、中文 spaCy、Luhn、統編檢查、Aho-Corasick、detect-secrets 和熵值。tc_inspections 保存類別與次數 |
+| P3 提示注入 | [service](../guard/service.py)、[fusion](../guard/fusion.py)、[security](../enterprise/security.py) | 本機 PyTorch、Transformers、mmBERT、DeBERTa、選配 Prompt Guard 2、Ollama。請求判定省略命中文字 |
+| P4 文件安全 | [fileguard](../enterprise/fileguard.py)、[inspection](../enterprise/inspection.py) | ClamAV INSTREAM、libmagic、openpyxl、PDFium、Tesseract。原檔與遮罩預覽分開 |
+| P5 策略治理 | [governance](../enterprise/governance.py)、[管理頁](../enterprise/static/governance.mjs) | tc_security_policy 保存提案、基版、覆核人與時間。tc_unit_reviews 綁定下載申請 |
+| P6 行為分析 | [analytics](../enterprise/analytics.py) | tc_events 與 tc_http_log 衍生統計，Isolation Forest 與 MLP 自編碼器在記憶體建模 |
+| P7 證據關聯 | [ledger](../enterprise/ledger.py)、[cases](../enterprise/cases.py)、[seal](../enterprise/seal.py) | 即時關聯圖查目前事件。案件由獨立流程建立 Ed25519 簽章快照 |
+| P8 驗收 | [階段負載](../benchmarks/governance.py)、[標註評測](../benchmarks/labeled.py)、[瀏覽器](../tests/governance.cjs) | 量測吞吐、延遲、誤擋與漏判。GitHub Actions 額外執行 PostgreSQL 及打包測試 |
+
+## 6　事件追查
+
+```mermaid
+flowchart LR
+  V["文件版本與 SHA-256"] --> E["業務事件 E"]
+  E --> A["操作帳號"]
+  E --> T["下載申請"]
+  E --> H["隔離單"]
+  E --> L["交付告警"]
+  L --> C["立案、調查與送審"]
+  C --> R["覆核與簽章匯出"]
+  E --> U["近 24 小時行為特徵"]
+  U --> B["歷史基線與風險排序"]
+  B -.->|人工追查| V
+```
+
+依版本取得最近 200 筆事件。點選「帳號、申請、隔離單、告警」節點可收斂事件。HTTP 紀錄使用路由與數字參數，防護判定另有請求編號。兩種紀錄無法僅靠時間唯一連結。下列鑑識工作台處理外部匯入檔，和閘道即時圖譜使用不同資料庫。
+
+## 7　外部事件鑑識工作台
+
 
 ```mermaid
 flowchart LR
@@ -19,7 +186,7 @@ flowchart LR
 
 [本機服務](../tracecase/__main__.py) 使用 ThreadingHTTPServer，每個請求取得獨立的 SQLite 連線。寫入以 BEGIN IMMEDIATE 開啟交易。[資料層](../tracecase/store.py) 將來源原始位元組、雜湊及正規化事件一起提交。原始內容重複或任何有效格式的事件無法解析時，整個來源不寫入。相同檔案可以獨立匯入不同案件。
 
-## 事件欄位
+### 事件欄位
 
 CSV 使用 UTF-8 標題列，JSONL 每行一個物件。所有欄位皆為文字，每欄上限 512 字元。CSV 來源位置為該筆資料結束行號，JSONL 為行號，XML 為事件在檔案中的順序，另存 EventRecordID。
 
@@ -42,7 +209,7 @@ XML 限 Microsoft-Windows-Security-Auditing 提供者的 Event 或 Events 文件
 | [4688](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4688) | process，取建立者 SubjectUserName、NewProcessName、NewProcessId 與 ParentProcessName |
 | [4663](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4663) | access，取主體、ProcessName、ProcessId 與 ObjectName。未從存取權限推斷內容遭修改 |
 
-## 畫布與歷史
+### 畫布與歷史
 
 [流程引擎](../tracecase/flow.py) 接受固定操作集合，不執行使用者提供的程式。每個節點有 id、op、value、parents、x、y。來源沒有輸入，聯集與交集至少兩個輸入，其他節點只接受一個。執行前驗證輸入數量、參照與座標，再以 TopologicalSorter 檢查循環並決定順序。
 
@@ -50,7 +217,7 @@ XML 限 Microsoft-Windows-Security-Auditing 提供者的 Event 或 Events 文件
 
 [關聯圖](../web/canvas.mjs) 依一筆事件中的主機、帳號、程序、物件順序連接有值的相鄰欄位。程序按主機及名稱群組，不代表唯一的作業系統程序實例。帳號與路徑按原字串分組，同名路徑可能屬於不同磁碟。每條線保留共同事件 ID，線寬反映事件數。多跳路徑可能結合不同事件，調查時應回查對應來源。
 
-## 本機 API
+### 本機 API
 
 | 方法 | 路徑 | 行為 |
 | --- | --- | --- |
@@ -64,6 +231,6 @@ XML 限 Microsoft-Windows-Security-Auditing 提供者的 Event 或 Events 文件
 
 POST 需要 X-TraceCase 標頭值 1。服務綁定 127.0.0.1，限制 Host 與瀏覽器來源。具有本機存取能力的程式仍可操作 API 或修改 SQLite。資料庫與雜湊同處一個信任邊界，無外部時間戳、數位簽章或獨立保管紀錄。正式鑑識仍需另外保存原始媒體與取得過程。
 
-## 測試範圍
+### 測試範圍
 
 Python 測試涵蓋跨案隔離、重複來源、原始內容變更、無效事件、時區、圖形循環、集合與時間窗。Node.js 測試涵蓋節點分組、來源事件參照、標籤轉義和顯示上限。Playwright 以隔離案件庫操作調查流程，包含變更搜尋路徑、連線、輸出檔、筆記、雜湊檢查及窄螢幕版面。

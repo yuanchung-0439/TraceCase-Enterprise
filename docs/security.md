@@ -22,7 +22,9 @@ flowchart TB
     Q --> D["來源遮罩與輸出檢查"]
   end
   I -.-> ID["OIDC、JWKS 和本機身分目錄"]
-  F --> P["受限解析程序"]
+  F --> P["ClamAV、libmagic 與受限解析程序"]
+  P --> DLP["DLP、機密詞與敏感憑證"]
+  DLP & D -.-> GUARD["Presidio、分類器與本機 Judge"]
   D <-->|本機 HTTP| L["Ollama · BGE-M3 與 Qwen"]
   J --> W["SQL 任務與 Redis 編號佇列"]
   W --> E["Worker · 固定 Langflow 圖"]
@@ -41,7 +43,7 @@ flowchart TB
 
 | 層次 | 程式與技術 | 檢查與失敗行為 |
 | --- | --- | --- |
-| HTTP 入口 | [server.py](../enterprise/server.py) · ASGI、FastAPI、Pydantic | 限本機 Host、同源 Origin。容器另允許監控服務取得指標。POST 需 Content-Length，原檔上限 5 MiB，其他請求 4,096 bytes。欄位錯誤不回顯輸入值 |
+| HTTP 入口 | [server.py](../enterprise/server.py) · ASGI、FastAPI、Pydantic | 本機部署限回環 Host。企業模式核對 HTTPS 來源與 Host。容器另允許監控服務取得指標。POST 需 Content-Length，原檔上限 5 MiB，其他請求 4,096 bytes。欄位錯誤不回顯輸入值 |
 | 身分與分權 | [identity.py](../enterprise/identity.py)、[sso.py](../enterprise/sso.py) · OIDC、PKCE、PyJWT、RS256 | 登入與 API 使用不同 audience。比對 issuer、subject、單位與角色。目錄變動後撤銷受影響的取得權與工作，舊工作階段失效 |
 | 文件檢測 | [inspection.py](../enterprise/inspection.py)、[screen.py](../enterprise/screen.py) · Python 子程序、openpyxl、PDFium、Tesseract | 解析後以 Unicode 正規化文字辨識個資、憑證與受限指令。原始位元組用於雜湊及儲存，不修改原檔 |
 | 授權與隔離 | [ledger.py](../enterprise/ledger.py)、[security.py](../enterprise/security.py) · SQLAlchemy Core、資料列鎖 | 文件鎖保護狀態轉換。SQLite 用 BEGIN IMMEDIATE，PostgreSQL 先鎖文件再處理申請或任務。隔離中的新操作回 403 |
@@ -54,7 +56,7 @@ flowchart TB
 
 ## 2　判定與資料保存
 
-防護規則版本為 `document-2`，入庫掃描器版本為 `dlp-2`。在同一 HTTP 請求中，`ContextVar` 保存各步驟的結果。所有步驟依執行順序寫入 `steps`。單次請求最終標記取下表由上而下第一個有命中的結果。實際是否建立版本、能否交付，要一併檢查 HTTP 狀態與資源狀態。
+防護規則版本為 `document-3.<生效策略編號>`，入庫掃描器版本為 `dlp-3`。在同一 HTTP 請求中，`ContextVar` 保存各步驟的結果。所有步驟依執行順序寫入 `steps`。單次請求最終標記取下表由上而下第一個有命中的結果。實際是否建立版本、能否交付，要一併檢查 HTTP 狀態與資源狀態。
 
 | 優先順序 | 標記 | 範例 | 後續行為 |
 | --- | --- | --- | --- |
@@ -99,11 +101,13 @@ flowchart LR
 flowchart TB
   U["上傳文件或發布新版"] --> V{"長度與副檔名符合？"}
   V -->|否| X["拒絕，未建立新版本"]
-  V -->|是| P["子程序抽取可讀文字"]
+  V -->|是| AV{"已配置的 ClamAV 檢查通過？"}
+  AV -->|拒絕或故障| X
+  AV -->|通過或本機未配置| P["libmagic 驗型與子程序抽取文字"]
   P --> N["正規化與 DLP 分級"]
   N --> D{"解析失敗或命中憑證格式？"}
   D -->|是| X
-  D -->|否| I{"疑似提示指令？"}
+  D -->|否| I{"達隔離等級？"}
   I -->|一般上傳命中| H["同筆交易建立版本與隔離單"]
   I -->|自動編輯命中| X
   I -->|未命中| S["建立版本、摘要與遮罩預覽"]
@@ -117,8 +121,8 @@ flowchart TB
   class S,A ok
 ```
 
-- **解析上限**　TXT、CSV 採 UTF-8。XLSX 限 512 個壓縮項目、宣告解壓總量 16 MiB、走訪計數上限 150,000。PDF 最多 25 頁，無文字層時嘗試英文 OCR。外層子程序逾時 18 秒，Linux 另限虛擬記憶體 768 MiB。
-- **分級**　L2 代表未命中規則。電子郵件或台灣行動電話格式列 L3。身分證格式、薪資欄位、憑證格式或疑似提示指令列 L4。分級和處置分開決定，單純含薪資欄位的文件仍可走主管簽核。
+- **解析上限**　TXT、CSV 採 UTF-8。XLSX 限 512 個壓縮項目、宣告解壓總量 16 MiB、走訪計數上限 150,000。PDF 最多 25 頁，沒有文字層時執行 OCR，容器與企業模式使用繁中及英文。外層子程序逾時 18 秒，Linux 另限虛擬記憶體 768 MiB。
+- **分級**　使用已配置的公開檔名前綴且無其他命中為 L1，一般文件 L2，電話或信箱格式 L3，身分證與薪資、擴充個資或 Presidio 實體命中為 L4，機密詞或疑似提示指令為 L5。多項命中以較嚴格條件處置。預設 L5 隔離，可調至 L3、L4。L1 不提供匿名讀取。
 - **拒絕**　檔名或可解析內文符合私鑰或指定憑證格式時回 422。空白、解析失敗或逾時亦拒絕。檔案解析只檢查可抽取的文字，未涵蓋加密容器、混合頁面的影像文字或所有隱藏內容。
 - **隔離**　命中受限指令的上傳保留原始版本，回傳 `held=true`。員工仍可識別文件編號與狀態，無法預覽、分享、下載、變更版本或建立索引。隔離以資料庫授權控制實作，原檔沒有搬移到另一個儲存桶。
 
@@ -241,6 +245,64 @@ python -m benchmarks.protection
 
 [測試程式](../tests/test_security.py) 涵蓋輸入短路、遮罩、資源上限、角色分離、競爭解封、原檔異常、問答及編輯進行中隔離。[瀏覽器驗收](../tests/security.cjs) 使用本機測試庫切換三個角色。[負載腳本](../benchmarks/protection.py) 使用臨時 SQLite，容器演練另需 Docker 及空閒的測試連接埠。
 
-規則比對可能誤判規範範例，也可能漏掉未列出的內容。使用者仍需核對引用與文件來源。雜湊驗證只核對儲存時的內容一致性。平台未提供病毒掃描、端點代理、企業全網流量攔截或跨區容錯。演練模式可自由切換角色，只限本機合成資料。
+規則比對可能誤判規範範例，也可能漏掉未列出的內容。使用者仍需核對引用與文件來源。雜湊驗證只核對儲存時的內容一致性。ClamAV 須另行配置與維護病毒碼。平台未提供端點代理、企業全網流量攔截或跨區容錯。演練模式可自由切換角色，只限本機合成資料。
 
 設計參考 [OWASP 提示注入風險說明](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) 中的外部來源風險，以及 [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude) 對稽核敏感欄位的處理建議。
+
+## 8　防護服務與策略管理
+
+[管理 API](api.md#防護策略與證據圖譜) · [部署條件](production.md) · [兩輪模型實測](performance/security-release.md)
+
+[ClamAV INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html) 透過本機 Unix socket 以 64 KiB 區塊傳送原檔，完整 clean 回覆才繼續，偵測命中回 422，無法取得有效回覆則回 503。接著以 file 讀取前 256 KiB，核對 MIME、PDF 或 ZIP 檔頭，再由格式解析器讀取內容。這些檢查不能排除所有惡意內容。
+
+[規則 DLP](../enterprise/dlp.py) 使用台灣統編檢查碼、Luhn、健保卡上下文、MR 加八位數的病歷格式與地址規則。機密詞經正規化後以 Aho-Corasick 比對。detect-secrets 僅使用 AWS、GitHub 和 JWT 的離線字串偵測。高熵偵測需要憑證上下文，連線字串另行檢查。命中憑證或注入規則時不送模型。
+
+[Presidio Analyzer](https://presidio.dataprivacystack.org/analyzer/) 以中文 spaCy 配合自訂辨識器處理姓名、證號、電話、統編、帳號和地址。偵測程序取得正規化原文和等長遮罩副本，回傳類別、位置、分數與判定。分類前將連續遮罩符號壓成「已遮罩」。輸入超過 48,000 字時拒絕深度檢測，避免只採前段內容。原檔保存在受限文件庫，檢測不會改寫取得授權後交付的原檔。
+
+```mermaid
+flowchart TB
+  A["本機遮罩副本"] --> B["每個分類器採 512 token 窗口，重疊 64"]
+  B --> C["分別取各模型最高風險分數"]
+  C --> D{"最高分至少 0.30？"}
+  D -->|否| L["通過注入檢查，仍須驗權"]
+  D -->|是| T{"達策略門檻並有第二模型支持，或單模型達門檻？"}
+  T -->|是| H["查詢阻擋或上傳隔離"]
+  T -->|否| J["Judge 逐段覆核"]
+  J -->|所有段落安全| L
+  J -->|任一段落有風險| H
+  J -->|服務故障或格式錯誤| X["503 停止處理"]
+```
+
+預設高風險門檻為 0.90。多模型模式要求第二高分至少 0.30，未達共識時由 Judge 覆核。Judge 每段最多 1,600 字、重疊 150 字。只接受單一布林欄位 block。選配分類器未配 Judge 時，灰區保守攔截。企業啟動要求中文分類器、Presidio 與 Judge。服務不提供授權或工具操作介面。
+
+### 策略生效與單次例外
+
+```mermaid
+stateDiagram-v2
+  [*] --> Proposed: 分析師提交生效版號和完整政策
+  Proposed --> Rejected: 獨立駁回
+  Proposed --> Approved: 獨立核准
+  Approved --> Rescan: 舊索引和未用下載核准失效
+  Rescan --> Held: 達隔離門檻
+  Rescan --> Eligible: 通過檢查
+  Held --> Eligible: 獨立解封
+  Eligible --> Manager: 重新申請
+  Manager --> Exception: 受限單位獲主管核准
+  Manager --> Redeem: 一般單位獲主管核准
+  Exception --> Redeem: 獨立覆核通過
+  Exception --> Expired: 拒絕或逾期
+  Redeem --> [*]: 兌換時重查版本與資格
+```
+
+只有一份提案可待審。PostgreSQL 以交易層 advisory lock 排序策略寫入，SQLite 使用 BEGIN IMMEDIATE。核准與失效作業在同一交易提交。舊版回復須另行提案。政策包含實際機密詞，應限制資料庫、備份與覆核介面權限。試算使用合成文字，判定紀錄省略試算原文。
+
+受限單位的主管核准會建立單次例外。授權仍受原本 900 秒、文件版本、持有人與單位條件限制，不能用來取得跨單位或隔離文件。更換策略後，原檔需以生效版複檢才能重新交付。複檢會移除該版內文索引，若新等級達門檻會自動隔離。已送出的位元組無法撤回。
+
+## 9　行為分析與調查
+
+[行為分析程式](../enterprise/analytics.py) 對每個帳號計算最近 24 小時的交付次數、拒絕兌換次數、交付量、非上班時段次數與相異文件數。上班時間設定為台北 08:00 至 19:00 前。近七日交付日均另計。跨單位訊號以最近 24 小時含 doc 編號的 403 紀錄比對目前的部門映射，只代表拒絕請求。
+
+- 歷史樣本來自之前 28 個完整的滾動日，僅包含有活動的帳號日，全組織合併，最多取最近 2,048 筆。未達 14 筆或少於四種不同特徵時只用規則。
+- 對五項特徵做 log1p 轉換，Isolation Forest 使用 64 棵樹。自編碼器以標準化後的五個特徵重建輸入，隱藏層三個單元。重建誤差門檻取訓練誤差第 95 百分位和 0.1 的較大值。
+- 兩種模型各可加 15 分。每筆拒絕兌換加 15 分，超出兩倍基線或兩次的較大值後，每多一次交付加 10 分。非上班時段每次加 5 分、上限 15 分。跨單位拒絕每次加 10 分、上限 30 分。總分上限 100。
+- 模型無自動停權權限。分析師須核對事件、版本關聯、實際核准與批次作業。即時圖譜反映目前資料，不具獨立驗章能力。需封存時使用既有案件簽章與離線驗章程序。

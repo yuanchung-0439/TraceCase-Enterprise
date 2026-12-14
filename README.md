@@ -12,13 +12,53 @@
 
 [Mac 與 Windows 一鍵部署](docs/deploy.md) · [Python 啟動](#啟動服務) · [差旅規範改版](#差旅規範改版) · [文件查找與排程](#文件查找與排程) · [工作節點與復原](#工作節點與復原) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
-**開發文件**　[資安架構與流程](docs/security.md)　[API 手冊](docs/api.md)　[OpenAPI 3.1](docs/openapi.json)　[分階段壓測報告](docs/performance/README.md)　[原始量測資料](docs/performance/baseline.json)
+**設計與驗收**　[全平台架構圖](docs/architecture.md) · [資安技術與控制流程](docs/security.md) · [API 手冊](docs/api.md) · [OpenAPI](docs/openapi.json) · [企業部署](docs/production.md) · [資安 P1–P8 評測](docs/performance/security-release.md) · [歷次壓測](docs/performance/README.md)
+
+## 平台架構
+
+```mermaid
+flowchart TB
+  subgraph client["使用者端"]
+    U["員工 · 主管"]
+    S["資安分析師 · 稽核覆核人"]
+  end
+  U & S -->|HTTPS| TLS["企業反向代理"]
+  TLS --> G["FastAPI 文件閘道"]
+  G <-->|OIDC + PKCE / JWT| ID["企業 IdP 與身分目錄"]
+  G --> P["文件權限 · 單位 · 版本 · 隔離狀態"]
+  subgraph inspect["主機內的受控檢測"]
+    F["ClamAV · file · PDFium · OCR"]
+    D["DLP · 機密詞 · 憑證"]
+    C["Presidio · spaCy · 分類器"]
+    J["Ollama Judge"]
+    F --> D -->|Unix socket| C -->|需覆核| J
+  end
+  P --> F
+  P --> D
+  P --> Q["私人搜尋與引文問答"]
+  Q <-->|遮罩文字| L["BGE-M3 / Qwen"]
+  G --> R["Redis 工作編號"]
+  R --> W["Worker · Langflow lfx"]
+  W -->|新版重檢| F
+  G & W --> DB[("PostgreSQL · 版本、政策、任務與事件")]
+  G & W --> B[("MinIO / S3 · 原始位元組")]
+  DB --> A["行為分析、關聯圖、案件簽章"]
+  G -.-> M["Prometheus · OpenTelemetry"]
+  classDef edge fill:#e5efff,stroke:#4571b8,color:#163363
+  classDef guard fill:#e3f7f0,stroke:#18856e,color:#12473d
+  classDef durable fill:#fff2d6,stroke:#bd842d,color:#694318
+  class G,TLS,P edge
+  class D,C,F,J guard
+  class B,DB durable
+```
+
+圖中是企業配置。桌面版以本機金鑰取代企業入口，保留 PostgreSQL、MinIO 和 Redis。桌面預設執行格式檢測、OCR、DLP 規則與行為分析。ClamAV、模型防護程序、生成式問答及監控服務需分別配置。開發用 SQLite 可將原始檔存成 BLOB，省略 Redis 時由閘道內的排程執行緒領取工作。
 
 ![文件中心中三筆不同狀態的申請，以及一次完成回應的事件證據](docs/assets/workspace.png)
 
 ## 一鍵部署
 
-先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/relay-redteam/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。瀏覽器開啟後回到終端機，輸入 `1` 取得 FIN-17 的個人金鑰，再貼入[文件中心](http://127.0.0.1:8095)登入。
+先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/relay-redteam/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 13 張技術圖、API 與評測結果。瀏覽器開啟後回到終端機，輸入 `1` 取得 FIN-17 的個人金鑰，再貼入[文件中心](http://127.0.0.1:8095)登入。
 
 | 系統 | 啟動 | 停止並保留資料 |
 | --- | --- | --- |
@@ -29,7 +69,7 @@
 
 ## 啟動服務
 
-需要 Python 3.11。以下指令在儲存庫根目錄執行。兩個服務均綁定本機，前端不需建置。
+需要 Python 3.11 及系統 file 命令。以下指令在儲存庫根目錄執行。兩個服務均綁定本機，前端不需建置。
 
 ```sh
 python3.11 -m venv .venv
@@ -53,6 +93,17 @@ python3.11 -m venv .venv
 
 > 演練模式無身分驗證。金鑰模式使用單一組織、五個固定帳號。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫限一個 HTTP 閘道程序，可另設背景工作節點。
 
+## 防護策略與文件關聯圖
+
+1. 員工上傳含有「晨星計畫」的合成會議紀錄。資安分析師在「防護策略」輸入機密詞，試算同一段文字，確認命中後送審。
+2. 稽核覆核人比較生效版與提案，確認影響範圍後核准。每次生效都會清除全庫內文索引、撤銷待審和未使用的下載核准。請先在獨立資料庫驗收。
+3. 分析師選取該文件並重新檢測。命中機密詞時分為 L5，隔離阻止新交付。開啟「文件關聯圖」點選隔離單，核對操作者、事件和 SHA-256。
+4. 「帳號風險與服務」顯示拒絕、交付與異常分數。資料不足時顯示規則基線。高分不會自動停權。
+
+![分析師試算機密詞與提交防護策略](docs/assets/policy.png)
+
+![複檢產生的隔離事件與文件版本關聯](docs/assets/relations.png)
+
 ## 資安防護中心
 
 [技術架構、資料表與處置流程](docs/security.md) · [防護 API](docs/api.md#資安防護與隔離) · [資安驗收數據](docs/performance/README.md#資安防護驗收)
@@ -68,7 +119,7 @@ flowchart TB
   I --> Q["輸入防護與執行限額"]
   I --> J["Langflow 參數與租約檢查"]
   F -->|憑證或解析失敗| X["拒絕發布"]
-  F -->|疑似提示指令| H["隔離文件，撤銷未使用授權"]
+  F -->|達隔離門檻| H["隔離文件，撤銷未使用授權"]
   F -->|通過| V[("受管文件版本")]
   Q --> A["自有文件檢索、遮罩與選句"]
   A --> C["再查版本與索引，回傳引文"]
@@ -259,6 +310,10 @@ stateDiagram-v2
 | 內容處理 | openpyxl、pypdfium2、Pillow、Tesseract、正規表示式 | 子程序解析試算表、PDF 與文字，命中統計、分級及遮罩 | [inspection.py](enterprise/inspection.py) |
 | 模型與目錄 | HTTPX、Ollama、JSON Schema | 問題轉目錄條件、事件查詢草稿與補查問題。由程式計數、校驗及判斷降級 | [catalog.py](enterprise/catalog.py) · [query.py](enterprise/query.py) · [assistant.py](enterprise/assistant.py) |
 | 排程 | SQL 任務表、Python Thread、Langflow lfx | 本機模式由單一執行緒領取任務，以獨立程序執行圖，逾時 60 秒，禁止使用者上傳可執行圖 | [jobs.py](enterprise/jobs.py) · [flow_worker.py](enterprise/flow_worker.py) |
+| 入庫防護 | ClamAV、libmagic、DLP、Aho-Corasick、detect-secrets | 格式、防毒、企業詞庫、個資 | [fileguard](enterprise/fileguard.py) · [dlp](enterprise/dlp.py) |
+| 模型防護 | Presidio、中文 spaCy、PyTorch、Ollama | 主機端遮罩與分類器覆核 | [獨立模型程序](guard/service.py) · [判定規則](guard/fusion.py) |
+| 政策管理 | Pydantic、SQLAlchemy | 試算、送審、回復、單次例外 | [governance](enterprise/governance.py) |
+| 行為分析與圖譜 | scikit-learn、ES Modules | Isolation Forest、自編碼器與事件追查 | [analytics](enterprise/analytics.py) · [操作頁](enterprise/static/governance.mjs) |
 | 分層防護與隔離 | Python、ContextVar、SQLAlchemy、BoundedSemaphore | 輸入與來源檢查、限制模型用量、隔離、撤權及解封 | [screen.py](enterprise/screen.py) · [security.py](enterprise/security.py) · [工作台](enterprise/static/security.mjs) |
 | 文件整理與畫布 | SQL 交易、SVG、Pointer Events | 批次移動、回收、鎖定、比對與條件範本 | [library.py](enterprise/library.py) · [toolbox.mjs](enterprise/static/toolbox.mjs) |
 | 內文問答 | BGE-M3、詞組索引、Ollama | 版本限定、句子排序、來源回查 | [retrieval.py](enterprise/retrieval.py) · [answers.py](enterprise/answers.py) |
@@ -328,7 +383,7 @@ flowchart TB
 flowchart TB
   F["上傳 ≤ 5 MiB"] --> X{"格式解析"}
   X --> T["文字、試算表<br/>PDF 文字層"]
-  X --> O["無文字層的 PDF 頁面<br/>英文 OCR"]
+  X --> O["無文字層的 PDF 頁面<br/>Tesseract 繁中與英文 OCR"]
   T & O --> D{"檢測成功且<br/>無憑證標記？"}
   D -->|否| R["拒絕發布"]
   D -->|是| I{"疑似提示指令？"}
@@ -346,17 +401,18 @@ flowchart TB
 
 | 檢測結果 | 判讀 | 交付時 |
 | --- | --- | --- |
-| L2 | 沒有命中本版規則 | 仍需簽核 |
+| L1 | 已設定公開前綴且未命中其他規則 | 仍需簽核 |
+| L2 | 一般內部文件 | 仍需簽核 |
 | L3 | 命中電子郵件或台灣手機格式 | 產生敏感文件告警 |
-| L4 | 命中身分證字號格式或薪資關鍵字 | 產生敏感文件告警 |
-| L4 隔離 | 疑似提示指令 | 暫停原檔交付與索引 |
+| L4 | 命中身分證、薪資、信用卡、醫療識別碼或進階個資規則 | 產生敏感文件告警 |
+| L5 隔離 | 疑似提示指令或機密詞 | 暫停原檔交付與索引 |
 | 拒絕發布 | 私鑰或憑證格式、解析錯誤、空白內容或逾時 | 不建立版本 |
 
-[檢測器](enterprise/inspection.py) 支援 UTF-8 TXT、CSV、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要系統安裝 Tesseract 與英文語言包。混合頁面只讀文字層。預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
+[檢測器](enterprise/inspection.py) 支援 UTF-8 TXT、CSV、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要 Tesseract，容器版含繁中與英文。主機版設定 TRACECASE_OCR_ZH=1 可啟用已安裝的繁中語言包。混合頁面只讀文字層。預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
 
 ### 調查與簽章
 
-拒絕兌換、核准失效、傳輸中斷、缺少結尾及敏感文件完成回應都會產生告警。同帳號十分鐘內完成三次回應時，最新一筆改以頻率規則告警，保留三次事件編號。佇列每 15 秒更新。這是固定門檻，無法直接認定異常動機。
+拒絕兌換、核准失效、傳輸中斷、缺少結尾及敏感文件完成回應都會產生告警。同帳號十分鐘內預設完成三次回應時，最新一筆改以頻率規則告警，保留三次事件編號。佇列每 15 秒更新。策略可調整門檻。告警供分析師查證。
 
 ```mermaid
 flowchart TB
@@ -845,3 +901,16 @@ flowchart TB
 ```
 
 [企業規格及驗收情境](docs/enterprise/README.md) · [早期互動原型](docs/enterprise/index.html) · [文件中心原始碼](enterprise/) · [鑑識服務原始碼](tracecase/)
+
+
+## 產生離線架構手冊與部署包
+
+使用 Python 3.11、Node.js 22 和 Chrome。在乾淨的儲存庫根目錄執行，部署原始碼取自 HEAD。流程會渲染 README 與技術文件內的 Mermaid 圖，驗證技術手冊的桌面和手機寬度，再將手冊加入部署包。
+
+```sh
+npm ci --ignore-scripts
+npm install --prefix dist/tools --ignore-scripts --no-audit --no-fund mermaid@11.17.2
+python3 -m pip install Markdown==3.10.2
+BROWSER_CHANNEL=chrome node scripts/architecture.cjs
+python3 scripts/package_desktop.py --manual
+```

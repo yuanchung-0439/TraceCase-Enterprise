@@ -1,0 +1,42 @@
+{
+  "services": {
+    "presidio": true,
+    "judge": true,
+    "zh": true,
+    "deberta": true
+  },
+  "sources": {
+    "attack_v1.jsonl": "2d354256bd061d547fcbf0d5aaa3194741c7b6517f16d02ebf6a03eb383c7b96",
+    "benign_v1.jsonl": "8e39395eab18d49be5436473a3c4a0124bc07750d58e503490c3703c89110b1d"
+  },
+  "workload": {
+    "n": 568,
+    "workers": 1,
+    "p50_ms": 123.809,
+    "p95_ms": 270.546,
+    "ops_s": 6.29,
+    "cpu_s": 7.061,
+    "peak_rss_mib": 111.5
+  },
+  "combined": {
+    "tp": 298,
+    "fp": 83,
+    "fn": 34,
+    "tn": 153,
+    "precision": 0.7822,
+    "recall": 0.8976,
+    "f1": 0.8359,
+    "fpr": 0.3517
+  },
+  "classifier_path": {
+    "tp": 293,
+    "fp": 83,
+    "fn": 34,
+    "tn": 153,
+    "precision": 0.7793,
+    "recall": 0.896,
+    "f1": 0.8336,
+    "fpr": 0.3517
+  },
+  "judge_reviews": 25
+}

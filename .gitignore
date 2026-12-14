@@ -14,3 +14,5 @@ runs/
 !examples/files.csv
 
 /dist/
+
+.venv-guard/
