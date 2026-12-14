@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+  />
+  <title>TraceCase Enterprise · 文件存取演練</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f6fa;
+      color: #172f47;
+      font:
+        15px/1.65 system-ui,
+        sans-serif;
+    }
+    .wrap {
+      width: min(1180px, 94%);
+      margin: auto;
+    }
+    .flex,
+    header .wrap,
+    nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header {
+      background: #10253b;
+      color: #fff;
+    }
+    header .wrap {
+      min-height: 70px;
+      padding: 12px 0;
+    }
+    header strong {
+      font-size: 22px;
+      letter-spacing: -1px;
+    }
+    header b {
+      color: #7ce2cb;
+      font-size: 13px;
+      letter-spacing: 1px;
+    }
+    header span {
+      margin-left: auto;
+      color: #c2d7ed;
+      font-size: 13px;
+    }
+    button,
+    select {
+      font: inherit;
+      font-size: 14px;
+      border: 1px solid #ccd9e4;
+      padding: 9px 14px;
+      border-radius: 8px;
+      color: inherit;
+      background: #fff;
+      cursor: pointer;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      border-color: #118578;
+      background: #e9f8f4;
+      color: #086856;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
+    header button {
+      background: #203c56;
+      color: white;
+      border-color: #435c72;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 28px;
+      letter-spacing: 0.5px;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    h3 {
+      font-size: 15px;
+      margin-bottom: 8px;
+    }
+    p,
+    small,
+    footer {
+      color: #546c81;
+      font-size: 14px;
+    }
+    .intro {
+      margin: 24px 0 20px;
+      justify-content: space-between;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      align-items: start;
+      gap: 18px;
+    }
+    .panel {
+      padding: 22px;
+      background: white;
+      border: 1px solid #dfe7ed;
+      border-radius: 14px;
+      min-width: 0;
+    }
+    nav {
+      margin-bottom: 18px;
+      gap: 8px;
+    }
+    nav button {
+      flex: 1;
+      padding: 11px;
+      white-space: nowrap;
+    }
+    nav button[aria-pressed="true"],
+    .primary {
+      background: #096e62;
+      color: white;
+      border-color: #096e62;
+    }
+    .notice {
+      padding: 14px 18px;
+      background: #e2ebf5;
+      margin: 0 0 18px;
+      border-radius: 10px;
+      font-size: 14px;
+    }
+    .notice b {
+      margin-right: 14px;
+    }
+    #work .flex {
+      margin-top: 16px;
+    }
+    #work > p {
+      margin: 6px 0 14px;
+    }
+    .doc {
+      border: 1px solid #d9e5ed;
+      background: #f8fafc;
+      border-radius: 10px;
+      padding: 17px;
+      margin: 16px 0;
+    }
+    .doc strong {
+      display: block;
+      font-size: 19px;
+      overflow-wrap: anywhere;
+    }
+    .badge {
+      color: #923d21;
+      background: #ffeadb;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 13px;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: 110px 1fr;
+      gap: 10px 14px;
+      font-size: 14px;
+    }
+    dt {
+      color: #5c7085;
+    }
+    dd {
+      margin: 0;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+    }
+    label select {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+    }
+    .log {
+      width: 100%;
+      border: 0;
+      border-top: 1px solid #edf1f5;
+      text-align: left;
+      display: grid;
+      grid-template-columns: 55px 1fr;
+      align-items: start;
+      padding: 12px 4px;
+    }
+    .log code,
+    .ref {
+      color: #126858;
+      font: 600 13px/1.8 monospace;
+    }
+    .log small {
+      display: block;
+      font-size: 12px;
+    }
+    .log b {
+      font-weight: 600;
+    }
+    #trail {
+      max-height: 430px;
+      overflow: auto;
+      margin-top: 14px;
+    }
+    #proof,
+    .finding {
+      padding: 14px;
+      margin-top: 14px;
+      border-radius: 9px;
+      background: #edf5f6;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+    #proof p,
+    .finding p {
+      margin-top: 6px;
+    }
+    #proof code {
+      font-size: 12px;
+      display: block;
+    }
+    .flow {
+      margin: 18px 0;
+      display: grid;
+      grid-template-columns: 1fr 24px 1fr 24px 1fr;
+      gap: 5px;
+      align-items: center;
+    }
+    .flow span {
+      text-align: center;
+      color: #6a8394;
+    }
+    .flow button {
+      min-height: 95px;
+      padding: 8px;
+    }
+    .flow b {
+      display: block;
+    }
+    .flow small {
+      font-size: 12px;
+    }
+    .ref {
+      padding: 1px 6px;
+      margin: 0 3px;
+    }
+    #message {
+      margin: 10px 0;
+      color: #076953;
+      font-size: 14px;
+    }
+    footer {
+      padding: 22px 0 36px;
+      text-align: center;
+    }
+    @media (max-width: 850px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      .panel {
+        padding: 15px;
+      }
+      header span {
+        margin: 0;
+      }
+      h1 {
+        font-size: 23px;
+      }
+      .flow {
+        grid-template-columns: 1fr;
+      }
+      .flow button {
+        min-height: 65px;
+      }
+      .flow span {
+        transform: rotate(90deg);
+      }
+      nav button {
+        flex: 1 0 40%;
+      }
+    }
+  </style>
+  <header>
+    <div class="wrap">
+      <svg
+        width="32"
+        height="32"
+        viewBox="0 0 32 32"
+        stroke="#7ee2c4"
+        stroke-width="3"
+        fill="none"
+      >
+        <path d="M4 6h24M16 6v19m0-9L6 26m10-10 10 10" />
+        <circle cx="16" cy="16" r="4" fill="#14283e" />
+      </svg>
+      <strong>TraceCase</strong><b>ENTERPRISE</b
+      ><span>互動設計原型　·　合成紀錄</span
+      ><button id="reset">重新開始</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro flex">
+      <div>
+        <h1>薪資表有沒有被傳出去？</h1>
+        <p>財務部演練　/　文件 DOC-082　/　2026-11-03 · UTC</p>
+      </div>
+      <label
+        >快速載入
+        <select id="scenario">
+          <option value="start">從員工申請開始</option>
+          <option value="sent">核准後傳輸完成</option>
+          <option value="lost">已核准，傳輸中斷</option>
+          <option value="stale">核准後文件改版</option>
+          <option value="denied">主管駁回申請</option>
+        </select></label
+      >
+    </div>
+    <nav></nav>
+    <div id="notice" class="notice" aria-live="polite"></div>
+    <div class="grid">
+      <section class="panel" id="work"></section>
+      <section class="panel">
+        <h2>證據時間軸</h2>
+        <p>點選事件可查看這筆紀錄能支持的判斷。</p>
+        <div id="trail"></div>
+        <div id="proof"></div>
+      </section>
+    </div>
+    <footer>
+      所有操作只在此分頁模擬。沒有真實登入、文件傳輸、模型呼叫或通知。重新整理即清除。
+    </footer>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const tabs = [
+      "01　員工文件庫",
+      "02　主管簽核",
+      "03　資安調查",
+      "04　LLM 研判",
+    ];
+    let state,
+      tab,
+      events,
+      ver,
+      reason,
+      focus,
+      reviewed,
+      question,
+      answer,
+      active;
+    const states = {
+      start: ["待申請", "財務專員可預覽。下載這一版薪資表需要主管核准。"],
+      pending: ["等待主管", "切換至主管簽核，檢查用途與版本。"],
+      approved: ["已核准", "回到員工文件庫，模擬傳輸結果或發布新版。"],
+      sent: ["主機已送出", "伺服器記錄完整回應，尚無證據可確認外部收件人。"],
+      lost: ["傳輸中斷", "觀察到部分資料送出，需查明客戶端實收情況。"],
+      stale: ["核准失效", "原申請綁定 v7。v8 必須重新審核。"],
+      denied: ["已駁回", "本次申請未獲授權。不能據此推斷其他存取途徑。"],
+    };
+    const button = (id, text, main = false) =>
+      `<button id="${id}" class="${main ? "primary" : ""}">${text}</button>`;
+    const link = (id) => `<button class="ref" data-ref="${id}">${id}</button>`;
+    function event(type, title, detail, actor = "FIN-17") {
+      const id = "E" + String(events.length + 1).padStart(2, "0");
+      events.push({
+        id,
+        type,
+        title,
+        detail,
+        actor,
+        ver,
+        time: "09:" + String(10 + events.length).padStart(2, "0") + ":00",
+      });
+      focus = id;
+      answer = false;
+      reviewed = false;
+    }
+    function reset() {
+      state = "start";
+      tab = 0;
+      events = [];
+      ver = 7;
+      reason = "月結對帳";
+      question = "transfer";
+      active = null;
+      event(
+        "preview.served",
+        "主機提供遮罩預覽",
+        "僅確認預覽回應送出，不能證明本人已閱讀。",
+      );
+    }
+    function apply(action) {
+      if (action === "request" && state === "start") {
+        state = "pending";
+        event(
+          "download.requested",
+          "提交下載申請",
+          "用途為「" + reason + "」。尚無核准或資料傳輸紀錄。",
+        );
+        tab = 1;
+      } else if (["approve", "deny"].includes(action) && state === "pending") {
+        state = action === "approve" ? "approved" : "denied";
+        event(
+          action === "approve" ? "approval.granted" : "approval.denied",
+          state === "approved" ? "主管核准 v7 單次下載" : "主管駁回申請",
+          state === "approved"
+            ? "授權只適用 FIN-17、DOC-082 v7 的本次下載。核准本身不表示已下載。"
+            : "此申請未發放下載權限。",
+          "MGR-02",
+        );
+        tab = state === "approved" ? 0 : 2;
+      } else if (
+        state === "approved" &&
+        ["send", "interrupt", "new"].includes(action)
+      ) {
+        if (action === "new") {
+          ver = 8;
+          event(
+            "version.published",
+            "文件更新為 v8",
+            "新內容建立獨立版本。",
+            "DOC-OWNER",
+          );
+          event(
+            "access.denied",
+            "v7 核准無法用於 v8",
+            "請求因版本不符遭拒，未提供 v8 內容。",
+          );
+          state = "stale";
+        } else {
+          event(
+            "transfer.started",
+            "開始傳輸 v7",
+            "閘道重新驗權後啟動回應，尚無完成證據。",
+          );
+          state = action === "send" ? "sent" : "lost";
+          event(
+            state === "sent" ? "transfer.completed" : "transfer.interrupted",
+            state === "sent" ? "回應送出 2,048 KiB" : "送出 512 KiB 後中斷",
+            state === "sent"
+              ? "主機端回應完成。未驗證端點是否存檔、使用者是否開啟或轉寄。"
+              : "主機回應中斷，未確認完整交付。部分位元組可能已抵達用戶端。",
+          );
+        }
+        tab = 2;
+      }
+    }
+    function proof() {
+      const e = events.find((x) => x.id === focus);
+      $("#trail").innerHTML = events
+        .map(
+          (x) =>
+            `<button class="log" aria-pressed="${focus === x.id}" data-ref="${x.id}"><code>${x.id}</code><div><b>${x.title}</b><small>${x.time}　·　${x.actor}　·　v${x.ver}</small></div></button>`,
+        )
+        .join("");
+      $("#proof").innerHTML =
+        "<b>" +
+        e.id +
+        "　/　" +
+        e.time +
+        " UTC</b><code>" +
+        e.type +
+        "　·　DOC-082 v" +
+        e.ver +
+        "</code><p>" +
+        e.detail +
+        "</p>";
+    }
+    function findings() {
+      const items = events.filter((e) =>
+        question === "approval"
+          ? e.type.startsWith("approval.") || e.type === "access.denied"
+          : question === "outside"
+            ? e.type.startsWith("transfer.")
+            : true,
+      );
+      const summary =
+        question === "outside"
+          ? "無法判定是否外傳。這批紀錄不含外部收件人、郵件投遞或端點後續操作。"
+          : question === "approval"
+            ? items.length
+              ? "僅列本次申請的簽核與授權結果。"
+              : "尚無簽核結果。"
+            : states[state][1];
+      return (
+        '<div class="finding"><h3>研判草稿 · 範例輸出</h3>' +
+        summary +
+        items.map((e) => "<p>" + e.title + " " + link(e.id) + "</p>").join("") +
+        "<p>待補證據　如需確認端點接收或外部交付，依調查授權查閱對應紀錄。</p></div>"
+      );
+    }
+    function render() {
+      $("nav").innerHTML = tabs
+        .map(
+          (t, i) =>
+            `<button data-tab="${i}" aria-pressed="${i === tab}">${t}</button>`,
+        )
+        .join("");
+      $("#notice").innerHTML =
+        "<b>" + states[state][0] + "</b>" + states[state][1];
+      const doc =
+        '<div class="doc"><span class="badge">受限　·　薪酬資料</span><strong>2026-10 薪資結算表.xlsx</strong><p>DOC-082　/　v' +
+        ver +
+        "　/　2 MiB　/　財務部</p></div>";
+      const info =
+        "<dl><dt>申請帳號</dt><dd>FIN-17　財務專員</dd><dt>受管裝置</dt><dd>FIN-LT-03</dd><dt>操作</dt><dd>下載 v7 一次</dd><dt>申請用途</dt><dd>" +
+        reason +
+        "</dd></dl>";
+      let html = "";
+      if (tab === 0) {
+        html =
+          "<h2>員工文件庫</h2><p>目前身分　FIN-17　/　公司管理的裝置</p>" +
+          doc +
+          (state === "start"
+            ? '<label>下載用途<select id="reason"><option>月結對帳</option><option>年度稽核抽樣</option></select></label>'
+            : info) +
+          '<div class="flex">' +
+          (state === "start"
+            ? button("request", "申請下載", true)
+            : state === "approved"
+              ? button("send", "模擬完成下載", true) +
+                button("interrupt", "模擬傳輸中斷") +
+                button("new", "發布 v8 後再試")
+              : button(
+                  "next",
+                  state === "pending" ? "查看簽核佇列" : "開啟調查",
+                  true,
+                )) +
+          "</div>";
+      } else if (tab === 1) {
+        html =
+          "<h2>財務主管簽核</h2><p>目前身分　MGR-02　/　核准僅適用本次申請</p>" +
+          (state === "start" ? "<p>尚無待辦，請先由員工提出申請。</p>" : info) +
+          (state === "pending"
+            ? '<div class="flex">' +
+              button("approve", "核准單次下載", true) +
+              button("deny", "駁回") +
+              "</div>"
+            : "<p>目前沒有待簽核的申請。</p>");
+      } else if (tab === 2) {
+        const groups = [
+          events,
+          events.filter((e) => e.type.startsWith("approval.")),
+          events.filter((e) => e.type.startsWith("transfer.")),
+        ];
+        html =
+          "<h2>資安調查　/　文件交付核對</h2><p>以文件編號與申請編號關聯來源。選取步驟可回查證據。</p>" +
+          '<div class="flow">' +
+          ["文件歷程", "簽核紀錄", "傳輸紀錄"]
+            .map(
+              (t, i) =>
+                `<button aria-pressed="${active === i}" data-stage="${i}"><b>${t}</b><small>${groups[i].length} 筆</small></button>`,
+            )
+            .join("<span>→</span>") +
+          "</div>" +
+          (active === null
+            ? ""
+            : groups[active]
+                .map((e) => "<p>" + link(e.id) + " " + e.title + "</p>")
+                .join("") || "<p>目前沒有符合的事件。</p>") +
+          '<div class="doc"><b>證據判讀</b><p>' +
+          events.at(-1).detail +
+          "</p></div>" +
+          button("ask", "帶入案件證據研判", true);
+      } else {
+        html =
+          "<h2>案件研判助理</h2><p>目前身分　SOC-04　/　僅使用本案去識別事件。此處以固定規則示範引用與覆核。</p>" +
+          '<label>調查問題<select id="question"><option value="transfer">主機實際送出了什麼？</option><option value="approval">主管核准的範圍是什麼？</option><option value="outside">能證明這份文件已經外傳嗎？</option></select></label>' +
+          '<div class="flex">' +
+          button("generate", "產生有引用的草稿", true) +
+          "</div>" +
+          (answer
+            ? findings() +
+              '<div class="flex">' +
+              (reviewed
+                ? button("export", "匯出演練紀錄", true)
+                : button("review", "已核對引用，標記覆核完成")) +
+              "</div>"
+            : "");
+      }
+      $("#work").innerHTML = html;
+      if ($("#reason")) $("#reason").value = reason;
+      if ($("#question")) $("#question").value = question;
+      proof();
+    }
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.ref) {
+        focus = b.dataset.ref;
+        proof();
+        $("#proof").scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (b.dataset.tab !== undefined) tab = +b.dataset.tab;
+      else if (b.dataset.stage !== undefined) active = +b.dataset.stage;
+      else if (b.id === "reset") {
+        reset();
+        $("#scenario").value = "start";
+      } else if (b.id === "next") tab = state === "pending" ? 1 : 2;
+      else if (b.id === "ask") tab = 3;
+      else if (b.id === "generate") {
+        answer = true;
+        reviewed = false;
+      } else if (b.id === "review") reviewed = true;
+      else if (b.id === "export" && reviewed) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob(
+            [
+              JSON.stringify(
+                {
+                  simulation: true,
+                  state,
+                  question,
+                  reason,
+                  events,
+                  reviewed,
+                  summary: $(".finding").innerText,
+                },
+                null,
+                2,
+              ),
+            ],
+            { type: "application/json" },
+          ),
+        );
+        a.download = "TraceCase-demo.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      } else apply(b.id);
+      render();
+    });
+    document.addEventListener("change", (e) => {
+      if (e.target.id === "scenario") {
+        const s = e.target.value;
+        reset();
+        if (s !== "start") {
+          apply("request");
+          apply(s === "denied" ? "deny" : "approve");
+          if (s !== "denied")
+            apply({ sent: "send", lost: "interrupt", stale: "new" }[s]);
+        }
+      } else if (e.target.id === "reason") reason = e.target.value;
+      else if (e.target.id === "question") {
+        question = e.target.value;
+        answer = false;
+        reviewed = false;
+      }
+      render();
+    });
+    reset();
+    render();
+  </script>
+</html>
