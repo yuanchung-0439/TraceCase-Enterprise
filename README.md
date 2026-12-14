@@ -1,4 +1,4 @@
-![TraceCase Enterprise · 文件存取與數位鑑識平台](docs/assets/tracecase.svg)
+![TraceCase Enterprise · 企業文件管理平台](docs/assets/tracecase.svg)
 
 [![TraceCase CI](https://github.com/yuanchung-0439/relay-redteam/actions/workflows/test.yml/badge.svg)](https://github.com/yuanchung-0439/relay-redteam/actions/workflows/test.yml)
 ![Python 3.11](https://img.shields.io/badge/Python-3.11-265581)
@@ -6,13 +6,13 @@
 ![SQLite and PostgreSQL](https://img.shields.io/badge/SQL-SQLite%20%2F%20PostgreSQL-355776)
 ![Local LLM](https://img.shields.io/badge/Ollama-optional-684fa0)
 
-# TraceCase Enterprise
+# TraceCase Enterprise ｜ 企業文件管理平台
 
-**主管核准了薪資表下載。主機有沒有送出檔案？送出的是哪一版？能證明文件已經外傳嗎？**
+財務人員可用「找出薪資 CSV 文件」查詢獲授權的版本，向同事開放申請，或安排月結後統一替換文字。主管核准單次下載，資安人員能從交付告警查到申請、版本和主機實際送出的位元組，經獨立覆核後匯出簽章報告。
 
-TraceCase 管理經由閘道存取的文件。員工分享指定版本，主管核准一次下載。資安分析師從敏感資料告警進入調查畫布，根據事件編號核對實際交付範圍。稽核人員可退回補件，或結案並匯出可離線驗證的簽章報告。
+[快速啟動](#啟動服務) · [文件查找與排程](#文件查找與排程) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
-[啟動服務](#啟動服務) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [本機容器環境](#本機容器環境) · [系統架構](#系統架構) · [資料模型](#資料模型) · [調查畫布](#調查畫布) · [測試與限制](#測試與限制) · [企業部署藍圖](docs/enterprise/README.md)
+**開發文件**　[API 手冊](docs/api.md)　[OpenAPI 3.1](docs/openapi.json)　[七階段壓測報告](docs/performance/README.md)　[原始量測資料](docs/performance/baseline.json)
 
 ![文件中心中三筆不同狀態的申請，以及一次完成回應的事件證據](docs/assets/workspace.png)
 
@@ -22,7 +22,7 @@ TraceCase 管理經由閘道存取的文件。員工分享指定版本，主管�
 
 ```sh
 python3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt -r enterprise/requirements.txt
+.venv/bin/python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt
 .venv/bin/python -m enterprise.server --demo
 ```
 
@@ -42,7 +42,106 @@ python3.11 -m venv .venv
 
 > 演練模式無身分驗證。金鑰模式使用單一組織、五個固定帳號。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫只能啟動一個服務程序。
 
+## 文件查找與排程
+
+在「我的文件」建立合成薪資範例，展開「文件標籤與編輯」輸入「企業月結」。試著查找「找出薪資 CSV 文件」，或改用「企業月結」。選擇文件後輸入原文字 `Demo`、替換成 `Finance`，指定執行時間，或留空立即排入。從「Langflow 編輯排程」查看進度。完成後重新整理，核對新的版本與雜湊。
+
+![文件標籤、Langflow 編輯操作和排程歷程](docs/assets/catalog.png)
+
+### 本機模型查找
+
+```mermaid
+flowchart TB
+  U["員工查找文件"] --> Q{"使用本機模型？"}
+  Q -->|是| L["Ollama<br/>問題轉結構化條件"]
+  Q -->|否| R["關鍵字與同義詞"]
+  L --> V{"結構與列舉合法？"}
+  V -->|否或離線| R
+  V -->|是| D["讀取目前授權目錄"]
+  R --> D
+  D --> F["比對檔名、標籤<br/>等級、格式與檢測欄位"]
+  F --> H["呈現命中文件與條件"]
+  H --> P["獨立驗權<br/>遮罩預覽或下載申請"]
+  classDef local fill:#e0f4ef,stroke:#137d70,color:#0d5047
+  classDef model fill:#fff1d9,stroke:#b87922,color:#6a410d
+  class L,V model
+  class D,F,H,P local
+```
+
+模型只接收使用者問題及條件定義。服務在推論後才讀取可見目錄，支援薪資、個資、財務、合約與自訂關鍵字。查找範圍為文件中繼資料及檢測標記，未建立全文向量索引。輸入內容由本機 Ollama 處理，請勿在問題或標籤中輸入敏感值。關閉模型時仍可使用規則查找。
+
+### Langflow 編輯執行
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as 文件擁有者
+  participant G as FastAPI
+  participant D as SQL 任務表
+  participant W as 排程執行緒
+  participant F as Langflow lfx
+  U->>G: 原文字、替換文字、版本與執行時間
+  G->>D: 鎖定文件並驗權<br/>檢查重複排程
+  G-->>U: 202 與任務 ID
+  W->>D: 依到期時間領取 queued 任務
+  D-->>W: running 與綁定版本
+  W->>W: 再驗身分、版本、內容摘要
+  W->>F: Text Input<br/>Text Operations<br/>Text Output
+  F-->>W: 文字替換結果
+  W->>W: 核對輸出並執行內容檢測
+  alt 版本仍相符且檢測通過
+    W->>D: 提交新版與失效紀錄<br/>標記 completed
+  else 升版衝突、解析失敗或逾時
+    W->>D: 保留既有版本並標記 failed
+  end
+  U->>G: 查詢排程與結果
+```
+
+使用 Langflow 的 `lfx.Graph` 執行固定三節點流程。支援 256 KiB 以內的 UTF-8 TXT、CSV，按字面替換所有符合文字，包含 CSV 欄名。請先用合成檔案確認替換範圍。任務是單次排程，執行時間最遠 90 天。待執行時可取消，執行中的任務在服務重啟後標記失敗，已到期的待執行任務會繼續處理。替換參數在排隊期間保存在資料庫，進入終態即清除。若 lfx 安裝於另一個 Python 環境，請設定 `TRACECASE_LFX_PYTHON` 的絕對路徑。
+
+### 技術架構與程式位置
+
+| 層級 | 技術 | 在專案中的用途 | 實作 |
+| --- | --- | --- | --- |
+| 文件管理介面 | HTML、CSS、ES Modules、Fetch | 登入、上傳、分享、簽核、目錄查找與編輯排程 | [app.mjs](enterprise/static/app.mjs) · [catalog.mjs](enterprise/static/catalog.mjs) |
+| 調查介面 | SVG、Pointer Events | 拖曳、縮放、選節點回查引用。文件中心採固定流程，鑑識工作台支援自訂分支 | [operations.mjs](enterprise/static/operations.mjs) · [canvas.mjs](web/canvas.mjs) |
+| HTTP 入口 | Python 3.11、FastAPI、Pydantic、Uvicorn | DTO 驗證、Host 與 Origin 檢查、角色限制、傳輸位元組記錄 | [server.py](enterprise/server.py) |
+| 認證 | 個人金鑰或 PyJWT、RS256、JWKS | 驗證企業存取權杖，使用 subject 查表取得單位及角色 | [identity.py](enterprise/identity.py) |
+| 文件交易 | SQLAlchemy Core、SQLite 或 PostgreSQL、psycopg | 版本鎖、簽核、授權撤回、事件寫入、告警判定及重啟對帳 | [ledger.py](enterprise/ledger.py) |
+| 原檔保管 | Boto3、S3 相容 MinIO、SHA-256 | 隨機物件鍵、後端取件、交付前驗長度與摘要。預設使用資料庫 BLOB | [storage.py](enterprise/storage.py) |
+| 內容處理 | openpyxl、pypdfium2、Pillow、Tesseract、正規表示式 | 子程序解析試算表、PDF 與文字，命中統計、分級及遮罩 | [inspection.py](enterprise/inspection.py) |
+| 模型與目錄 | HTTPX、Ollama、JSON Schema | 問題轉目錄條件、事件查詢草稿與補查問題。由程式計數、校驗及判斷降級 | [catalog.py](enterprise/catalog.py) · [query.py](enterprise/query.py) · [assistant.py](enterprise/assistant.py) |
+| 排程 | SQL 任務表、Python Thread、Langflow lfx | 單一執行緒領取任務，以獨立程序執行圖，逾時 60 秒，禁止使用者上傳可執行圖 | [jobs.py](enterprise/jobs.py) · [flow_worker.py](enterprise/flow_worker.py) |
+| 調查與簽章 | cryptography、Ed25519、排序 JSON | 封存事件、退回與結案、簽署及離線驗章 | [cases.py](enterprise/cases.py) · [seal.py](enterprise/seal.py) |
+| 延伸鑑識 | Python、defusedxml、SQLite、graphlib | Windows XML、CSV、JSONL 正規化，流程拓撲排序與關聯圖 | [鑑識服務](tracecase/) · [欄位規格](docs/architecture.md) |
+| 交付驗證 | Docker Compose、GitHub Actions、unittest、Playwright、HTTPX | 本機容器啟動、資料庫競爭測試、瀏覽器角色驗收、分階段施壓 | [Compose](compose.yaml) · [CI](.github/workflows/test.yml) · [負載工具](benchmarks/run.py) |
+
+### 資安操作追蹤
+
+```mermaid
+flowchart TB
+  H["HTTP 請求"] --> O{"本機來源、長度與路由檢查"}
+  O -->|通過| A{"身分與角色"}
+  O -->|入口拒絕| X["403 或 413"]
+  A -->|拒絕| T["HTTP 稽核"]
+  A -->|通過| B["檔案、申請、案件或排程"]
+  B --> T
+  B --> E["交易內業務事件"]
+  E --> R{"觸發告警規則？"}
+  R -->|是| Q["資安告警佇列"]
+  T --> S["分析師篩選錯誤或拒絕"]
+  Q & S --> I["調查與回查"]
+  classDef event fill:#eaf2ff,stroke:#477eb0,color:#153a63
+  classDef deny fill:#fce7e3,stroke:#b95843,color:#722d23
+  class E,Q,T,S event
+  class X deny
+```
+
+切到 SOC-04 展開「操作稽核」，可查看最近 100 筆或只看狀態碼 ≥ 400 的請求。稽核只存時間、身分、方法、路由範本、數字目標、狀態和開始回應前的處理時間。排除憑證、問題、用途和文件內容。此表不包含入口層直接拒絕、靜態資源與公開設定。HTTP 200 不能取代傳輸結尾事件。背景排程的生命週期另寫入業務事件表。
+
 ## 操作演練
+
+以下範例從空白演練庫開始。若已操作過編輯排程，可再上傳含 salary 欄位的 CSV，並依畫面上的實際版本、申請和事件編號追蹤。
 
 | 步驟 | 身分 | 動作及觀察重點 |
 | --- | --- | --- |
@@ -72,7 +171,7 @@ python3.11 -m venv .venv
 `FIN-17` 可在「開放同單位申請」指定 `FIN-18`。同事只取得當版的遮罩預覽與申請資格。換版需重新開放。撤回時，待簽與已核准但未使用的申請一起失效。已開始送出的位元組無法收回。
 
 ```mermaid
-flowchart LR
+flowchart TB
   F["上傳 ≤ 5 MiB"] --> X{"格式解析"}
   X --> T["文字、試算表<br/>PDF 文字層"]
   X --> O["無文字層的 PDF 頁面<br/>英文 OCR"]
@@ -259,6 +358,8 @@ stateDiagram-v2
 
 ### 04　文件版本與事件
 
+完整端點、參數、錯誤處理及 curl 範例見 [API 開發手冊](docs/api.md)。
+
 每個文件版本以文件 ID 和版號定位。預設將原檔保存在資料庫，設定物件儲存後改存物件鍵與摘要。下圖表示邏輯關聯，版本與申請的對應由服務交易檢查。
 
 ```mermaid
@@ -267,6 +368,8 @@ erDiagram
   DOCUMENT ||--o{ REQUEST : receives
   DOCUMENT ||--|{ EVENT : records
   REQUEST o|--|{ EVENT : traces
+  DOCUMENT ||--o| TAGS : describes
+  VERSION ||--o{ EDIT : schedules
   VERSION ||--o| INSPECTION : classifies
   VERSION ||--o| PREVIEW : masks
   VERSION ||--o{ GRANT : authorizes
@@ -394,6 +497,8 @@ flowchart TB
 [調查操作手冊](docs/investigation.md) · [欄位與 API 契約](docs/architecture.md) · [Windows XML](examples/security.xml) · [檔案 CSV](examples/files.csv) · [同步 JSONL](examples/sync.jsonl)
 
 ## 測試與限制
+
+[壓力測試數據報告](docs/performance/README.md) 包含七個階段、21 組併發條件與 398 次操作。測試使用合成資料及本機 SQLite。12 個用戶端時，上傳分類的 P95 為 156 ms，申請至交付為 164 ms，立案到簽章匯出為 206 ms。四個用戶端時，模型查找與排程編輯分別為 3.01 秒和 19.74 秒。原始紀錄、樣本數與限制見報告。
 
 ### 07　交付驗證
 
