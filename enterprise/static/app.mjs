@@ -61,7 +61,7 @@ window.onunhandledrejection = (e) => {
   if (e.reason.name !== "AbortError") message(e.reason.message);
   e.preventDefault();
 };
-async function api(route, body) {
+async function api(route, body, signal) {
   const start = epoch;
   const options = {
     headers: token
@@ -76,7 +76,8 @@ async function api(route, body) {
       options.body = JSON.stringify(body);
     }
   }
-  const response = await fetch("/api/" + route, options);
+  const response = await fetch("/api/" + route, { ...options, signal });
+  if (route === "studio/events" && response.ok) return response;
   const isFile = response.ok && route.endsWith("/transfer");
   const result = isFile ? await response.blob() : await response.json();
   if (start !== epoch) throw new DOMException("身分已變更", "AbortError");
@@ -102,7 +103,26 @@ function save(name, blob) {
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
 const desk = operations({ api, save, labels });
+let unmountStudio;
+$("#studio").onclick = async () => {
+  const current = workspace;
+  const { openStudio } = await import("./workbench/index.js");
+  if (!current || workspace !== current || unmountStudio) return;
+  unmountStudio = openStudio({
+    api,
+    workspace,
+    close: async () => {
+      closeStudio();
+      await refresh();
+    },
+  });
+};
+function closeStudio() {
+  unmountStudio?.();
+  unmountStudio = undefined;
+}
 function clear() {
+  closeStudio();
   desk.clear();
   $("#changePass").hidden = true;
   $("#credentials").close();
@@ -120,6 +140,7 @@ function clear() {
   message();
 }
 async function refresh() {
+  closeStudio();
   workspace = await api("workspace");
   const { user, role, documents, requests } = workspace;
   const staff = role === "employee";

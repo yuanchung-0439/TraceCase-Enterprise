@@ -11,7 +11,7 @@ const sections = {
   graph: "文件關聯圖",
   library: "資料夾與回收桶",
   answers: "文件問答",
-  flows: "流程畫布",
+  flows: "線性編輯範本",
   inbox: "編輯覆核",
   risk: "帳號風險與服務",
 };

@@ -4,10 +4,20 @@
   "scripts": {
     "test": "node --test",
     "test:browser": "node tests/browser.cjs",
-    "format": "prettier --write 'web/*.{mjs,css,html}' 'tests/*.{mjs,cjs}'"
+    "format": "prettier --write 'web/*.{mjs,css,html}' 'tests/*.{mjs,cjs}'",
+    "build:studio": "tsc -p studio && esbuild studio/index.tsx --bundle --format=esm --target=es2022 --outdir=enterprise/static/workbench --minify --legal-comments=linked"
   },
   "devDependencies": {
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7",
+    "@xyflow/react": "12.12.1",
+    "esbuild": "0.25.12",
+    "lucide-react": "0.468.0",
     "playwright": "1.56.1",
-    "prettier": "3.6.2"
+    "prettier": "3.6.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "typescript": "5.9.3",
+    "zustand": "5.0.15"
   }
 }
