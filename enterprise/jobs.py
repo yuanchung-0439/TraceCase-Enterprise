@@ -18,14 +18,44 @@ from .ledger import Rejected, document, jobs, record
 
 
 def transform(text, find, replacement):
-    matches = text.count(find)
-    if not matches or find == replacement:
-        raise Rejected("沒有需要替換的內容", 422)
-    if len(text) + matches * (len(replacement) - len(find)) > 256 * 1024:
-        raise Rejected("編輯結果過大", 422)
-    expected = text.replace(find, replacement)
-    if not expected.strip() or len(expected.encode()) > 256 * 1024:
-        raise Rejected("編輯結果空白或過大", 422)
+    return pipeline(text, [dict(op="replace", find=find, value=replacement)])
+
+
+def simulate(text, steps):
+    from .policies import Step
+
+    if not 1 <= len(steps) <= 8:
+        raise Rejected("模組數量不符", 422)
+    source = text
+    changes = []
+    for i, raw in enumerate(steps, 1):
+        step = Step.model_validate(raw)
+        before = text
+        if step.op == "replace":
+            matches = text.count(step.find)
+            if not matches:
+                raise Rejected(f"第 {i} 步找不到要替換的文字", 422)
+            if len(text) + matches * (len(step.value) - len(step.find)) > 262144:
+                raise Rejected("編輯結果過大", 422)
+            text = text.replace(step.find, step.value)
+        elif step.op == "trim":
+            text = text.strip()
+        elif step.op == "append":
+            text += "\n" + step.value
+        elif step.op == "uppercase":
+            text = text.upper()
+        elif step.op == "lowercase":
+            text = text.lower()
+        if not text.strip() or len(text.encode()) > 262144:
+            raise Rejected(f"第 {i} 步結果空白或超過 256 KiB", 422)
+        changes.append(dict(op=step.op, changed=text != before))
+    if source == text:
+        raise Rejected("流程未變更文件", 422)
+    return text, changes
+
+
+def pipeline(text, steps):
+    expected, _ = simulate(text, steps)
     with tempfile.TemporaryDirectory() as tmp:
         try:
             result = subprocess.run(
@@ -41,7 +71,7 @@ def transform(text, find, replacement):
                     "LANGFLOW_DO_NOT_TRACK": "true",
                     "PYTHONUTF8": "1",
                 },
-                input=json.dumps(dict(text=text, find=find, replacement=replacement)),
+                input=json.dumps(dict(text=text, steps=steps)),
                 text=True,
                 capture_output=True,
                 timeout=60,
@@ -97,6 +127,32 @@ class Scheduler:
         self.ledger = ledger
         self.roles = roles
 
+    def preview(self, user, key, doc, version):
+        from .policies import policy_route, Policy
+
+        with self.ledger.write() as db:
+            row = document(db, doc, editing=True)
+            if row.owner != user:
+                raise Rejected("限擁有者試算", 403)
+            if row.version != version:
+                raise Rejected("版本已更新")
+            if not row.name.lower().endswith((".txt", ".csv")):
+                raise Rejected("僅支援 TXT、CSV", 422)
+            spec, route = policy_route(db, user, key, doc, version)
+            Policy.model_validate(spec).inspect()
+            body, reason = self.ledger.read_version(db, doc, version)
+            if reason or len(body) > 262144:
+                raise Rejected("原檔驗證失敗或超過 256 KiB", 422)
+            steps = spec.get("steps") or [
+                dict(op="replace", find=spec["find"], value=spec["replacement"])
+            ]
+            try:
+                output, changes = simulate(body.decode("utf8"), steps)
+            except UnicodeDecodeError:
+                raise Rejected("請使用 UTF-8 文件", 422) from None
+            record(db, user, "edit.preview", doc, version, reason=str(key))
+            return dict(route=route, changes=changes, size=len(output.encode()))
+
     def schedule(
         self,
         user,
@@ -126,15 +182,21 @@ class Scheduler:
                 raise Rejected("版本已更新")
             if not row.name.lower().endswith((".txt", ".csv")):
                 raise Rejected("僅支援 TXT、CSV", 422)
+            steps = None
             state = "queued"
             if policy is not None:
                 from .policies import policy_route
 
                 spec, route = policy_route(db, user, policy, doc, version)
-                find, replacement = spec["find"], spec["replacement"]
+                from .policies import Policy
+
+                Policy.model_validate(spec).inspect()
+                steps = spec.get("steps")
+                find, replacement = spec.get("find", ""), spec.get("replacement", "")
                 if route == "review":
                     state = "review"
-            check_edit(find, replacement)
+            else:
+                check_edit(find, replacement)
             if db.scalar(
                 select(jobs.c.id).where(
                     jobs.c.doc == doc,
@@ -152,6 +214,7 @@ class Scheduler:
                     state=state,
                     params={
                         "policy": policy,
+                        "steps": steps,
                         "find": find,
                         "replacement": replacement,
                         "repeat": repeat,
@@ -290,8 +353,14 @@ class Scheduler:
 
             with self.ledger.engine.connect() as db:
                 policy = current(db)[1]
-            check_edit(find, replacement, policy=policy)
-            output = transform(source, find, replacement)
+            steps = row.params.get("steps")
+            if steps:
+                for step in steps:
+                    check_edit(step.get("find"), step.get("value"), policy=policy)
+                output = pipeline(source, steps)
+            else:
+                check_edit(find, replacement, policy=policy)
+                output = transform(source, find, replacement)
             if self.directory:
                 self.directory.sync()
                 if self.roles.get(row.actor) != "employee":

@@ -104,6 +104,9 @@ function save(name, blob) {
 const desk = operations({ api, save, labels });
 function clear() {
   desk.clear();
+  $("#changePass").hidden = true;
+  $("#credentials").close();
+  $("#updatePassword").reset();
   $("#toolbox").replaceChildren();
   resetCatalog();
   token = "";
@@ -122,6 +125,7 @@ async function refresh() {
   const staff = role === "employee";
   $("#login").hidden = true;
   $("#logout").hidden = config.demo;
+  $("#changePass").hidden = !config.password;
   $("#workspace").hidden = false;
   $("#upload").hidden = !staff;
   $("#label").textContent = "受限文件　/　" + user;
@@ -408,17 +412,49 @@ async function publish(file) {
 }
 async function init() {
   config = await fetch("/api/config").then((r) => r.json());
-  $("#env").textContent = config.production
-    ? "企業環境 · 組織登入"
-    : config.demo
-      ? "演練庫 · 可切換角色，限合成資料"
-      : config.directory
-        ? "企業權杖"
-        : "個人金鑰模式";
-  if (config.directory) {
+  $("#env").textContent = config.demo
+    ? "演練庫 · 可切換角色，限合成資料"
+    : config.password
+      ? "帳號密碼登入"
+      : "企業身分服務";
+  if (!config.password) {
+    $("#usernameLabel").hidden = true;
+    $("#login [name=username]").disabled = true;
     $("#login p").textContent = "請輸入企業身分服務核發的 API 存取權杖。";
-    $("#login input").placeholder = "存取權杖";
+    $("#passwordLabel").textContent = "存取權杖";
+    const input = $("#login [name=password]");
+    input.removeAttribute("maxlength");
+    input.placeholder = "存取權杖";
+    input.autocomplete = "off";
   }
+  const dialog = $("#credentials"),
+    change = $("#updatePassword");
+  $("#changePass").onclick = () => {
+    change.querySelector("p[role]").textContent = "";
+    dialog.showModal();
+  };
+  dialog.onclose = () => change.reset();
+  change.querySelector("button[type=button]").onclick = () => dialog.close();
+  change.onsubmit = async (e) => {
+    e.preventDefault();
+    const { current, password, confirm } = Object.fromEntries(
+      new FormData(change),
+    );
+    const warning = change.querySelector("p[role]");
+    if (password !== confirm) {
+      warning.textContent = "兩次輸入的新密碼不符";
+      return;
+    }
+    try {
+      await api("auth/password", { current, password });
+      config.session = false;
+      clear();
+      message("密碼已更新，請重新登入。");
+    } catch (err) {
+      if (dialog.open) warning.textContent = err.message;
+      else message(err.message);
+    }
+  };
   $("#refresh").onclick = refresh;
   $("#identity").hidden = !config.demo;
   $("#identity").onchange = () => {
@@ -435,16 +471,27 @@ async function init() {
   }
   $("#logout").onclick = async () => {
     if (config.session) {
-      await api("sso/logout", {});
+      await api(config.password ? "auth/logout" : "sso/logout", {});
       config.session = false;
     }
     clear();
   };
   $("#login").onsubmit = async (e) => {
     e.preventDefault();
-    token = $("#login input").value.trim();
-    e.target.reset();
-    await refresh();
+    const { username, password } = Object.fromEntries(new FormData(e.target));
+    const submit = e.target.querySelector("button");
+    submit.disabled = true;
+    message();
+    try {
+      if (config.password) {
+        await api("auth/login", { username: username.trim(), password });
+        config.session = true;
+      } else token = password.trim();
+      e.target.reset();
+      await refresh();
+    } finally {
+      submit.disabled = false;
+    }
   };
   $("#upload").onclick = () => {
     versionTarget = null;

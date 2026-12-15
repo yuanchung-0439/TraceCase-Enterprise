@@ -69,12 +69,12 @@ def retry(db, row, reason):
 
 
 def main():
-    from .server import ROLES
+    from .passwords import PasswordDirectory
 
     directory = (
         Directory(Path(os.environ["TRACECASE_DIRECTORY"]))
         if os.getenv("TRACECASE_DIRECTORY")
-        else None
+        else PasswordDirectory()
     )
     bucket = (
         Bucket(os.environ["TRACECASE_BUCKET"])
@@ -97,7 +97,7 @@ def main():
     if directory:
         directory.bind(ledger)
     dispatcher = Dispatcher(ledger, os.environ["TRACECASE_REDIS"])
-    scheduler = Scheduler(ledger, directory.roles if directory else ROLES, directory)
+    scheduler = Scheduler(ledger, directory.roles, directory)
     while True:
         try:
             key = dispatcher.take()

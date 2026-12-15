@@ -1,55 +1,67 @@
-"""Container-side readiness check and interactive local operator login."""
+"""Container readiness and local account provisioning from a trusted terminal."""
 
 import argparse
-import json
 import os
 import sys
-from pathlib import Path
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import ProxyHandler, build_opener
 
-from botocore.exceptions import BotoCoreError, ClientError
+from redis import Redis
+from sqlalchemy import create_engine, text
 
+from .passwords import manage, operator_ledger, prompt
 from .storage import Bucket
 
 ACCOUNTS = {
-    "FIN-17": "文件擁有者",
-    "FIN-18": "同部門員工",
-    "MGR-02": "簽核主管",
-    "SOC-04": "資安分析師",
-    "AUD-01": "稽核覆核人",
+    "FIN-17": ("文件擁有者", "employee"),
+    "FIN-18": ("同部門員工", "employee"),
+    "MGR-02": ("簽核主管", "manager"),
+    "SOC-04": ("資安分析師", "analyst"),
+    "AUD-01": ("稽核覆核人", "reviewer"),
 }
 
 
-def check(keys):
+def check():
+    import json
+
     opener = build_opener(ProxyHandler({}))
-    request = Request(
-        "http://127.0.0.1:8093/api/health",
-        headers={"Authorization": "Bearer " + keys["SOC-04"]},
-    )
-    with opener.open(request, timeout=10) as response:
-        health = json.load(response)
-    if health.get("ok") is not True or health.get("queue") != "redis":
-        raise RuntimeError("PostgreSQL / Redis health check failed")
-    Bucket(os.environ["TRACECASE_BUCKET"])  # HeadBucket with the gateway identity.
+    with opener.open("http://127.0.0.1:8093/api/config", timeout=10) as response:
+        if not json.load(response).get("password"):
+            raise RuntimeError("Expected password login")
+    engine = create_engine(os.environ["TRACECASE_DATABASE_URL"])
+    with engine.connect() as db:
+        db.execute(text("SELECT 1"))
+    engine.dispose()
+    with Redis.from_url(os.environ["TRACECASE_REDIS"], socket_timeout=5) as client:
+        if not client.ping():
+            raise RuntimeError("Redis offline")
+    Bucket(os.environ["TRACECASE_BUCKET"])
 
 
-def show_login(keys):
+def show_login():
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        raise RuntimeError("Open an interactive terminal to select a login.")
-    print("\n請選擇要顯示的個人金鑰，只在自己的電腦操作。")
-    for number, (actor, role) in enumerate(ACCOUNTS.items(), 1):
-        print(f"  {number}   {actor}  {role}")
+        raise RuntimeError("請使用互動式終端機")
+    ledger = operator_ledger()
+    print("首次使用請建立密碼，已有密碼可直接到瀏覽器登入。重設後所有舊登入失效。")
+    for number, (actor, (label, _)) in enumerate(ACCOUNTS.items(), 1):
+        print(f"  {number}   {actor}  {label}")
     while True:
-        answer = input("輸入 1–5，直接按 Enter 離開，服務會繼續運行。 ").strip()
+        answer = input("選擇建立或重設密碼的帳號，直接按 Enter 離開。 ").strip()
         if not answer:
             return
-        if answer in ("1", "2", "3", "4", "5"):
-            actor = tuple(ACCOUNTS)[int(answer) - 1]
-            print(
-                f"\n{actor}　只複製下一行到登入欄位，請勿分享或截圖。\n{keys[actor]}\n"
+        if answer not in ("1", "2", "3", "4", "5"):
+            continue
+        actor = tuple(ACCOUNTS)[int(answer) - 1]
+        try:
+            manage(
+                ledger,
+                actor,
+                password=prompt(),
+                role=ACCOUNTS[actor][1],
+                unit="finance",
             )
-        else:
-            print("請輸入清單上的數字。")
+            print(f"已設定 {actor}，請用此帳號與新密碼登入。")
+        except ValueError as e:
+            print(e)
 
 
 def main():
@@ -57,24 +69,14 @@ def main():
     parser.add_argument("action", choices=["check", "login"])
     action = parser.parse_args().action
     try:
-        keys = json.loads(Path("data/credentials.json").read_text())
-        if not all(keys.get(actor) for actor in ACCOUNTS):
-            raise RuntimeError("Missing local accounts")
         if action == "check":
-            check(keys)
+            check()
             print("Gateway / PostgreSQL / Redis / MinIO OK")
         else:
-            show_login(keys)
+            show_login()
     except (EOFError, KeyboardInterrupt):
         return
-    except (
-        KeyError,
-        ValueError,
-        RuntimeError,
-        OSError,
-        ClientError,
-        BotoCoreError,
-    ) as exc:
+    except Exception as exc:
         raise SystemExit(
             f"TraceCase {action} failed ({type(exc).__name__}). See docs/deploy.md."
         ) from None

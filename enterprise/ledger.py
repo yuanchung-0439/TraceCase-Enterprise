@@ -29,6 +29,17 @@ from .screen import SECRETS, normalize, instruction
 
 meta = MetaData()
 environment = Table("tc_environment", meta, Column("name", String, primary_key=True))
+accounts = Table(
+    "tc_password_accounts",
+    meta,
+    Column("name", String, primary_key=True),
+    Column("role", String, nullable=False),
+    Column("unit", String, nullable=False),
+    Column("active", Boolean, nullable=False),
+    Column("salt", LargeBinary, nullable=False),
+    Column("digest", LargeBinary, nullable=False),
+    Column("revision", String, nullable=False),
+)
 bindings = Table(
     "tc_directory",
     meta,

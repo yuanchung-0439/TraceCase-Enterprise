@@ -11,7 +11,7 @@ import jwt
 from fastapi import HTTPException
 
 from sqlalchemy import select, update, delete, or_
-from .ledger import bindings, grants, docs, jobs, requests, record
+from .ledger import accounts, bindings, grants, docs, jobs, requests, record
 from .policies import delegates
 from .sso import BrowserLogin, tls_context
 
@@ -65,6 +65,8 @@ def reconcile(ledger, directory):
         for sub, a in directory.accounts.items()
     }
     with ledger.write() as db:
+        if db.scalar(select(accounts.c.name).limit(1)):
+            raise ValueError("帳密資料庫不能切換至企業目錄")
         rows = db.execute(select(bindings).with_for_update()).mappings().all()
         seen = {row.subject: row.account for row in rows}
         for row in rows:

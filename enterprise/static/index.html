@@ -25,20 +25,71 @@
         <option value="SOC-04">SOC-04　資安分析師</option>
         <option value="AUD-01">AUD-01　稽核覆核人</option>
       </select>
+      <button id="changePass" hidden>修改密碼</button>
       <button id="logout" hidden>登出</button>
     </div>
   </header>
   <main class="wrap">
-    <form id="login" class="panel" hidden>
-      <h2>登入受管文件中心</h2>
-      <p>請使用個人存取金鑰，金鑰僅保留在頁面記憶體中。</p>
-      <input
-        type="password"
-        required
-        placeholder="個人存取金鑰"
-        autocomplete="off"
-      /><button class="primary">登入</button>
+    <form method="post" id="login" class="panel" hidden>
+      <small>TRACECASE　/　ENTERPRISE</small>
+      <h2>登入文件中心</h2>
+      <p>請輸入管理員配發的帳號與密碼。</p>
+      <label id="usernameLabel"
+        >帳號<input
+          name="username"
+          autocomplete="username"
+          required
+          maxlength="64"
+          placeholder="員工帳號"
+      /></label>
+      <label
+        ><span id="passwordLabel">密碼</span
+        ><input
+          name="password"
+          required
+          type="password"
+          maxlength="128"
+          autocomplete="current-password"
+          placeholder="輸入密碼"
+      /></label>
+      <button class="primary">登入</button>
     </form>
+    <dialog id="credentials">
+      <form method="post" id="updatePassword">
+        <h2>修改密碼</h2>
+        <p>修改後所有裝置都需要重新登入。</p>
+        <label
+          >目前密碼<input
+            type="password"
+            name="current"
+            autocomplete="current-password"
+            required
+            maxlength="128"
+        /></label>
+        <label
+          >新密碼<input
+            type="password"
+            name="password"
+            autocomplete="new-password"
+            minlength="12"
+            maxlength="128"
+            required
+            placeholder="至少 12 字"
+        /></label>
+        <label
+          >再次輸入新密碼<input
+            type="password"
+            name="confirm"
+            autocomplete="new-password"
+            required
+        /></label>
+        <p role="alert"></p>
+        <div class="line">
+          <button type="button">取消</button
+          ><button class="primary">儲存並登出</button>
+        </div>
+      </form>
+    </dialog>
     <div id="message" role="status" hidden></div>
     <section id="workspace" hidden>
       <div class="line intro">

@@ -1,7 +1,6 @@
 """Single-gateway document application. Use one worker so pending transfers can be reconciled on restart."""
 
 import argparse
-import json
 import os
 import secrets
 import time
@@ -35,6 +34,7 @@ from .assistant import suggest
 from .cases import Docket
 from .catalog import label, log_request, recent, search
 from .identity import Directory
+from .passwords import PasswordDirectory, Login, ChangePassword
 from .jobs import Scheduler
 from .ledger import Ledger, Rejected
 from .query import execute, plan
@@ -172,7 +172,14 @@ class OriginBoundary:
             if (
                 not size.isdecimal()
                 or len(size) > 9
-                or int(size) > (MAX if request.url.path == "/api/documents" else 4096)
+                or int(size)
+                > (
+                    MAX
+                    if request.url.path == "/api/documents"
+                    else 16384
+                    if request.url.path == "/api/flows"
+                    else 4096
+                )
             ):
                 return await JSONResponse({"detail": "請求大小無效"}, 413)(
                     scope, receive, send
@@ -214,35 +221,24 @@ def make_app(
     url,
     *,
     demo=False,
-    tokens=None,
     model=None,
     key=None,
     bucket=None,
     directory=None,
     embedding=None,
 ):
-    deployment.validate(demo, directory, url, bucket, key)
-    if directory and (demo or tokens):
+    if demo and directory:
         raise ValueError("身分來源須互斥")
+    if not demo and not directory:
+        directory = PasswordDirectory()
+    local = directory if isinstance(directory, PasswordDirectory) else None
+    deployment.validate(demo, directory, url, bucket, key)
     roles = directory.roles if directory else ROLES
     browser = directory.browser if directory else None
-    if (
-        not demo
-        and not directory
-        and (
-            not tokens
-            or set(tokens) != set(ROLES)
-            or len(set(tokens.values())) != len(ROLES)
-            or not all(
-                isinstance(v, str) and len(v) >= 32 and v.isascii()
-                for v in tokens.values()
-            )
-        )
-    ):
-        raise ValueError("請為所有身分設定不同的高熵存取金鑰")
     ledger = Ledger(url, bucket, directory.units if directory else None)
     if directory:
         directory.bind(ledger)
+        deployment.validate_roles(directory)
     docket = Docket(ledger, key or Ed25519PrivateKey.generate())
     ledger.recover()
     scheduler = Scheduler(ledger, roles, directory)
@@ -281,7 +277,7 @@ def make_app(
             telemetry.provider.shutdown()
 
     app = FastAPI(
-        title="TraceCase",
+        title="TraceCase Enterprise",
         version="1.0.0",
         docs_url=None,
         redoc_url=None,
@@ -315,6 +311,11 @@ def make_app(
 
     def authenticate(request: Request):
         auth = request.headers.get("authorization", "")
+        if local:
+            name = local.current(request)
+            if not name:
+                raise HTTPException(401, "請使用帳號密碼登入")
+            return name
         if browser and not auth:
             user = browser.current(request)
             if user:
@@ -322,11 +323,9 @@ def make_app(
         if directory:
             return directory.authenticate(auth)
         for name in roles:
-            if secrets.compare_digest(
-                auth.encode(), ("Bearer " + (name if demo else tokens[name])).encode()
-            ):
+            if secrets.compare_digest(auth.encode(), ("Bearer " + name).encode()):
                 return name
-        raise HTTPException(401, "請提供有效的個人金鑰")
+        raise HTTPException(401, "演練身分無效")
 
     def require(role):
         def check(user=Depends(who)):
@@ -344,15 +343,34 @@ def make_app(
             "demo": demo,
             "production": deployment.production(),
             "model": model,
-            "directory": bool(directory),
+            "directory": bool(directory and not local),
+            "password": bool(local),
             "embedding": embedding,
             "sso": bool(browser),
             "session": bool(
-                browser
+                (local and local.current(request))
+                or browser
                 and request.cookies.get("tc_session")
                 and browser.current(request)
             ),
         }
+
+    def password_provider():
+        if not local:
+            raise HTTPException(404, "未啟用帳密登入")
+        return local
+
+    @app.post("/api/auth/login")
+    def signIn(request: Request, payload: Login):
+        return password_provider().login(request, payload)
+
+    @app.post("/api/auth/logout")
+    def signOut(request: Request, user=Depends(who)):
+        return password_provider().logout(request)
+
+    @app.post("/api/auth/password")
+    def changePassword(request: Request, payload: ChangePassword, user=Depends(who)):
+        return password_provider().change(request, user, payload)
 
     def login_provider():
         if directory:
@@ -533,10 +551,12 @@ def make_app(
 
     @app.post("/api/flows")
     def design(payload: policies.Policy, user=require("employee")):
-        security.check_edit(payload.name, payload.find, payload.replacement)
+        payload.inspect()
         with ledger.write() as db:
             key = db.execute(
-                policies.policies.insert().values(owner=user, spec=payload.model_dump())
+                policies.policies.insert().values(
+                    owner=user, spec=payload.model_dump(exclude_none=True)
+                )
             ).inserted_primary_key[0]
         return {"id": key}
 
@@ -554,8 +574,20 @@ def make_app(
             ]
 
     @app.post("/api/flows/{key}/{doc}/{version}")
-    def executeFlow(key: int, doc: int, version: int, user=require("employee")):
-        return scheduler.schedule(user, doc, version, "", "", None, policy=key)
+    def executeFlow(
+        key: int,
+        doc: int,
+        version: int,
+        payload: policies.Run | None = None,
+        user=require("employee"),
+    ):
+        return scheduler.schedule(
+            user, doc, version, "", "", payload.due if payload else None, policy=key
+        )
+
+    @app.post("/api/flows/{key}/{doc}/{version}/preview")
+    def previewFlow(key: int, doc: int, version: int, user=require("employee")):
+        return scheduler.preview(user, key, doc, version)
 
     @app.get("/api/inbox")
     def inbox(user=Depends(who)):
@@ -666,11 +698,10 @@ def main():
     parser.add_argument("--embedding")
     parser.add_argument("--port", type=int, default=8093)
     args = parser.parse_args()
-    if deployment.production() and (args.demo or not os.getenv("TRACECASE_DIRECTORY")):
-        parser.error("正式模式禁止演練及金鑰登入，請提供企業目錄")
+    if deployment.production() and args.demo:
+        parser.error("正式模式禁止演練")
     root = Path("data")
     root.mkdir(exist_ok=True)
-    tokens = None
     directory = None
     bucket = None
     if args.demo:
@@ -683,26 +714,6 @@ def main():
             bucket = Bucket(os.environ["TRACECASE_BUCKET"])
         if os.getenv("TRACECASE_DIRECTORY"):
             directory = Directory(Path(os.environ["TRACECASE_DIRECTORY"]))
-        path = root / "credentials.json"
-    if not args.demo and not directory:
-        if not path.exists():
-            with os.fdopen(
-                os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
-            ) as f:
-                json.dump({k: secrets.token_urlsafe(32) for k in ROLES}, f, indent=2)
-        tokens = json.loads(path.read_text())
-        if set(tokens) == set(ROLES) - {"AUD-01"}:
-            tokens["AUD-01"] = secrets.token_urlsafe(32)
-            with os.fdopen(
-                os.open(
-                    root / "credentials.new",
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                    0o600,
-                ),
-                "w",
-            ) as f:
-                json.dump(tokens, f, indent=2)
-            (root / "credentials.new").replace(path)
     signing = root / (
         "production" if deployment.production() else "demo" if args.demo else "gateway"
     )
@@ -711,7 +722,6 @@ def main():
         make_app(
             url,
             demo=args.demo,
-            tokens=tokens,
             model=args.model,
             embedding=args.embedding,
             key=signing_key(signing),

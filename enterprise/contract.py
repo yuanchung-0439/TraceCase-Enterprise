@@ -7,6 +7,9 @@ from pathlib import Path
 from .server import make_app
 
 ENDPOINTS = {
+    "signIn": ("public", "以帳密登入及設定 JWT Cookie", "user:str expires:int"),
+    "signOut": ("authenticated", "撤銷目前 JWT", "ok:bool"),
+    "changePassword": ("authenticated", "更新密碼並撤銷全部登入", "ok:bool"),
     "policyHistory": (
         "analyst,reviewer",
         "防護策略與服務狀態",
@@ -51,6 +54,7 @@ ENDPOINTS = {
     "answer": ("employee", "跨文件引用與摘要", "mode:str citations:list"),
     "design": ("employee", "儲存條件流程", "id:int"),
     "flows": ("employee", "取得流程", "[id:int spec:dict]"),
+    "previewFlow": ("employee", "試算變更與分流", "route:str changes:list size:int"),
     "executeFlow": ("employee", "執行指定版本流程", "id:int state:str due:int"),
     "inbox": ("authenticated", "覆核佇列", "reviews:list delegations:list"),
     "resolve": ("authenticated", "處理編輯簽核", "state:str"),
@@ -64,7 +68,7 @@ ENDPOINTS = {
     "config": (
         "public",
         "取得登入方式及模型",
-        "demo:bool production:bool model:str? directory:bool embedding:str? sso:bool session:bool",
+        "demo:bool production:bool model:str? directory:bool embedding:str? sso:bool password:bool session:bool",
     ),
     "workspace": (
         "authenticated",
@@ -162,7 +166,12 @@ def contract():
         "in": "cookie",
         "name": "tc_session",
     }
-    spec["security"] = [{"access": []}, {"browser": []}]
+    spec["components"]["securitySchemes"]["passwordJWT"] = {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "tc_jwt",
+    }
+    spec["security"] = [{"access": []}, {"browser": []}, {"passwordJWT": []}]
     binary = {
         "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
     }
@@ -175,6 +184,17 @@ def contract():
             operation.update(operationId=key, summary=summary, tags=roles.split(","))
             if roles == "public":
                 operation["security"] = []
+            if key in ("signIn", "signOut", "changePassword"):
+                operation["parameters"] = [
+                    {
+                        "name": "X-TraceCase",
+                        "in": "header",
+                        "required": True,
+                        "schema": {"type": "string", "enum": ["1"]},
+                    }
+                ]
+                if key != "signIn":
+                    operation["security"] = [{"passwordJWT": []}]
             if key == "publish":
                 operation["requestBody"] = {"required": True, "content": binary}
             responses = operation["responses"]
@@ -197,6 +217,8 @@ def contract():
                 code if key not in ("authorize", "callback") else "303"
             ].setdefault("headers", {})["X-Request-ID"] = {"schema": {"type": "string"}}
             if key in (
+                "signIn",
+                "changePassword",
                 "lookup",
                 "indexing",
                 "answer",
@@ -204,7 +226,11 @@ def contract():
                 "review",
                 "trialPolicy",
             ):
-                responses["429"] = {"description": "模型使用量或同時執行數達上限"}
+                responses["429"] = {
+                    "description": "登入驗證次數或並行數達上限"
+                    if key in ("signIn", "changePassword")
+                    else "模型使用量或同時執行數達上限"
+                }
             for status, reason in {
                 "401": "未登入",
                 "403": "拒絕存取",

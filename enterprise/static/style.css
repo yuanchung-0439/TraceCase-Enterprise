@@ -533,18 +533,6 @@ summary {
   border-radius: 10px;
   overflow: hidden;
 }
-#pipeline .viewport {
-  height: 300px;
-}
-#pipeline .review {
-  border-color: #c1871c;
-}
-#pipeline .deny {
-  border-color: #c25d4b;
-}
-#pipeline .run {
-  border-color: #0b896d;
-}
 .guard-head {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -760,5 +748,191 @@ summary {
   }
   .link-row > * {
     width: 100% !important;
+  }
+}
+
+#login,
+#credentials {
+  max-width: min(410px, 100%);
+  padding: 32px;
+  border: 1px solid #d4e0ea;
+  border-radius: 16px;
+  color: #182f45;
+  box-shadow: 0 14px 44px #1535530d;
+}
+#credentials::backdrop {
+  background: #12294270;
+}
+#login {
+  margin: clamp(30px, 9vh, 108px) auto 24px;
+}
+#login small {
+  color: #087369;
+  font: bold 11px system-ui;
+  letter-spacing: 1.5px;
+}
+#login h2 {
+  margin: 8px 0;
+  font-size: 24px;
+}
+#login input,
+#credentials input,
+#login button {
+  display: block;
+  width: 100%;
+  margin: 6px 0 16px;
+  padding: 12px;
+}
+#login button {
+  margin: 22px 0 0;
+  font-weight: bold;
+}
+#credentials p[role] {
+  color: #a3462c;
+}
+
+.studio-title {
+  justify-content: space-between;
+}
+.studio-title h2,
+.studio h3 {
+  margin: 0;
+}
+.studio {
+  display: grid;
+  grid-template-columns: 225px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.studio aside {
+  padding-top: 14px;
+}
+.palette {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.palette button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: white;
+  cursor: grab;
+  text-align: left;
+  padding: 10px;
+}
+.palette b {
+  background: #e3f5f0;
+  color: #057161;
+  border-radius: 7px;
+  width: 32px;
+  line-height: 32px;
+  text-align: center;
+}
+.palette span,
+.step-actions {
+  margin-left: auto;
+}
+.palette button:hover {
+  background: #f2fcf8;
+  border-color: #058a75;
+}
+#pipeline {
+  margin: 0;
+  padding: 22px clamp(12px, 4vw, 58px);
+}
+.flow-card {
+  border: 1px solid #cddce7;
+  border-left: 4px solid #537fc0;
+  background: white;
+  border-radius: 10px;
+  padding: 14px 16px;
+  box-shadow: 0 3px 7px #193e5510;
+}
+.flow-card.source {
+  border-left-color: #b7791f;
+}
+.flow-card.output {
+  border-left-color: #088671;
+}
+.flow-card .line + .line,
+.flow-card .line + input,
+.flow-card.source .line,
+.flow-card small {
+  margin-top: 9px;
+}
+.flow-card .line {
+  gap: 8px;
+}
+.flow-card select,
+.flow-card input {
+  padding: 7px 9px;
+}
+.step-actions button,
+.flow-card .grip {
+  padding: 3px 9px;
+  margin-left: 4px;
+  border-color: transparent;
+  font-size: 16px;
+}
+.flow-card .grip {
+  margin-left: 0;
+  background: #edf3fa;
+  cursor: grab;
+}
+.flow-gap {
+  height: 30px;
+  text-align: center;
+  color: #638199;
+  font-weight: bold;
+  line-height: 30px;
+  border-radius: 6px;
+}
+.flow-gap:only-child {
+  height: 80px;
+  line-height: 80px;
+}
+.dragging .flow-gap {
+  background: #d8f2ef9c;
+}
+.dragging .target {
+  background: #087369;
+  color: white;
+}
+.save-bar {
+  margin: 15px 0;
+  color: #567087;
+  font-size: 13px;
+}
+#runFlow {
+  border-top: 1px solid #d5e2ea;
+}
+#runFlow select {
+  max-width: min(340px, 100%);
+  flex: 1;
+  min-width: 160px;
+}
+#flowState {
+  font-weight: 600;
+  margin-top: 15px;
+  color: #11665c;
+}
+@media (max-width: 840px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .palette {
+    grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+  }
+  .palette button {
+    gap: 5px;
+    font-size: 13px;
+  }
+  .flow-card {
+    padding: 10px;
+  }
+  .flow-card .line input,
+  .flow-card .line label {
+    flex-basis: 100%;
   }
 }

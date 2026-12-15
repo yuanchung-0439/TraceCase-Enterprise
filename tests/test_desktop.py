@@ -13,9 +13,6 @@ from enterprise import desktop
 
 
 class Launcher(unittest.TestCase):
-    def setUp(self):
-        self.keys = {name: "test-key-" + name for name in desktop.ACCOUNTS}
-
     @unittest.skipUnless(shutil.which("sh") and os.name == "posix", "POSIX staging")
     def test_staged_build_contains_gateway_imports(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -53,31 +50,48 @@ test ! -d data
             patch("sys.stdin.isatty", return_value=False),
             self.assertRaises(RuntimeError),
         ):
-            desktop.show_login(self.keys)
+            desktop.show_login()
 
-    def test_only_selected_key_is_shown(self):
+    def test_password_set_for_selected_account_only(self):
         with (
             patch("sys.stdout", new_callable=io.StringIO) as output,
             patch("sys.stdout.isatty", return_value=True),
             patch("sys.stdin.isatty", return_value=True),
             patch("builtins.input", side_effect=["0", "4", ""]),
+            patch("enterprise.desktop.operator_ledger", return_value="ledger"),
+            patch("enterprise.desktop.prompt", return_value="not-printed-here"),
+            patch("enterprise.desktop.manage") as manage,
         ):
-            desktop.show_login(self.keys)
-        for name, token in self.keys.items():
-            self.assertEqual(token in output.getvalue(), name == "SOC-04")
+            desktop.show_login()
+        manage.assert_called_once_with(
+            "ledger",
+            "SOC-04",
+            password="not-printed-here",
+            role="analyst",
+            unit="finance",
+        )
+        self.assertNotIn("not-printed-here", output.getvalue())
 
     def test_health_requires_redis_and_bucket(self):
         with (
             patch("enterprise.desktop.build_opener") as opener,
+            patch("enterprise.desktop.create_engine"),
+            patch("enterprise.desktop.Redis.from_url") as redis,
             patch("enterprise.desktop.Bucket") as bucket,
-            patch.dict("os.environ", TRACECASE_BUCKET="test"),
+            patch.dict(
+                "os.environ",
+                TRACECASE_DATABASE_URL="db",
+                TRACECASE_REDIS="redis",
+                TRACECASE_BUCKET="test",
+            ),
         ):
             response = opener.return_value.open.return_value.__enter__.return_value
-            for body in ['{"ok":false,"queue":"redis"}', '{"ok":true,"queue":"local"}']:
-                response.read.return_value = body
-                with self.assertRaises(RuntimeError):
-                    desktop.check(self.keys)
+            response.read.return_value = '{"password":true}'
+            ping = redis.return_value.__enter__.return_value.ping
+            ping.return_value = False
+            with self.assertRaises(RuntimeError):
+                desktop.check()
             bucket.assert_not_called()
-            response.read.return_value = '{"ok":true,"queue":"redis"}'
-            desktop.check(self.keys)
+            ping.return_value = True
+            desktop.check()
             bucket.assert_called_once_with("test")

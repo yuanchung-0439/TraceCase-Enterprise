@@ -3,7 +3,7 @@
 import time
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from sqlalchemy import JSON, Column, Integer, String, Table, select, update
 
 from .ledger import Rejected, document, jobs, meta, record, scans
@@ -26,13 +26,54 @@ delegates = Table(
 )
 
 
+class Step(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["replace", "append", "trim", "uppercase", "lowercase"]
+    find: str = Field(default="", max_length=100)
+    value: str = Field(default="", max_length=200)
+
+    @model_validator(mode="after")
+    def arguments(self):
+        if self.op == "replace":
+            if not self.find or self.find == self.value:
+                raise ValueError("請指定相異的替換文字")
+        elif self.find or (
+            not self.value.strip() if self.op == "append" else self.value
+        ):
+            raise ValueError("模組參數不符")
+        return self
+
+
 class Policy(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=60, pattern=r"^\S")
     level: Literal["L1", "L2", "L3", "L4", "L5"]
     match: Literal["review", "deny", "run"]
     otherwise: Literal["review", "deny", "run"]
-    find: str = Field(min_length=1, max_length=100)
-    replacement: str = Field(max_length=200)
+    find: str | None = Field(default=None, min_length=1, max_length=100)
+    replacement: str | None = Field(default=None, max_length=200)
+    steps: list[Step] | None = Field(default=None, min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def validate_pipeline(self):
+        if self.steps is None:
+            if not self.find or self.replacement is None:
+                raise ValueError("缺少模組")
+        elif self.find is not None or self.replacement is not None:
+            raise ValueError("不可混用兩種流程格式")
+        return self
+
+    def inspect(self, policy=None):
+        from .security import check_edit
+
+        check_edit(self.name, self.find, self.replacement, policy=policy)
+        for step in self.steps or []:
+            check_edit(step.find, step.value, policy=policy)
+
+
+class Run(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    due: int | None = Field(default=None, ge=0)
 
 
 class Delegate(BaseModel):
@@ -123,6 +164,7 @@ def inbox(ledger, user, roles):
                             doc=job.doc,
                             version=job.version,
                             actor=job.actor,
+                            steps=job.params.get("steps"),
                             find=job.params["find"],
                             replacement=job.params["replacement"],
                         )

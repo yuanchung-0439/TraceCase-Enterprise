@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import update
 from enterprise import assistant
 from enterprise.ledger import files, requests
-from enterprise.server import Delivery, ROLES, make_app
+from enterprise.server import Delivery, make_app
 
 
 class Gateway(unittest.TestCase):
@@ -39,20 +39,17 @@ class Gateway(unittest.TestCase):
             200,
         )
 
-    def test_key_mode_rejects_demo_identity(self):
-        keys = {user: secrets.token_hex(32) for user in ROLES}
-        app = make_app(str(self.ledger.engine.url), tokens=keys)
+    def test_password_mode_rejects_demo_and_legacy_keys(self):
+        app = make_app(str(self.ledger.engine.url))
         self.addCleanup(app.state.ledger.engine.dispose)
         client = TestClient(app, base_url="http://localhost")
-        self.assertEqual(
-            client.get("/api/workspace", headers=self.worker).status_code, 401
-        )
-        self.assertEqual(
-            client.get(
-                "/api/workspace", headers={"Authorization": "Bearer " + keys["FIN-17"]}
-            ).json()["role"],
-            "employee",
-        )
+        for token in ["FIN-17", secrets.token_hex(32)]:
+            self.assertEqual(
+                client.get(
+                    "/api/workspace", headers={"Authorization": "Bearer " + token}
+                ).status_code,
+                401,
+            )
 
     def test_roles_and_owner(self):
         self.assertEqual(

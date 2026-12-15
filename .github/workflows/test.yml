@@ -54,6 +54,8 @@ jobs:
             docs/performance/governance.json
       - run: npm ci --ignore-scripts && npm test
       - run: google-chrome --version
+      - name: Verify JWT sign-in and password rotation
+        run: BROWSER_CHANNEL=chrome node tests/password.cjs
       - name: Validate the enterprise design walkthrough
         run: BROWSER_CHANNEL=chrome node tests/enterprise.cjs
       - name: Run browser investigation against a fresh case database

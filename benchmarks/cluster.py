@@ -19,7 +19,28 @@ from enterprise import security
 from enterprise.storage import Bucket
 
 base = "http://127.0.0.1:8093/api/"
-credentials = json.loads(Path("data/credentials.json").read_text())
+
+
+def session(user):
+    from enterprise.passwords import operator_ledger, manage
+    from enterprise.desktop import ACCOUNTS
+    import secrets
+
+    if user not in sessions:
+        ledger = operator_ledger()
+        password = secrets.token_urlsafe(24)
+        manage(ledger, user, password=password, role=ACCOUNTS[user][1], unit="finance")
+        ledger.engine.dispose()
+        client = httpx.Client(base_url=base, headers={"X-TraceCase": "1"}, timeout=20)
+        client.post(
+            "auth/login", json=dict(username=user, password=password)
+        ).raise_for_status()
+        sessions[user] = client
+    return sessions[user]
+
+
+sessions = {}
+
 engine = create_engine(os.environ["TRACECASE_DATABASE_URL"])
 bucket = Bucket(os.environ["TRACECASE_BUCKET"])
 key = Ed25519PrivateKey.from_private_bytes(
@@ -28,9 +49,8 @@ key = Ed25519PrivateKey.from_private_bytes(
 
 
 def post(route, user="FIN-17", **kwargs):
-    r = httpx.post(
-        base + route,
-        headers={"Authorization": "Bearer " + credentials[user]},
+    r = session(user).post(
+        route,
         timeout=20,
         **kwargs,
     )
@@ -47,9 +67,8 @@ def prepare():
     # Exercise the signed case path as well as raw object recovery.
     post("requests", json=dict(doc=1, version=1, purpose="test", nonce="acceptance-1"))
     post("requests/1/decision", "MGR-02", json={"approve": True})
-    r = httpx.post(
-        base + "requests/1/transfer",
-        headers={"Authorization": "Bearer " + credentials["FIN-17"]},
+    r = session("FIN-17").post(
+        "requests/1/transfer",
         json={},
     )
     assert r.content == b"salary new edition"

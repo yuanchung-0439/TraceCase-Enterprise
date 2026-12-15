@@ -1,14 +1,10 @@
 import { governance, evidence } from "./governance.mjs";
 import { securityPanel } from "./security.mjs";
-import { board, esc, ops } from "./canvas.mjs";
+import { studio, summary } from "./flows.mjs";
+import { esc } from "./canvas.mjs";
 const $ = (s) => document.querySelector(s);
 const choice = (value, label) =>
   `<option value="${esc(value)}">${esc(label)}</option>`;
-const branch = { review: "主管覆核", deny: "停止處理", run: "執行替換" };
-const options = Object.entries(branch)
-  .map(([k, v]) => choice(k, v))
-  .join("");
-Object.assign(ops, { file: "文件版本", level: "敏感等級", ...branch });
 const sections = {
   security: "資安防護中心",
   governance: "防護策略",
@@ -23,9 +19,6 @@ export function toolbox({ api, workspace, refresh, message }) {
   const root = $("#toolbox");
   const { role, documents, user } = workspace;
   const own = documents.filter((d) => d.owner === user && !d.held);
-  const items = own
-    .map((d) => choice(d.id, `#${d.id}　${d.name}　v${d.version}`))
-    .join("");
   const menu = {
     employee: ["library", "answers", "flows", "inbox"],
     manager: ["inbox"],
@@ -41,7 +34,7 @@ export function toolbox({ api, workspace, refresh, message }) {
   const actions = {
     library,
     answers,
-    flows,
+    flows: (box) => studio(box, api, own),
     inbox,
     risk,
     governance: (box) =>
@@ -136,81 +129,10 @@ export function toolbox({ api, workspace, refresh, message }) {
         : "目前沒有足夠依據。";
     };
   }
-  async function flows(box) {
-    const saved = await api("flows");
-    if (!box.isConnected) return;
-    box.innerHTML += `<form id="design"><div class="line"><input required name="name" maxlength="60" placeholder="流程名稱"><label>等級達 <select name="level"><option>L3</option><option>L4</option><option>L2</option><option>L1</option><option>L5</option></select></label><label>命中 <select name="match">${options}</select></label><label>其餘 <select name="otherwise">${options}</select></label></div>
-   <div id="pipeline"></div>
-   <div class="line"><input name="find" required placeholder="尋找文字" maxlength="100"><input name="replacement" placeholder="替換成" maxlength="200"><button class="primary">儲存流程</button></div></form>
-   <p>節點可拖曳。點選分支可切換處理方式。流程會保存替換文字，請勿輸入機密。覆核通過後由 Langflow 執行並重新檢測。</p>
-   <form class="line" id="runFlow"><select required name="key" aria-label="已儲存流程">${saved.map((f) => choice(f.id, "#" + f.id + " " + f.spec.name)).join("")}</select><select required name="doc" aria-label="執行文件">${items}</select><button>執行所選流程</button></form><p id="flowState"></p>`;
-    const form = $("#design");
-    function draw() {
-      const spec = Object.fromEntries(new FormData(form));
-      const nodes = [
-        ["file", "目前版本", 10, 110],
-        ["level", spec.level + " 以上", 260, 110],
-        [spec.match, "命中", 540, 40],
-        [spec.otherwise, "其餘", 540, 180],
-      ].map(([op, value, x, y], i) => ({
-        id: i + 1,
-        x,
-        y,
-        op,
-        value,
-        count: 1,
-      }));
-      board(
-        $("#pipeline"),
-        nodes,
-        [
-          { from: 1, to: 2 },
-          { from: 2, to: 3 },
-          { from: 2, to: 4 },
-        ],
-        true,
-        1,
-        (node) => {
-          const field =
-            form.elements[["", "", "level", "match", "otherwise"][node.id]];
-          if (!field) return;
-          field.selectedIndex =
-            (field.selectedIndex + 1) % field.options.length;
-          draw();
-        },
-      );
-    }
-    form.onchange = draw;
-    draw();
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      await api("flows", Object.fromEntries(new FormData(form)));
-      await show("flows");
-    };
-    const selectFlow = $("#runFlow [name=key]");
-    selectFlow.onchange = () => {
-      const spec = saved.find((f) => f.id === +selectFlow.value)?.spec;
-      if (spec) {
-        for (const [key, value] of Object.entries(spec))
-          form.elements[key].value = value;
-        draw();
-      }
-    };
-    selectFlow.onchange();
-    $("#runFlow").onsubmit = async (e) => {
-      e.preventDefault();
-      const data = Object.fromEntries(new FormData(e.target));
-      const d = own.find((d) => d.id === +data.doc);
-      const result = await api(`flows/${data.key}/${d.id}/${d.version}`, {});
-      if (box.isConnected)
-        $("#flowState").textContent =
-          `任務 #${result.id}　${result.state === "review" ? "待主管覆核" : "已加入排程"}`;
-    };
-  }
   async function inbox(box) {
     const data = await api("inbox");
     if (!box.isConnected) return;
-    box.innerHTML += `${role === "manager" ? `<form class="line" id="delegate"><input name="agent" required placeholder="同部門代理人帳號"><input name="hours" type="number" min="1" max="168" value="8"><button>委派覆核（小時）</button></form>${data.delegations.map((d) => `<div class="fileline">${esc(d.agent)}　至 ${new Date(d.expires * 1000).toISOString()}<button data-agent="${esc(d.agent)}">撤銷</button></div>`).join("")}` : ""}<h3>待處理 · ${data.reviews.length}</h3>${data.reviews.map((j) => `<div class="fileline">#${j.id}　${esc(j.actor)} · DOC-${j.doc} v${j.version}　${esc(j.find)} → ${esc(j.replacement)}<button data-job="${j.id}" value="yes">同意編輯</button><button data-job="${j.id}" value="no">退回</button></div>`).join("")}`;
+    box.innerHTML += `${role === "manager" ? `<form class="line" id="delegate"><input name="agent" required placeholder="同部門代理人帳號"><input name="hours" type="number" min="1" max="168" value="8"><button>委派覆核（小時）</button></form>${data.delegations.map((d) => `<div class="fileline">${esc(d.agent)}　至 ${new Date(d.expires * 1000).toISOString()}<button data-agent="${esc(d.agent)}">撤銷</button></div>`).join("")}` : ""}<h3>待處理 · ${data.reviews.length}</h3>${data.reviews.map((j) => `<div class="fileline">#${j.id}　${esc(j.actor)} · DOC-${j.doc} v${j.version}　${j.steps ? esc(summary(j.steps)) : esc(j.find) + " → " + esc(j.replacement)}<button data-job="${j.id}" value="yes">同意編輯</button><button data-job="${j.id}" value="no">退回</button></div>`).join("")}`;
     if ($("#delegate"))
       $("#delegate").onsubmit = async (e) => {
         e.preventDefault();

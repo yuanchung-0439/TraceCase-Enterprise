@@ -61,12 +61,24 @@ const assert = require("node:assert/strict");
     await p.selectOption("#design [name=otherwise]", "deny");
     await p.fill("#design [name=find]", "財務部");
     await p.fill("#design [name=replacement]", "會計部");
-    assert.equal(await p.locator("#pipeline .node").count(), 4);
-    await p.click("#design button.primary");
+    await p.dragAndDrop("[data-add=trim]", "[data-drop='0']");
+    await p.waitForSelector("#pipeline .step:nth-of-type(4)");
+    await p.click("[data-add=append]");
+    await p.fill("#pipeline [name=value]", "內部文件");
+    await p.dragAndDrop("[data-move='2']", "[data-drop='1']");
+    assert.equal(await p.locator("#pipeline .step").count(), 3);
+    await p.locator("#pipeline .step").nth(1).locator("[name=value]").waitFor();
     await p
-      .locator("#runFlow [name=key] option")
-      .first()
-      .waitFor({ state: "attached" });
+      .locator("#pipeline .step")
+      .nth(1)
+      .locator("[data-shift='1']")
+      .click();
+    await p.locator("#pipeline .step").nth(2).locator("[name=value]").waitFor();
+    await p.click("[data-add=uppercase]");
+    await p.locator("[data-remove]").last().click();
+    assert.equal(await p.locator("#pipeline .step").count(), 3);
+    await p.click("#design button.primary");
+    await p.getByText(/已儲存流程 #/).waitFor();
     const option = p
       .locator("#runFlow [name=doc] option")
       .filter({ hasText: name });
@@ -74,12 +86,15 @@ const assert = require("node:assert/strict");
       "#runFlow [name=doc]",
       await option.getAttribute("value"),
     );
-    await p.click("#runFlow button");
+    await p.click("#simulate");
+    await p.locator("#flowState").filter({ hasText: "追加一行" }).waitFor();
+    await p.click("#runFlow .primary");
     await p.getByText(/任務 #.*待主管覆核/).waitFor();
     if (process.env.SHOTS)
       await p.locator("#toolbox").screenshot({ path: "docs/assets/flows.png" });
     await role("MGR-02", "下載申請簽核");
     await section("inbox");
+    await p.locator(".fileline").filter({ hasText: "追加一行" }).waitFor();
     await p.click("[data-job][value=yes]");
     await p.getByText("待處理 · 0").waitFor();
     await role("FIN-17", "我的文件");

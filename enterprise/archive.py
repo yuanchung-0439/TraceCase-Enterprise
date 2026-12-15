@@ -17,7 +17,7 @@ from sqlalchemy import create_engine, select, text, update
 
 from . import catalog, policies, security
 from .backup import backup, restore
-from .ledger import files, scans, meta
+from .ledger import accounts, files, scans, meta
 from .storage import Bucket
 from .seal import canonical, sign, verify
 
@@ -115,6 +115,8 @@ def recover(source, engine, bucket, public):
         restore(source, path, public)
         stage = create_engine("sqlite:///" + str(path))
         try:
+            # Signed snapshots from the key-based desktop release lack this table.
+            accounts.create(stage, checkfirst=True)
             return copy_data(stage, engine, write=bucket)
         finally:
             stage.dispose()
