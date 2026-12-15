@@ -543,6 +543,7 @@ class Admissions:
                         scans.c.doc == doc, scans.c.version == base
                     )
                 )
+                check(prior, "缺少基底版本檢測紀錄", 409)
                 grade = max(grade, prior["level"])
             grade = max(grade, detected)
             scan.update(level=grade, detected=detected)

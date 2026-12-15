@@ -510,6 +510,8 @@ class Ledger:
                     )
                 )
                 if previous:
+                    if admission and previous["level"] > result["level"]:
+                        raise Rejected("基底版本分級已變更，請重新送審", 409)
                     result["level"] = max(result["level"], previous["level"])
                 if job is not None:
                     intake.check_right(db, doc, base, "preview")

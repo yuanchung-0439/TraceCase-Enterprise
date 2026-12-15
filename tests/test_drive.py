@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
 from enterprise import archive, intake, seal, storage, vault
-from enterprise.ledger import Ledger, previews
+from enterprise.ledger import Ledger, previews, scans
+from enterprise.migrate_storage import migrate
 from enterprise.server import make_app
 
 
@@ -194,6 +195,31 @@ class Drive(unittest.TestCase):
             self.assertIsNone(error)
             with stream:
                 self.assertEqual(stream.read(), content)
+
+    def test_desktop_migration_checks_source_and_destination_before_cutover(self):
+        from unittest.mock import Mock
+
+        bucket = Mock(
+            separate=False, routes={z: (None, z.lower()) for z in storage.ZONES}
+        )
+        bucket.name = "base"
+        self.ledger.bucket = bucket
+        bucket.put.return_value = "versions/legacy"
+        self.upload("L4")
+        bucket.put.return_value = "L4/destination"
+        bucket.read.return_value = b"travel policy"
+        self.assertEqual(migrate(self.ledger), dict(legacy=1, moved=0))
+        bucket.read.side_effect = [b"travel policy", b"corrupt"]
+        with self.assertRaises(ValueError):
+            migrate(self.ledger, True)
+        bucket.remove.assert_not_called()
+        bucket.read.side_effect = None
+        self.assertEqual(migrate(self.ledger, True), dict(legacy=1, moved=1))
+        self.assertEqual(migrate(self.ledger, True), dict(legacy=0, moved=0))
+        bucket.remove.assert_called_once_with("versions/legacy")
+        with self.ledger.engine.connect() as db:
+            self.assertEqual(db.scalar(select(scans.c.object_key)), "L4/destination")
+        self.assertIn("travel", self.call("documents/1/1/reader")["text"])
 
     def test_storage_routes_on_admission_and_withdrawal(self):
         stored = {}
