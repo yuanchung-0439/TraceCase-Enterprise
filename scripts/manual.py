@@ -38,7 +38,7 @@ for i, src in enumerate(sys.argv[1:]):
         if dest.startswith("#"):
             return 'href="#part' + str(i) + '"'
         return (
-            'href="https://github.com/yuanchung-0439/relay-redteam/blob/main/'
+            'href="https://github.com/yuanchung-0439/TraceCase-Enterprise/blob/main/'
             + str(path.relative_to(Path.cwd()))
             + '"'
         )

@@ -1,13 +1,14 @@
 {
-  "at": "2026-12-15T00:41:38.242279+00:00",
+  "at": "2026-12-15T00:59:19.666809+00:00",
+  "auth": "password",
   "checks": [
     "production mode",
     "no demo login",
-    "OIDC / PKCE / replay / owner",
-    "OIDC / PKCE / replay / reader",
-    "OIDC / PKCE / replay / manager",
-    "OIDC / PKCE / replay / analyst",
-    "OIDC / PKCE / replay / reviewer",
+    "JWT / HTTPS / owner",
+    "JWT / HTTPS / reader",
+    "JWT / HTTPS / manager",
+    "JWT / HTTPS / analyst",
+    "JWT / HTTPS / reviewer",
     "cookie CSRF",
     "role isolation",
     "SQL and Redis",
@@ -30,6 +31,8 @@
     "one-time MinIO delivery",
     "replay rejection and evidence",
     "rejected edit preserves original",
+    "Flow preview",
+    "Flow approval",
     "Langflow job",
     "Langflow version publication",
     "policy review and L5 rescan",
@@ -59,5 +62,5 @@
   },
   "model": "qwen3:4b-instruct",
   "embedding": "bge-m3",
-  "elapsed_s": 23.97
+  "elapsed_s": 32.92
 }

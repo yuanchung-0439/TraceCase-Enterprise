@@ -6,7 +6,7 @@
 
 ## 一、建立獨立環境
 
-桌面啟動器保留本機金鑰與合成資料，不能直接轉作企業入口。企業模式使用獨立工作目錄、空白 PostgreSQL 資料庫、專用 Redis 和私有儲存桶。採企業模式初始化的資料庫會留下 tc_environment 標記，後續本機模式拒絕開啟。正式簽章金鑰位於 `data/production/`，應限制檔案權限並獨立備份。請勿共用桌面資料卷或五個測試帳號。
+桌面啟動器提供本機帳號選單與合成資料，不能直接轉作企業入口。企業模式使用獨立工作目錄、空白 PostgreSQL 資料庫、專用 Redis 和私有儲存桶。採企業模式初始化的資料庫會留下 tc_environment 標記，後續本機模式拒絕開啟。正式簽章金鑰位於 `data/production/`，應限制檔案權限並獨立備份。請勿共用桌面資料卷或五個測試帳號。
 
 使用 Python 3.11。系統需提供 file、Tesseract 英文與繁體中文語言包，以及已完成病毒碼更新的 clamd。模型環境與閘道相依套件分開安裝。
 
@@ -20,6 +20,24 @@ install -d -m 700 "$HOME/.tracecase-guard"
 
 ## 二、配置身分與網路
 
+### 帳密與 JWT
+
+在閘道、Worker 及帳號維護終端使用相同的 `TRACECASE_DATABASE_URL`。正式模式設定 `TRACECASE_MODE=production`、`TRACECASE_AUTH=password`、`TRACECASE_ORIGIN`，不設定 `TRACECASE_DIRECTORY`。正式入口必須使用 HTTPS。首次上線前，在受管終端為四種角色建立獨立帳號。以下代碼為示例，密碼由終端機提示輸入。
+
+```sh
+.venv/bin/python -m enterprise.passwords set FIN-17 --role employee --unit finance
+.venv/bin/python -m enterprise.passwords set MGR-02 --role manager --unit finance
+.venv/bin/python -m enterprise.passwords set SOC-04 --role analyst --unit security
+.venv/bin/python -m enterprise.passwords set AUD-01 --role reviewer --unit audit
+.venv/bin/python -m enterprise.passwords list
+```
+
+本機 Python 版使用同一組指令，預設連線到 data/documents.sqlite3。Compose 可透過 `./scripts/stack.sh exec gateway python -m enterprise.passwords list` 操作相同命令。用 `disable FIN-17` 停權，用 `set FIN-17` 重設密碼並重新啟用。既有帳號的角色與單位不可覆寫。停權不會刪除文件，重新啟用不會恢復已撤銷的分享或工作。請限制資料庫與主機終端的管理權限，備份含帳號摘要，還原時須核對帳號與停權狀態。
+
+### 選配企業單點登入
+
+已有外部目錄時保留原設定。帳密資料庫與外部目錄不可混用。此模式設定 `TRACECASE_AUTH=oidc` 並提供下方目錄。兩種模式使用相同的文件安全服務與 HTTPS 要求。
+
 將 [OIDC 範例](../examples/oidc.json) 複製到受保護目錄。替換 issuer、JWKS、授權及交換端點、API audience 和瀏覽器 client ID。把 redirect_uri 設成企業網址加 `/api/sso/callback`。API audience 和瀏覽器 client ID 必須不同。身分提供者只登記精確的 HTTPS 回呼。外部入口保留 Host 和 Origin，TLS 由同機反向代理終止，禁止直接對外開放 8093。代理不得保存授權標頭、Cookie、上傳查詢字串、回呼參數或文件正文。
 
 以 IdP subject 作為 accounts 的鍵。每個員工有唯一 id、unit 和 role，角色為 employee、manager、analyst 或 reviewer。初始目錄需包含四類角色。異動時先建立完整的新檔，再以同檔案系統的原子替換發布。變更帳號會清除舊工作階段，撤銷相關分享、代理、核准與工作。移除人員時保留歷史身分綁定，不重用舊 id。
@@ -28,7 +46,7 @@ install -d -m 700 "$HOME/.tracecase-guard"
 | --- | --- |
 | TRACECASE_MODE | production，同時傳給閘道和 Worker |
 | TRACECASE_ORIGIN | 例如 `https://docs.example.org`，不帶結尾斜線 |
-| TRACECASE_DIRECTORY | 上述目錄 JSON 的絕對路徑 |
+| TRACECASE_DIRECTORY | 僅外部登入使用。上述目錄 JSON 的絕對路徑 |
 | TRACECASE_OIDC_SECRET、TRACECASE_IDP_CA | 依 IdP 設定，機密用戶端密鑰與私有 CA 路徑 |
 | TRACECASE_DATABASE_URL | 專用 `postgresql+psycopg://` 連線字串，限制資料庫權限並啟用 TLS |
 | TRACECASE_REDIS | 專用 Redis 連線字串，遠端使用受保護的連線 |
@@ -56,7 +74,7 @@ export HF_HUB_OFFLINE=1
 
 ## 四、預檢及上線順序
 
-在相同服務環境執行下列命令。預檢檢查身分目錄、公開金鑰、資料庫、Redis、儲存桶、OCR 語言、ClamAV 回應與偵測器狀態。預檢不寫入文件，也不代替真實登入與權限測試。
+在相同服務環境執行下列命令。預檢依模式檢查帳號角色或外部目錄與公開金鑰、資料庫、Redis、儲存桶、OCR 語言、ClamAV 回應與偵測器狀態。預檢不寫入文件，也不代替真實登入與權限測試。
 
 ```sh
 .venv/bin/python -m enterprise.deployment
@@ -74,4 +92,4 @@ export HF_HUB_OFFLINE=1
 | 事件與復原 | 比對 SHA-256、簽章公鑰、傳輸量，從備份復原到隔離環境，確認未用授權失效 |
 | 容量與精度 | 使用組織核准的代表性樣本驗證誤報、漏報、實際併發與長文件等待時間，確認業務可接受後再開放使用 |
 
-若試辦未通過，先停止外部入口和 Worker，保留事件與資料卷，使用受保護備份復原。不要切換到演練或金鑰模式對外服務。此儲存庫的測試未涵蓋企業現場的 TLS、真實 IdP、正式病毒碼、跨主機高可用與災難切換。
+若試辦未通過，先停止外部入口和 Worker，保留事件與資料卷，使用受保護備份復原。不要切換到演練或本機模式對外服務。此儲存庫的測試未涵蓋企業現場的 TLS、真實 IdP、正式病毒碼、跨主機高可用與災難切換。

@@ -55,7 +55,7 @@ def login(client, idp, identity):
     require(client.get(location).status_code == 401, "Callback reuse")
 
 
-def verify(tls, users, folder):
+def verify(tls, users, folder, mode):
     checks = []
 
     def check(name, result):
@@ -78,8 +78,11 @@ def verify(tls, users, folder):
         check(
             "production mode",
             config["production"]
-            and config["directory"]
-            and config["sso"]
+            and (
+                config["directory"] and config["sso"]
+                if mode == "oidc"
+                else config["password"] and not config["sso"]
+            )
             and not config["demo"],
         )
         check(
@@ -106,16 +109,32 @@ def verify(tls, users, folder):
 
         for uid, role in ROLES.items():
             c = client()
-            with httpx.Client(
-                verify=ssl.create_default_context(cafile=str(folder / "dex/cert.pem")),
-                trust_env=False,
-                timeout=15,
-            ) as idp:
-                login(c, idp, users[uid])
+            if mode == "password":
+                response = c.post(
+                    "auth/login",
+                    headers={"X-TraceCase": "1", "Origin": ORIGIN},
+                    json=users[uid],
+                )
+                require(
+                    response.status_code == 200
+                    and any(x.name == "tc_jwt" and x.secure for x in c.cookies.jar)
+                    and "HttpOnly" in response.headers["set-cookie"],
+                    "JWT login",
+                )
+            else:
+                with httpx.Client(
+                    verify=ssl.create_default_context(
+                        cafile=str(folder / "dex/cert.pem")
+                    ),
+                    trust_env=False,
+                    timeout=15,
+                ) as idp:
+                    login(c, idp, users[uid])
             clients[uid] = c
             profile = api(uid, "workspace").json()
             check(
-                "OIDC / PKCE / replay / " + uid,
+                ("OIDC / PKCE / replay / " if mode == "oidc" else "JWT / HTTPS / ")
+                + uid,
                 profile["user"] == uid and profile["role"] == role,
             )
         check(
@@ -333,7 +352,43 @@ def verify(tls, users, folder):
         )
         doc = item["doc"]
         require(not item["held"], "regulations upload")
-        check("Langflow job", edit(doc)["state"] == "completed")
+        flow = api(
+            "owner",
+            "flows",
+            json=dict(
+                name="update",
+                level="L1",
+                match="review",
+                otherwise="deny",
+                steps=[
+                    dict(op="trim"),
+                    dict(op="replace", find="財務部", value="會計部"),
+                ],
+            ),
+        ).json()
+        path = f"flows/{flow['id']}/{doc}/1"
+        preview = api("owner", path + "/preview", json={}).json()
+        check(
+            "Flow preview",
+            preview["route"] == "review" and len(preview["changes"]) == 2,
+        )
+        job = api("owner", path, json={}).json()
+        check(
+            "Flow approval",
+            job["state"] == "review"
+            and api("manager", f"inbox/{job['id']}", json=dict(approve=True)).json()[
+                "state"
+            ]
+            == "queued",
+        )
+
+        def done():
+            row = next(r for r in api("owner", "edits").json() if r["id"] == job["id"])
+            require(row["state"] not in ("failed", "cancelled"), "Langflow job failure")
+            return row["state"] == "completed"
+
+        wait_for("Langflow", done, 120)
+        check("Langflow job", True)
         diff = api("owner", f"documents/{doc}/compare?left=1&right=2").json()
         check("Langflow version publication", diff["lines"] == [2] and diff["changed"])
         proposal = api(
@@ -355,11 +410,12 @@ def verify(tls, users, folder):
             ),
         )
         for name in clients:
-            api(name, "sso/logout", json={})
+            api(name, "sso/logout" if mode == "oidc" else "auth/logout", json={})
             api(name, "workspace", 401)
         check("session revocation", True)
     report = dict(
         at=datetime.now(timezone.utc).isoformat(),
+        auth=mode,
         checks=checks,
         issues=issues,
         services=services,

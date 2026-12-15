@@ -91,8 +91,15 @@ def certificate(folder):
     (folder / "cert.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
 
 
-def configure(folder):
+def configure(folder, mode):
     certificate(folder)
+    (folder / "fixture.ndb").write_text("TraceCaseFixture:0:*:" + MARKER.hex() + "\n")
+    if mode == "password":
+        return {
+            name: dict(username=name, password=secrets.token_urlsafe(24))
+            for name in ROLES
+        }
+    require(mode == "oidc", "驗收身分模式無效")
     dex = folder / "dex"
     dex.mkdir()
     certificate(dex)
@@ -149,7 +156,6 @@ def configure(folder):
         accounts=accounts,
     )
     (folder / "directory.json").write_text(json.dumps(directory))
-    (folder / "fixture.ndb").write_text("TraceCaseFixture:0:*:" + MARKER.hex() + "\n")
     return users
 
 
@@ -241,6 +247,22 @@ def scanner(path, cid):
             thread.join()
 
 
+def provision():
+    from enterprise.passwords import operator_ledger, manage
+
+    ledger = operator_ledger()
+    for name, item in json.load(sys.stdin).items():
+        role = ROLES[name]
+        manage(
+            ledger,
+            name,
+            role=role,
+            unit="finance" if role in ("manager", "employee") else role,
+            password=item["password"],
+        )
+    ledger.engine.dispose()
+
+
 def gateway():
     import uvicorn
     from enterprise.server import make_app
@@ -248,11 +270,13 @@ def gateway():
     from enterprise.storage import Bucket
     from enterprise.seal import signing_key
 
-    folder = Path(os.environ["TRACECASE_DIRECTORY"]).parent
+    folder = Path(os.environ["TC_VERIFY_ROOT"])
     app = make_app(
         os.environ["TRACECASE_DATABASE_URL"],
         key=signing_key(folder),
-        directory=Directory(folder / "directory.json"),
+        directory=Directory(folder / "directory.json")
+        if os.getenv("TRACECASE_DIRECTORY")
+        else None,
         bucket=Bucket(os.environ["TRACECASE_BUCKET"]),
         model=os.environ["TRACECASE_JUDGE"],
         embedding=os.environ["TC_EMBED"],
@@ -273,7 +297,7 @@ def local(path):
     return str(p if p.is_absolute() else ROOT / p)
 
 
-def start(stack, folder, config):
+def start(stack, folder, config, users, mode):
     env = {
         k: v
         for k, v in os.environ.items()
@@ -285,8 +309,8 @@ def start(stack, folder, config):
         no_proxy="127.0.0.1,localhost",
         TRACECASE_MODE="production",
         TRACECASE_ORIGIN=ORIGIN,
-        TRACECASE_DIRECTORY=str(folder / "directory.json"),
-        TRACECASE_IDP_CA=str(folder / "dex/cert.pem"),
+        TC_VERIFY_ROOT=str(folder),
+        TRACECASE_AUTH=mode,
         TRACECASE_BUCKET="acceptance",
         TRACECASE_S3_ENDPOINT="http://127.0.0.1:18900",
         AWS_ACCESS_KEY_ID="tracecase",
@@ -354,8 +378,8 @@ def start(stack, folder, config):
         "none",
         "--entrypoint",
         "/usr/sbin/clamd",
-        "-v",
-        f"{folder}/fixture.ndb:/var/lib/clamav/local.ndb:ro",
+        "--mount",
+        f"type=bind,source={folder}/fixture.ndb,target=/var/lib/clamav/local.ndb,readonly",
         command=["--foreground=true"],
     )
     run(
@@ -388,16 +412,21 @@ def start(stack, folder, config):
         f"{folder}/redis.conf:/test.conf:ro",
         command=["redis-server", "/test.conf"],
     )
-    run(
-        "ghcr.io/dexidp/dex:v2.43.1",
-        "--user",
-        "0",
-        "-p",
-        "127.0.0.1:18556:5556",
-        "-v",
-        f"{folder}/dex:/conf:ro",
-        command=["dex", "serve", "/conf/config.json"],
-    )
+    if mode == "oidc":
+        env.update(
+            TRACECASE_DIRECTORY=str(folder / "directory.json"),
+            TRACECASE_IDP_CA=str(folder / "dex/cert.pem"),
+        )
+        run(
+            "ghcr.io/dexidp/dex:v2.43.1",
+            "--user",
+            "0",
+            "-p",
+            "127.0.0.1:18556:5556",
+            "-v",
+            f"{folder}/dex:/conf:ro",
+            command=["dex", "serve", "/conf/config.json"],
+        )
     stack.enter_context(scanner(folder / "av.sock", av))
 
     def ready():
@@ -437,6 +466,14 @@ def start(stack, folder, config):
         ).strip(),
         flush=True,
     )
+    if mode == "password":
+        subprocess.run(
+            [sys.executable, "-m", "benchmarks.secure", "provision"],
+            env=env,
+            input=json.dumps(users),
+            text=True,
+            check=True,
+        )
     for command in ("enterprise.bootstrap", "enterprise.deployment"):
         subprocess.run([sys.executable, "-m", command], env=env, check=True)
     app = stack.enter_context(
@@ -468,12 +505,13 @@ def run():
         ExitStack() as stack,
     ):
         folder = Path(name)
-        users = configure(folder)
-        tls = start(stack, folder, cfg)
+        mode = "oidc" if sys.argv[1:] == ["--oidc"] else cfg.get("auth", "password")
+        users = configure(folder, mode)
+        tls = start(stack, folder, cfg, users, mode)
         print("HTTPS 閘道與模型已就緒", flush=True)
         from benchmarks.acceptance import verify
 
-        report = verify(tls, users, folder)
+        report = verify(tls, users, folder, mode)
     return report
 
 
@@ -485,8 +523,8 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             sys.exit("本機已有驗收程序執行中")
-        output = DATA / "results.json"
-        if output.exists():
+        output = DATA / ("oidc.json" if sys.argv[1:] == ["--oidc"] else "results.json")
+        if output.name == "results.json" and output.exists():
             output.replace(DATA / "previous.json")
         report = run()
         temp = output.with_suffix(".tmp")
@@ -499,7 +537,9 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["gateway"]:
+    if sys.argv[1:] == ["provision"]:
+        provision()
+    elif sys.argv[1:] == ["gateway"]:
         gateway()
     else:
         main()

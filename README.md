@@ -1,6 +1,6 @@
 ![TraceCase Enterprise · 企業文件管理平台](docs/assets/tracecase.svg)
 
-[![TraceCase CI](https://github.com/yuanchung-0439/relay-redteam/actions/workflows/test.yml/badge.svg)](https://github.com/yuanchung-0439/relay-redteam/actions/workflows/test.yml)
+[![TraceCase CI](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml/badge.svg)](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml)
 ![Python 3.11](https://img.shields.io/badge/Python-3.11-265581)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-087369)
 ![SQLite and PostgreSQL](https://img.shields.io/badge/SQL-SQLite%20%2F%20PostgreSQL-355776)
@@ -24,7 +24,8 @@ flowchart TB
   end
   U & S -->|HTTPS| TLS["企業反向代理"]
   TLS --> G["FastAPI 文件閘道"]
-  G <-->|OIDC + PKCE / JWT| ID["企業 IdP 與身分目錄"]
+  G <-->|帳密與 JWT| AC[("scrypt 摘要、角色與單位")]
+  G <-.->|選配 OIDC + PKCE| ID["企業 IdP 與身分目錄"]
   G --> P["文件權限 · 單位 · 版本 · 隔離狀態"]
   subgraph inspect["主機內的受控檢測"]
     F["ClamAV · file · PDFium · OCR"]
@@ -52,13 +53,13 @@ flowchart TB
   class B,DB durable
 ```
 
-圖中是企業配置。桌面版以本機金鑰取代企業入口，保留 PostgreSQL、MinIO 和 Redis。桌面預設執行格式檢測、OCR、DLP 規則與行為分析。ClamAV、模型防護程序、生成式問答及監控服務需分別配置。開發用 SQLite 可將原始檔存成 BLOB，省略 Redis 時由閘道內的排程執行緒領取工作。
+圖中是企業配置。桌面版預設使用帳密登入與 JWT Cookie，保留 PostgreSQL、MinIO 和 Redis。桌面預設執行格式檢測、OCR、DLP 規則與行為分析。ClamAV、模型防護程序、生成式問答及監控服務需分別配置。開發用 SQLite 可將原始檔存成 BLOB，省略 Redis 時由閘道內的排程執行緒領取工作。
 
 ![文件中心中三筆不同狀態的申請，以及一次完成回應的事件證據](docs/assets/workspace.png)
 
 ## 一鍵部署
 
-先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/relay-redteam/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 13 張技術圖、API 與評測結果。瀏覽器開啟後回到終端機，輸入 `1` 取得 FIN-17 的個人金鑰，再貼入[文件中心](http://127.0.0.1:8095)登入。
+先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 14 張技術圖、API 與評測結果。瀏覽器開啟後回到終端機，輸入 `1` 為 FIN-17 設定密碼，再用帳號與密碼登入[文件中心](http://127.0.0.1:8095)。已有密碼可直接登入。
 
 | 系統 | 啟動 | 停止並保留資料 |
 | --- | --- | --- |
@@ -74,10 +75,11 @@ flowchart TB
 ```sh
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt
-.venv/bin/python -m enterprise.server --demo
+.venv/bin/python -m enterprise.passwords set FIN-17 --role employee --unit finance
+.venv/bin/python -m enterprise.server
 ```
 
-開啟 [文件中心 · 8093](http://127.0.0.1:8093) 即可走完立案與結案流程。需要匯入其他來源紀錄時，再以另一個終端機啟動[鑑識工作台 · 8090](http://127.0.0.1:8090)。
+開啟 [文件中心 · 8093](http://127.0.0.1:8093)，輸入 FIN-17 和剛才設定的密碼。帳號維護及其他角色見[身分設定](docs/production.md#帳密與-jwt)。需要匯入其他來源紀錄時，再以另一個終端機啟動[鑑識工作台 · 8090](http://127.0.0.1:8090)。
 
 ```sh
 .venv/bin/python -m tracecase
@@ -86,12 +88,12 @@ python3.11 -m venv .venv
 | 使用情境 | 設定 | 資料位置 |
 | --- | --- | --- |
 | 快速演練 | `--demo` 允許切換五個測試身分，僅限合成資料 | `data/demo.sqlite3` |
-| 個人金鑰 | 省略 `--demo`，首次啟動建立 `data/credentials.json`。在各自的瀏覽器分頁輸入對應金鑰 | `data/documents.sqlite3` |
-| PostgreSQL | 金鑰模式設定 `TRACECASE_DATABASE_URL`，使用 `postgresql+psycopg://` 連線字串與專用空資料庫 | 指定的資料庫 |
+| 帳密與 JWT | 由管理者先建立帳號。登入後可在頁首修改密碼或登出 | `data/documents.sqlite3` |
+| PostgreSQL | 帳密模式設定 `TRACECASE_DATABASE_URL`，使用 `postgresql+psycopg://` 連線字串與專用空資料庫 | 指定的資料庫 |
 | 本機模型 | 啟動文件中心時附加 `--model qwen3:4b-instruct`，需已安裝該模型並啟動 Ollama | 僅連接 `127.0.0.1:11434` |
 | 事件重建 | `python -m tracecase`，可用 `--db` 指定案件庫 | `data/tracecase.sqlite3` |
 
-> 演練模式無身分驗證。金鑰模式使用單一組織、五個固定帳號。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫限一個 HTTP 閘道程序，可另設背景工作節點。
+> 演練模式無身分驗證。桌面選單提供五種帳號範本。兩者均為本機開發用途，請勿開放到公網或使用真實機密文件。每個文件庫限一個 HTTP 閘道程序，可另設背景工作節點。
 
 ## 防護策略與文件關聯圖
 
@@ -148,7 +150,7 @@ flowchart TB
 
 1. 以 **FIN-17** 上傳 UTF-8 文字檔，內文為「差旅交通費核銷需附發票。主管審核後交財務部。」在「資料夾與回收桶」勾選文件並移至 `財務/差旅`。
 2. 在文件右側展開「文件標籤與編輯」建立詞組或語意索引。開啟「文件問答」輸入「差旅核銷要附什麼？」核對「發票」所在的文件、版本與段落。
-3. 開啟「流程畫布」，設定「L2 以上 → 主管覆核，其餘 → 停止處理」。將「財務部」替換為「會計部」。儲存後選取範本與文件，再按「執行所選流程」。
+3. 在「流程畫布」把「去除首尾空白」拖到文字替換之前，設定「財務部」改為「會計部」，再拖入「追加一行」填入「內部文件」。設定 L2 以上送主管覆核，其餘停止。命名並儲存流程，選取文件按「試算」，核對變更後按「立即執行」。
 4. 切換為 **MGR-02**，在「編輯覆核」核對版本與替換內容，再按「同意編輯」。也可委派同單位 **FIN-18** 覆核，期限 1–168 小時。申請者不能自批。
 5. 回到 **FIN-17**，在「Langflow 編輯排程」查看結果。完成後重新整理，在「資料夾與回收桶」比較上一版。若要查詢新內容，請為新版重建索引。
 
@@ -263,14 +265,14 @@ sequenceDiagram
   participant D as SQL 任務表
   participant W as 排程執行緒
   participant F as Langflow lfx
-  U->>G: 原文字、替換文字、版本與執行時間
+  U->>G: 已儲存流程、文件版本與執行時間
   G->>D: 鎖定文件並驗權<br/>檢查重複排程
-  G-->>U: 202 與任務 ID
+  G-->>U: 狀態與任務 ID
   W->>D: 依到期時間領取 queued 任務
   D-->>W: running 與綁定版本
   W->>W: 再驗身分、版本、內容摘要
-  W->>F: Text Input<br/>Text Operations<br/>Text Output
-  F-->>W: 文字替換結果
+  W->>F: Text Input<br/>1–8 個 Text Operations<br/>Text Output
+  F-->>W: 有序模組的執行結果
   W->>W: 核對輸出並執行內容檢測
   alt 版本仍相符且檢測通過
     W->>D: 提交新版與失效紀錄<br/>標記 completed
@@ -280,7 +282,9 @@ sequenceDiagram
   U->>G: 查詢排程與結果
 ```
 
-使用 Langflow 的 `lfx.Graph` 執行固定三節點流程。支援 256 KiB 以內的 UTF-8 TXT、CSV，按字面替換所有符合文字，包含 CSV 欄名。請先用合成檔案確認替換範圍。首次執行時間最遠 90 天。可選單次、每日或每週。待執行時可取消，執行中的任務在服務重啟後標記失敗，已到期的待執行任務會繼續處理。替換參數在排隊期間保存在資料庫，進入終態即清除。若 lfx 安裝於另一個 Python 環境，請設定 `TRACECASE_LFX_PYTHON` 的絕對路徑。
+[流程畫布](enterprise/static/flows.mjs)按儲存的順序建立 Langflow `lfx.Graph`。可從文字替換、去除首尾空白、追加一行、轉成大寫、轉成小寫選 1–8 步，允許重複使用。拖曳把手或點箭頭改變執行順序。文件來源與發布檢查固定，不能拖除。試算只回傳分流、各步是否改變內容與最終大小。可立即送件或指定最遠 90 天內的單次排程。
+
+支援 256 KiB 以內的 UTF-8 TXT、CSV，按字面替換所有符合文字，包含 CSV 欄名。請先用合成檔案確認替換範圍。「文件標籤與編輯」中的單一文字替換另支援每日或每週執行。待執行時可取消，執行中的任務在服務重啟後標記失敗，已到期的待執行任務會繼續處理。替換參數在排隊期間保存在資料庫，進入終態即清除。若 lfx 安裝於另一個 Python 環境，請設定 `TRACECASE_LFX_PYTHON` 的絕對路徑。
 
 **週期更新範例**　將文件中的唯一標記「日期待填」替換為「更新日 `{{date}}`」，選每週一次，共三次。每次依預定日套用台北日期，後續尋找上次寫入的完整文字。可設定 2–52 次，排程僅在前一次發布成功時才會建立下一次。遇到版本衝突、標記不唯一或檢測失敗就停止。服務離線時錯過多個日期，只執行一筆到期工作，再排至下一個未來時段。取消待執行項目即可終止整個系列。
 
@@ -304,7 +308,7 @@ stateDiagram-v2
 | 文件管理介面 | HTML、CSS、ES Modules、Fetch | 登入、上傳、分享、簽核、目錄查找與編輯排程 | [app.mjs](enterprise/static/app.mjs) · [catalog.mjs](enterprise/static/catalog.mjs) |
 | 調查介面 | SVG、Pointer Events | 拖曳、縮放、選節點回查引用。文件中心的案件調查採固定流程，鑑識工作台支援自訂分支 | [operations.mjs](enterprise/static/operations.mjs) · [canvas.mjs](web/canvas.mjs) |
 | HTTP 入口 | Python 3.11、FastAPI、Pydantic、Uvicorn | DTO 驗證、Host 與 Origin 檢查、角色限制、傳輸位元組記錄 | [server.py](enterprise/server.py) |
-| 認證 | 個人金鑰或 PyJWT、RS256、JWKS | 驗證企業存取權杖，使用 subject 查表取得單位及角色 | [identity.py](enterprise/identity.py) |
+| 認證 | scrypt、PyJWT、EdDSA、HttpOnly Cookie | 驗簽與撤銷檢查，依帳號取得角色及單位。外部目錄可選 RS256 與 JWKS | [passwords.py](enterprise/passwords.py) · [identity.py](enterprise/identity.py) |
 | 文件交易 | SQLAlchemy Core、SQLite 或 PostgreSQL、psycopg | 版本鎖、簽核、授權撤回、事件寫入、告警判定及重啟對帳 | [ledger.py](enterprise/ledger.py) |
 | 原檔保管 | Boto3、S3 相容 MinIO、SHA-256 | 隨機物件鍵、後端取件、交付前驗長度與摘要。預設使用資料庫 BLOB | [storage.py](enterprise/storage.py) |
 | 內容處理 | openpyxl、pypdfium2、Pillow、Tesseract、正規表示式 | 子程序解析試算表、PDF 與文字，命中統計、分級及遮罩 | [inspection.py](enterprise/inspection.py) |
@@ -434,7 +438,7 @@ flowchart TB
 
 [調查查詢](enterprise/query.py) 只在當案快照內運算。模型只收到問題與五種事件類別，請勿在問題中輸入機密。模型離線時改用關鍵字。點選畫布節點可查閱中間結果，送審時由伺服器重算最後節點。立案後發生的事件仍可在交付紀錄查詢。
 
-假設下載的報告是 `C8.json`，在儲存庫根目錄驗章。演練庫與金鑰模式分別使用 `data/demo/signing.pub` 與 `data/gateway/signing.pub`。
+假設下載的報告是 `C8.json`，在儲存庫根目錄驗章。演練庫與帳密模式分別使用 `data/demo/signing.pub` 與 `data/gateway/signing.pub`。
 
 ```sh
 .venv/bin/python -m enterprise.seal ~/Downloads/C8.json --public data/demo/signing.pub
@@ -453,11 +457,11 @@ flowchart TB
 ./scripts/stack.sh down
 ```
 
-啟動後開啟 [文件中心 · 8095](http://127.0.0.1:8095)，輸入對應的個人金鑰。第二行僅供本機管理者初次取用金鑰，勿把輸出貼入工單或版本庫。最後一行於使用完畢後執行。此配置使用 PostgreSQL 16 和 MinIO，預設只有閘道對本機發布連接埠。物件寫入後若資料庫提交失敗，可能留下未被引用的物件。測試環境共用 MinIO 管理憑證，正式部署應配置專用儲存權限及獨立金鑰管理。
+啟動後開啟 [文件中心 · 8095](http://127.0.0.1:8095)，使用第二行設定的帳號及密碼登入。最後一行於使用完畢後執行。此配置使用 PostgreSQL 16 和 MinIO，預設只有閘道對本機發布連接埠。物件寫入後若資料庫提交失敗，可能留下未被引用的物件。測試環境共用 MinIO 管理憑證，正式部署應配置專用儲存權限及獨立金鑰管理。
 
 ### 企業權杖接入
 
-在主機的非演練模式設定 `TRACECASE_DIRECTORY` 指向 [身分映射範例](examples/directory.json) 的本機副本，填入企業實際的 issuer、API audience、JWKS HTTPS 位址及 subject。啟用後停用個人金鑰登入，接受已核發的 RS256 Bearer 權杖。帳號、單位和角色由伺服器端映射，更新 accounts 時以原子替換方式寫回目錄。下一次驗證或工作執行會重新讀取、撤銷舊工作階段並清理受影響的授權、代理與待辦。帳號與 issuer、subject 固定綁定。更動其他設定須重啟。員工分享與主管簽核限同單位，分析與覆核角色具全組織範圍。可另啟用下方瀏覽器登入。
+在主機的非演練模式設定 `TRACECASE_DIRECTORY` 指向 [身分映射範例](examples/directory.json) 的本機副本，填入企業實際的 issuer、API audience、JWKS HTTPS 位址及 subject。此模式與帳密登入互斥，接受已核發的 RS256 Bearer 權杖。帳號、單位和角色由伺服器端映射，更新 accounts 時以原子替換方式寫回目錄。下一次驗證或工作執行會重新讀取、撤銷舊工作階段並清理受影響的授權、代理與待辦。帳號與 issuer、subject 固定綁定。更動其他設定須重啟。員工分享與主管簽核限同單位，分析與覆核角色具全組織範圍。可另啟用下方瀏覽器登入。
 
 ### 瀏覽器企業登入
 
@@ -539,7 +543,7 @@ flowchart TB
   class H human
 ```
 
-畫布儲存敏感等級、兩個分支與文字替換參數。拖曳只影響當下的排列。這是擁有者選用的單次範本，沒有取代管理者的全域權限檢查。一般編輯與週期更新使用獨立排程表單，不套用這個範本。請勿在範本輸入機密。
+畫布儲存敏感等級、兩個分支與模組順序。調整後另存為新流程，原本已送審的任務保留當時的參數。這是擁有者選用的單次範本，沒有取代管理者的全域權限檢查。一般編輯與週期更新使用獨立排程表單，不套用這個範本。請勿在範本輸入機密。
 
 Compose 預設一個閘道、兩個背景工作節點。閘道每秒從 SQL 補送最多 500 筆到期編號，Redis 不保存內文。工作節點領取後以交易檢查狀態。執行逾 180 秒或遇到可重試的 503，分別以 2 秒、4 秒退避，最多嘗試三次。執行可能重複，只有當前租約可發布。未設定 `TRACECASE_REDIS` 時由閘道內的單一執行緒處理，重啟時中斷任務標為失敗。
 
@@ -844,7 +848,9 @@ flowchart TB
 
 ## 測試與限制
 
-macOS 可用 [TraceCase-Verify.command](TraceCase-Verify.command) 建立隔離的企業驗收環境。它以五個 Dex 帳號登入，執行文件防護、授權交付、模型問答、Langflow 改版及政策複檢。執行前請依[環境需求和實測報告](docs/performance/secure-acceptance.md)配置本機模型。測試結束會關閉專用服務，保留檢查結果與品質警示。
+[帳密與工作流程壓測](docs/performance/secure-acceptance.md)涵蓋 240 次合成請求，分開量測密碼驗證、JWT 工作區、流程試算及跨帳號拒絕。
+
+macOS 可用 [TraceCase-Verify.command](TraceCase-Verify.command) 建立隔離的企業驗收環境。它預設以五個測試帳號驗證 JWT 登入，執行文件防護、授權交付、模型問答、Langflow 改版及政策複檢。執行前請依[環境需求和實測報告](docs/performance/secure-acceptance.md)配置本機模型。測試結束會關閉專用服務，保留檢查結果與品質警示。
 
 [壓力測試數據報告](docs/performance/README.md) 涵蓋 P1–P23。P20 兩輪以 512 份與 4,096 份合成文件執行 9,160 次操作，均通過斷言。六個用戶端混合查詢的 P95 由 139.45 ms 上升至 637.33 ms。另一組容器驗收中，兩個節點中斷後完成八筆任務，四次聯合復原均通過回讀核對。
 

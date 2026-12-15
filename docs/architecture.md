@@ -14,7 +14,8 @@ flowchart TB
   end
   U & S -->|HTTPS| TLS["企業反向代理"]
   TLS --> G["FastAPI 文件閘道"]
-  G <-->|OIDC + PKCE / JWT| ID["企業 IdP 與身分目錄"]
+  G <-->|帳密與 JWT| AC[("scrypt 摘要、角色與單位")]
+  G <-.->|選配 OIDC + PKCE| ID["企業 IdP 與身分目錄"]
   G --> P["文件權限 · 單位 · 版本 · 隔離狀態"]
   subgraph inspect["主機內的受控檢測"]
     F["ClamAV · file · PDFium · OCR"]
@@ -42,7 +43,37 @@ flowchart TB
   class B,DB durable
 ```
 
-圖中是企業配置。桌面版以本機金鑰取代企業入口，保留 PostgreSQL、MinIO 和 Redis。桌面預設執行格式檢測、OCR、DLP 規則與行為分析。ClamAV、模型防護程序、生成式問答及監控服務需分別配置。開發用 SQLite 可將原始檔存成 BLOB，省略 Redis 時由閘道內的排程執行緒領取工作。
+圖中是企業配置。桌面版預設使用帳密登入與 JWT Cookie，保留 PostgreSQL、MinIO 和 Redis。桌面預設執行格式檢測、OCR、DLP 規則與行為分析。ClamAV、模型防護程序、生成式問答及監控服務需分別配置。開發用 SQLite 可將原始檔存成 BLOB，省略 Redis 時由閘道內的排程執行緒領取工作。
+
+### 帳密登入與撤權
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as 員工
+  participant B as 瀏覽器
+  participant G as 單一 FastAPI 閘道
+  participant D as 帳號資料表
+  U->>B: 帳號與密碼
+  B->>G: POST /api/auth/login
+  G->>D: 讀取個別 salt、摘要與啟用狀態
+  G->>G: 限流與 scrypt 比對
+  alt 驗證成功
+    G->>G: 產生 jti 並以 Ed25519 簽發 JWT
+    G-->>B: HttpOnly Cookie · 30 分鐘
+    B->>G: Cookie 與寫入操作標記
+    G->>G: 驗簽、發行者、受眾、期限與 jti
+    G->>D: 核對帳號版本、角色與單位
+    G-->>B: 授權範圍內的資料
+  else 驗證失敗
+    G-->>B: 401 或 429
+  end
+  B->>G: 登出或修改密碼
+  G->>G: 撤銷本次 jti 或更新帳號版本
+  G-->>B: 清除登入 Cookie
+```
+
+[帳號服務](../enterprise/passwords.py)在資料庫保存獨立的 16 位元組 salt、scrypt 摘要、角色、單位、啟用狀態與隨機版本號。JWT 使用獨立的記憶體簽章金鑰，和案件簽章分開。工作階段最長 30 分鐘，登出撤銷當次登入，修改密碼或停權使該帳號全部舊 JWT 失效。重啟閘道後所有人需重新登入。瀏覽器的 Cookie 由同一主機的分頁共用，並行驗收不同角色請用獨立的瀏覽器設定檔。
 
 ## 2　使用者如何完成文件交付
 
@@ -115,13 +146,15 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  F["員工流程畫布"] --> P{"依檢測等級分支"}
+  F["員工拖入 1–8 個處理模組"] --> T["儲存順序與參數，選取自有文件版本"]
+  T -->|試算| V["變更與輸出大小，不發布"]
+  T -->|立即或預約| P{"依檢測等級分支"}
   P -->|拒絕| X["停止"]
   P -->|覆核| M["主管或有效代理人"]
   M -->|核准| Q["SQL 佇列"]
   P -->|執行| Q
   Q --> R["Redis 通知與工作租約"]
-  R --> W["固定 lfx 文字替換圖"]
+  R --> W["lfx.Graph 依序串接 TextOperations"]
   W --> S["檢測輸出並核對版本、租約與策略"]
   S -->|通過| N["原子發布新版與事件"]
   S -->|失敗| X
@@ -133,13 +166,15 @@ flowchart TB
   D -.-> S
 ```
 
+[畫布](../enterprise/static/flows.mjs)將有序模組清單存入 tc_policies，送出時複製到 tc_edits。執行器逐步核對大小，另外在子程序中建立 Text Input、Text Operations 與 Text Output，最終結果須與本機預期逐字一致。任務結束清除排程參數，原範本仍屬建立者。
+
 防護策略與員工編輯範本分開儲存。編輯範本無法變更資安門檻。複檢不變更原檔版本，命中隔離條件會撤銷分享並取消未完成的編輯。舊政策回復也要提交新提案。
 
 ## 5　技術模組與持久資料
 
 | 功能 | 技術與程式入口 | 保存內容與限制 |
 | --- | --- | --- |
-| P1 環境與身分 | [deployment](../enterprise/deployment.py)、[identity](../enterprise/identity.py)、[sso](../enterprise/sso.py) | tc_environment 標記企業庫，tc_directory 綁定 issuer 與 subject 的摘要。角色和單位由伺服器映射 |
+| P1 環境與身分 | [passwords](../enterprise/passwords.py)、[deployment](../enterprise/deployment.py)、[identity](../enterprise/identity.py)、[sso](../enterprise/sso.py) | tc_environment 標記企業庫，tc_directory 綁定 issuer 與 subject 的摘要。角色和單位由伺服器映射 |
 | P2 資料外洩防護 | [dlp](../enterprise/dlp.py)、[台灣辨識器](../guard/tw.py) | Presidio、中文 spaCy、Luhn、統編檢查、Aho-Corasick、detect-secrets 和熵值。tc_inspections 保存類別與次數 |
 | P3 提示注入 | [service](../guard/service.py)、[fusion](../guard/fusion.py)、[security](../enterprise/security.py) | 本機 PyTorch、Transformers、mmBERT、DeBERTa、選配 Prompt Guard 2、Ollama。請求判定省略命中文字 |
 | P4 文件安全 | [fileguard](../enterprise/fileguard.py)、[inspection](../enterprise/inspection.py) | ClamAV INSTREAM、libmagic、openpyxl、PDFium、Tesseract。原檔與遮罩預覽分開 |

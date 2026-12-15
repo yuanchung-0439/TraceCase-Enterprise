@@ -1,4 +1,5 @@
 {
+  "auth": "password",
   "guard_python": ".venv-guard/bin/python",
   "zh": "/srv/models/zh-injection-mmbert",
   "deberta": "/srv/models/deberta-v3-base-prompt-injection-v2",

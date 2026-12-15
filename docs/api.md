@@ -2,15 +2,18 @@
 
 [OpenAPI 3.1](openapi.json) · [來源與契約產生器](../enterprise/contract.py) · [獨立鑑識工作台 API](architecture.md#本機-api)
 
-本機基址為 `http://127.0.0.1:8093/api`，Compose 使用 8095。除 `GET /config` 與登入流程外，使用 `Authorization: Bearer <token>` 或 OIDC 工作階段 Cookie。Cookie 模式下 POST 必須帶 `X-TraceCase: 1`。演練模式以角色代碼作 token。金鑰或企業權杖模式請改用實際憑證。時間欄位 `at` 為 UTC ISO 8601，`due`、`started`、`finished` 和 `expires` 使用 Unix 秒。
+本機基址為 `http://127.0.0.1:8093/api`，Compose 使用 8095。預設使用 JWT Cookie。所有帳密 POST（含登入）與 Cookie 寫入請求必須帶 `X-TraceCase: 1`。外部目錄模式支援 RS256 Bearer 或 OIDC 工作階段。下方以身分代碼作 Bearer 的範例限 `--demo`。時間欄位 `at` 為 UTC ISO 8601，`due`、`started`、`finished` 和 `expires` 使用 Unix 秒。
 
-POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。其他 POST 限 4096 bytes，採 UTF-8 JSON。無參數操作傳 `{}`。下載回應為二進位檔，登入與回呼使用 303 重新導向，其他操作回傳 JSON。成功預設 200，建立編輯排程為 202。
+POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。POST /flows 限 16 KiB，其他 POST 限 4096 bytes，採 UTF-8 JSON。無參數操作傳 `{}`。下載回應為二進位檔，OIDC 登入與回呼使用 303 重新導向，其他操作回傳 JSON。成功預設 200，建立編輯排程為 202。
 
 ## 身分與目錄
 
 | 方法與相對路徑 | 權限 | 輸入及輸出 |
 | --- | --- | --- |
-| GET /config | 公開 | 回傳 demo、production、directory、model、embedding、sso 與 session。session 表示是否有有效的本機 Cookie |
+| GET /config | 公開 | 回傳 demo、production、directory、model、embedding、password、sso 與 session。session 表示是否有有效的本機 Cookie |
+| POST /auth/login | 帳密模式 | username 為 1–64 個英數、底線或連字號，password 為密碼。成功回傳 user、expires，設定 tc_jwt Cookie。失敗回 401，限流回 429 |
+| POST /auth/logout | 已登入 | 撤銷目前 jti、清除 Cookie，回傳 ok |
+| POST /auth/password | 已登入 | current 為目前密碼，password 為 12–128 字新密碼。成功後所有既有 JWT 失效，須重新登入 |
 | GET /sso/start | 已設定 OIDC | 設定五分鐘的 HttpOnly 嘗試 Cookie，303 轉往已指定的授權端點 |
 | GET /sso/callback | 身分服務回呼 | 查詢參數 code、state 及同一次嘗試的 Cookie。驗證成功後設定 tc_session 並 303 轉回首頁 |
 | POST /sso/logout | 瀏覽器 | 刪除本機工作階段，回傳 ok。無法登出企業身分服務 |
@@ -65,14 +68,17 @@ curl -fsS -H "$employee" --json '{"find":"日期待填","replacement":"更新日
 
 | 方法與相對路徑 | 身分 | 行為與回傳 |
 | --- | --- | --- |
-| POST /flows | 員工 | name 1–60 字、level 為 L1 至 L5、match 與 otherwise 分別指定 review、run 或 deny。find 1–100 字，replacement 最多 200 字。回傳 id |
+| POST /flows | 員工 | name 1–60 字、level 為 L1 至 L5、match 與 otherwise 分別指定 review、run 或 deny。steps 為 1–8 個有序模組。相容舊式 find、replacement，不能與 steps 混用。回傳 id |
 | GET /flows | 員工 | 依編號倒序取得本人的範本，每筆含 id、spec。另存範本會產生新編號 |
-| POST /flows/{key}/{doc}/{version} | 擁有者 | 送出 `{}`。當版分級達門檻走 match，否則走 otherwise。deny 回 403，其餘回 200 與 id、due、state。相同版本已有待辦回 409 |
-| GET /inbox | 已登入 | 回傳 reviews、delegations。主管或有效代理人可見同單位、非本人申請的待覆核替換內容 |
+| POST /flows/{key}/{doc}/{version}/preview | 擁有者 | 試算不入列。回傳 route、changes、size（位元組）。不回傳原文。deny 回 403 |
+| POST /flows/{key}/{doc}/{version} | 擁有者 | 送出 `{}` 或指定 due，最遠 90 天。當版分級達門檻走 match，否則走 otherwise。deny 回 403，其餘回 200 與 id、due、state。相同版本已有待辦回 409 |
+| GET /inbox | 已登入 | 回傳 reviews、delegations。主管或有效代理人可見同單位、非本人申請的待覆核模組和參數 |
 | POST /inbox/{key} | 主管或代理人 | key 是任務編號。`approve` 僅限布林值。通過回 queued，退回為 cancelled，重複決定回 409 |
 | POST /delegations | 主管 | `agent` 為同單位員工，`hours` 為 1–168 小時，0 撤銷。回傳 agent、expires。只適用編輯覆核，下載核准權限不變 |
 | GET /behavior | 分析師 | 回傳依風險遞減的 actor、downloads、denied、baseline、score、evidence。事件編號供核對 |
 | GET /health | 分析師 | 讀取 ok、queue 與各狀態 jobs 筆數。故障時仍可能回 200，請檢查 ok |
+
+每個模組以 op 指定操作。`replace` 需要 find（1–100 字）及可留空的 value。`append` 需要非空 value。value 上限 200 字。`trim`、`uppercase`、`lowercase` 不需文字參數。所有步驟作用於整份 UTF-8 TXT 或 CSV，包含標題列，任一步產生空白內容或超過 256 KiB 即失敗。替換找不到目標、整體無變更都不發布。試算不會呼叫 lfx 或檢測最終輸出，實際工作仍會重新核對權限及防護策略。
 
 Prometheus 使用獨立的 `GET /metrics`，路徑不含 `/api`。需提供 `Authorization: Bearer <TRACECASE_METRICS_TOKEN>`。未配置或不符回 403，成功為文字格式的計數、延遲分布與任務數，未列入應用 API 契約。
 
@@ -84,7 +90,8 @@ employee='Authorization: Bearer FIN-17'
 doc=$(curl -fsS -H "$employee" --data-binary '差旅交通費核銷需附發票。主管審核後交財務部。' "$api/documents?name=travel.txt" | jq -er .doc)
 curl -fsS -H "$employee" --json '{"action":"keyword"}' "$api/documents/$doc/1/index"
 curl -fsS -H "$employee" --json "{\"question\":\"差旅核銷要附什麼？\",\"ids\":[$doc]}" "$api/answers"
-flow=$(curl -fsS -H "$employee" --json '{"name":"差旅規範","level":"L2","match":"review","otherwise":"deny","find":"財務部","replacement":"會計部"}' "$api/flows" | jq -er .id)
+flow=$(curl -fsS -H "$employee" --json '{"name":"差旅規範","level":"L2","match":"review","otherwise":"deny","steps":[{"op":"trim"},{"op":"replace","find":"財務部","value":"會計部"}]}' "$api/flows" | jq -er .id)
+curl -fsS -H "$employee" --json '{}' "$api/flows/$flow/$doc/1/preview"
 job=$(curl -fsS -H "$employee" --json '{}' "$api/flows/$flow/$doc/1" | jq -er .id)
 curl -fsS -H 'Authorization: Bearer MGR-02' --json '{"approve":true}' "$api/inbox/$job"
 curl -fsS -H "$employee" "$api/edits"

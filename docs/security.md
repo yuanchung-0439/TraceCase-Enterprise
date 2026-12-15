@@ -21,13 +21,13 @@ flowchart TB
     V --> H["隔離與解封"]
     Q --> D["來源遮罩與輸出檢查"]
   end
-  I -.-> ID["OIDC、JWKS 和本機身分目錄"]
+  I -.-> ID["帳密 JWT 或 OIDC 與 JWKS"]
   F --> P["ClamAV、libmagic 與受限解析程序"]
   P --> DLP["DLP、機密詞與敏感憑證"]
   DLP & D -.-> GUARD["Presidio、分類器與本機 Judge"]
   D <-->|本機 HTTP| L["Ollama · BGE-M3 與 Qwen"]
   J --> W["SQL 任務與 Redis 編號佇列"]
-  W --> E["Worker · 固定 Langflow 圖"]
+  W --> E["Worker · 受限模組 Langflow 圖"]
   E --> F
   V & H & F --> DB[("SQLite 或 PostgreSQL")]
   F --> B[("版本原檔 · BLOB 或 S3")]
@@ -44,12 +44,13 @@ flowchart TB
 | 層次 | 程式與技術 | 檢查與失敗行為 |
 | --- | --- | --- |
 | HTTP 入口 | [server.py](../enterprise/server.py) · ASGI、FastAPI、Pydantic | 本機部署限回環 Host。企業模式核對 HTTPS 來源與 Host。容器另允許監控服務取得指標。POST 需 Content-Length，原檔上限 5 MiB，其他請求 4,096 bytes。欄位錯誤不回顯輸入值 |
-| 身分與分權 | [identity.py](../enterprise/identity.py)、[sso.py](../enterprise/sso.py) · OIDC、PKCE、PyJWT、RS256 | 登入與 API 使用不同 audience。比對 issuer、subject、單位與角色。目錄變動後撤銷受影響的取得權與工作，舊工作階段失效 |
+| 帳密與 JWT | [passwords.py](../enterprise/passwords.py) · scrypt、EdDSA、PyJWT | 帳號驗證與密碼更新共用限流，每帳號每分鐘 6 次、閘道 120 次，最多同時驗證兩筆。檢查 jti 和帳號版本，停權撤銷相關分享、代理、申請與工作 |
+| 外部目錄與分權 | [identity.py](../enterprise/identity.py)、[sso.py](../enterprise/sso.py) · OIDC、PKCE、PyJWT、RS256 | 登入與 API 使用不同 audience。比對 issuer、subject、單位與角色。目錄變動後撤銷受影響的取得權與工作，舊工作階段失效 |
 | 文件檢測 | [inspection.py](../enterprise/inspection.py)、[screen.py](../enterprise/screen.py) · Python 子程序、openpyxl、PDFium、Tesseract | 解析後以 Unicode 正規化文字辨識個資、憑證與受限指令。原始位元組用於雜湊及儲存，不修改原檔 |
 | 授權與隔離 | [ledger.py](../enterprise/ledger.py)、[security.py](../enterprise/security.py) · SQLAlchemy Core、資料列鎖 | 文件鎖保護狀態轉換。SQLite 用 BEGIN IMMEDIATE，PostgreSQL 先鎖文件再處理申請或任務。隔離中的新操作回 403 |
 | 模型輸入與檢索 | [retrieval.py](../enterprise/retrieval.py)、[answers.py](../enterprise/answers.py) · HTTPX、詞組雜湊、向量內積 | 問題先檢查，來源先驗權並回讀驗證。規則遮罩先於切段與向量化。共享預覽資格不能用於內文問答 |
 | 模型輸出 | [answers.py](../enterprise/answers.py)、[catalog.py](../enterprise/catalog.py)、[query.py](../enterprise/query.py) · JSON Schema、列舉、伺服器選句 | 模型只提出條件、事件分類或候選句編號。型別錯誤、越界或額外欄位不得成為引文。模型無下載、授權、SQL 或發布介面 |
-| 流程執行 | [jobs.py](../enterprise/jobs.py)、[worker.py](../enterprise/worker.py)、[flow_worker.py](../enterprise/flow_worker.py) · Redis、Langflow lfx | 檢查替換參數、原始版本、任務租約及輸出。只執行固定文字替換圖。隔離時取消工作並清除租約 |
+| 流程執行 | [jobs.py](../enterprise/jobs.py)、[worker.py](../enterprise/worker.py)、[flow_worker.py](../enterprise/flow_worker.py) · Redis、Langflow lfx | 檢查替換參數、原始版本、任務租約及輸出。按順序執行 1–8 個核准類型的文字模組，拒絕自訂程式與外部連線節點。隔離時取消工作並清除租約 |
 | 資源控制 | [security.py](../enterprise/security.py) · monotonic clock、deque、Lock、BoundedSemaphore | 每帳號滑動窗口加上閘道總並行上限。超過上限立即回 429，不排隊等待模型 |
 | 稽核與調查 | [catalog.py](../enterprise/catalog.py)、[security.mjs](../enterprise/static/security.mjs)、[cases.py](../enterprise/cases.py) | 分開保存 HTTP 紀錄、防護步驟、業務事件和簽章案件。可按請求編號與結果查詢 |
 | 維運與復原 | [telemetry.py](../enterprise/telemetry.py)、[archive.py](../enterprise/archive.py) · Prometheus、OpenTelemetry、Ed25519、S3 | 指標以路由樣板分組。復原保留隔離與防護紀錄，清除舊分享、代理和未完成的授權 |
