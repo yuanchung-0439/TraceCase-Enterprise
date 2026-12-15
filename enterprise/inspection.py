@@ -183,7 +183,7 @@ def extract_text(body, ext):
     return {"text": "\n".join(lines)}
 
 
-def inspect(name, body, extract=False, policy=None):
+def inspect(name, body, extract=False, policy=None, *, allow_manual=False):
     try:
         result = subprocess.run(
             [
@@ -205,7 +205,12 @@ def inspect(name, body, extract=False, policy=None):
             if policy is not None:
                 from .dlp import analyze
 
-                _, fields, details = analyze(text, policy)
+                manual = bool(
+                    allow_manual
+                    and os.getenv("TRACECASE_GUARD_SOCKET")
+                    and len(normalize(text)) > 48000
+                )
+                _, fields, details = analyze(text, policy, use_service=not manual)
                 data["fields"].update(fields)
                 if details:
                     data["classifier"] = details
@@ -222,6 +227,13 @@ def inspect(name, body, extract=False, policy=None):
                     and name.startswith(policy.public_prefix.strip())
                 ):
                     data["level"] = "L1"
+                if manual:
+                    data.update(
+                        opaque=True,
+                        preview=[],
+                        rule="manual-1",
+                        method="文字超出深度檢測範圍，需人工檢查",
+                    )
         return data
     except (ValueError, subprocess.SubprocessError, OSError):
         return dict(level="未判定", fields={}, method="檢測失敗", rule="dlp-3")

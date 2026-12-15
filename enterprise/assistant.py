@@ -3,6 +3,7 @@
 import json
 
 import httpx
+from guard.ollama import endpoint
 
 TASKS = {
     "endpoint": "核對受管端點是否收到相同版本。主機端回應不證明端點已儲存或對外投遞。",
@@ -76,7 +77,7 @@ def suggest(rows, model):
     }
     try:
         with httpx.Client(trust_env=False, timeout=40) as client:
-            response = client.post("http://127.0.0.1:11434/api/chat", json=payload)
+            response = client.post(endpoint("chat"), json=payload)
             response.raise_for_status()
             draft = json.loads(response.json()["message"]["content"])
         if (

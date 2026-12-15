@@ -1,0 +1,91 @@
+x-inspection: &inspection
+  TRACECASE_CLAMD_SOCKET: /run/clamav/clamd.sock
+  TRACECASE_GUARD_SOCKET: /run/guard/service.sock
+  TRACECASE_OLLAMA_HOST: host.docker.internal
+  TRACECASE_WORKFLOW_MODEL: ${TRACECASE_CHAT_MODEL:-qwen3:4b-instruct}
+  TRACECASE_WORKFLOW_EMBEDDING: ${TRACECASE_VECTOR_MODEL:-bge-m3}
+
+x-inspectors: &inspectors
+  antivirus:
+    condition: service_healthy
+  guard:
+    condition: service_healthy
+
+services:
+  antivirus:
+    image: ${TRACECASE_AV_IMAGE:-clamav/clamav:stable}
+    platform: ${TRACECASE_AV_PLATFORM:-linux/amd64}
+    restart: unless-stopped
+    environment:
+      FRESHCLAM_CHECKS: "4"
+    volumes:
+      - av-db:/var/lib/clamav
+      - av-socket:/run/clamav
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        chown clamav:clamav /run/clamav
+        sed -i -E '/^(TCPSocket|TCPAddr|LocalSocket|LocalSocketMode|StreamMaxLength|MaxFileSize|MaxScanSize|AlertExceedsMax) /d' /etc/clamav/clamd.conf
+        cat >>/etc/clamav/clamd.conf <<'CONF'
+        LocalSocket /run/clamav/clamd.sock
+        LocalSocketMode 666
+        StreamMaxLength 1024M
+        MaxFileSize 512M
+        MaxScanSize 1024M
+        AlertExceedsMax yes
+        CONF
+        exec /init
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping=1"]
+      interval: 10s
+      timeout: 8s
+      start_period: 150s
+      retries: 4
+  guard:
+    build: ./guard
+    image: tracecase-guard:local
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp:mode=1777"]
+    environment:
+      HOME: /tmp
+      HF_HUB_OFFLINE: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      TRACECASE_GUARD_SOCKET: /run/guard/service.sock
+      TRACECASE_ZH: /models/zh
+      TRACECASE_DEBERTA: /models/deberta
+      TRACECASE_OLLAMA_HOST: host.docker.internal
+      TRACECASE_JUDGE: ${TRACECASE_CHAT_MODEL:-qwen3:4b-instruct}
+    volumes:
+      - guard-socket:/run/guard
+      - type: bind
+        source: ${TRACECASE_DETECTORS:-./data/protection/models}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; c=httpx.Client(transport=httpx.HTTPTransport(uds='/run/guard/service.sock')); r=c.get('http://localhost/ready').json(); assert all(r.get(k) for k in ('zh','deberta','presidio','judge'))"]
+      interval: 15s
+      timeout: 8s
+      start_period: 120s
+      retries: 4
+  gateway:
+    depends_on: *inspectors
+    environment: *inspection
+    command: ["--model", "${TRACECASE_CHAT_MODEL:-qwen3:4b-instruct}", "--embedding", "${TRACECASE_VECTOR_MODEL:-bge-m3}"]
+    volumes:
+      - av-socket:/run/clamav:ro
+      - guard-socket:/run/guard:ro
+  worker:
+    depends_on: *inspectors
+    environment: *inspection
+    volumes:
+      - av-socket:/run/clamav:ro
+      - guard-socket:/run/guard:ro
+volumes:
+  av-db:
+  av-socket:
+  guard-socket:

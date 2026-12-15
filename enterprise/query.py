@@ -4,6 +4,7 @@ import json
 import re
 
 import httpx
+from guard.ollama import endpoint
 
 GROUPS = {
     "all": "全部事件",
@@ -37,7 +38,7 @@ def plan(question, model):
     try:
         with httpx.Client(trust_env=False, timeout=40) as client:
             response = client.post(
-                "http://127.0.0.1:11434/api/chat",
+                endpoint("chat"),
                 json={
                     "model": model,
                     "stream": False,

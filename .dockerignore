@@ -10,3 +10,5 @@ web/*
 guard/*
 !guard/__init__.py
 !guard/fusion.py
+
+!guard/ollama.py

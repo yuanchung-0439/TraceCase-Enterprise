@@ -7,6 +7,7 @@ import struct
 import unicodedata
 
 import httpx
+from guard.ollama import endpoint
 from sqlalchemy import (
     delete,
     select,
@@ -35,7 +36,7 @@ def embed(model, chunks):
             for pos in range(0, len(chunks), 8):
                 batch = chunks[pos : pos + 8]
                 response = client.post(
-                    "http://127.0.0.1:11434/api/embed",
+                    endpoint("embed"),
                     json=dict(model=model, input=batch, truncate=False),
                 )
                 response.raise_for_status()

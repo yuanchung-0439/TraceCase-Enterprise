@@ -85,8 +85,7 @@ def current(db, lock=False):
 
 
 def overview(ledger):
-    from . import dlp, deployment
-    import os
+    from . import dlp, deployment, fileguard
 
     with ledger.engine.connect() as db:
         rev, spec = current(db)
@@ -100,6 +99,10 @@ def overview(ledger):
         caps = dlp.capabilities()
     except Rejected:
         caps = {"offline": True}
+    try:
+        av_ready = fileguard.antivirus(b"health") == "clean"
+    except OSError:
+        av_ready = False
     return dict(
         revision=rev,
         spec=spec.model_dump(),
@@ -107,7 +110,7 @@ def overview(ledger):
         exceptions=reviews,
         services=dict(
             production=deployment.production(),
-            clamd=bool(os.getenv("TRACECASE_CLAMD_SOCKET")),
+            clamd=av_ready,
             **caps,
         ),
     )

@@ -5,6 +5,7 @@ import re
 from datetime import datetime, timezone
 
 import httpx
+from guard.ollama import endpoint
 from sqlalchemy import Column, Integer, String, Table, delete, select
 
 from . import security
@@ -71,7 +72,7 @@ def expand(question, model):
     try:
         with httpx.Client(timeout=35, trust_env=False) as client:
             r = client.post(
-                "http://127.0.0.1:11434/api/chat",
+                endpoint("chat"),
                 json=dict(
                     model=model,
                     stream=False,

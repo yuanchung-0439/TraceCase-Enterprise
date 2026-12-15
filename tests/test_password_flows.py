@@ -32,6 +32,25 @@ class PasswordFlows(unittest.TestCase):
         self.assertNotIn(self.pw, response.text)
         return self.c.cookies[COOKIE]
 
+    def test_provision_department_without_replacing_existing_password(self):
+        from enterprise.desktop import new_member
+
+        with (
+            patch(
+                "builtins.input",
+                side_effect=["HR-12", "hr", "2", "alice", "finance", "1"],
+            ),
+            patch("enterprise.desktop.prompt", return_value=secrets.token_urlsafe(24)),
+            patch("builtins.print"),
+        ):
+            new_member(self.ledger)
+            with self.assertRaises(ValueError):
+                new_member(self.ledger)
+        self.login()
+        with self.ledger.engine.connect() as db:
+            row = db.execute(select(accounts).where(accounts.c.name == "HR-12")).one()
+            self.assertEqual((row.role, row.unit), ("manager", "hr"))
+
     def test_login_lifecycle(self):
         self.assertTrue(self.c.get("config").json()["password"])
         old = self.login()

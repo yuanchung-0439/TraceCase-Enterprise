@@ -5,6 +5,7 @@ import re
 from typing import Literal
 
 import httpx
+from guard.ollama import endpoint
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -38,7 +39,7 @@ def pick(model, question, mode, sentences):
     try:
         with httpx.Client(trust_env=False, timeout=50) as client:
             response = client.post(
-                "http://127.0.0.1:11434/api/chat",
+                endpoint("chat"),
                 json={
                     "model": model,
                     "stream": False,

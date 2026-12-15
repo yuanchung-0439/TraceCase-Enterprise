@@ -57,7 +57,15 @@ def password_record(password):
 
 
 def manage(
-    ledger, name, *, password=None, role=None, unit=None, disable=False, expected=None
+    ledger,
+    name,
+    *,
+    password=None,
+    role=None,
+    unit=None,
+    disable=False,
+    expected=None,
+    create_only=False,
 ):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
         raise ValueError("無效帳號")
@@ -68,6 +76,8 @@ def manage(
         row = db.execute(
             select(accounts).where(accounts.c.name == name).with_for_update()
         ).first()
+        if row and create_only:
+            raise ValueError("帳號已存在，未變更原有設定")
         if expected is not None and (
             not row or not row.active or row.revision != expected
         ):

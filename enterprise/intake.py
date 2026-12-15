@@ -265,7 +265,7 @@ class Admissions:
         return (
             user != owner
             and self.roles.get(user) == role
-            and self.roles.get(owner) == "employee"
+            and owner in self.roles
             and (role != "manager" or self.same(user, owner))
         )
 
@@ -369,7 +369,7 @@ class Admissions:
                 (
                     not target
                     if scope == "company"
-                    else self.roles.get(target) == "employee"
+                    else target in self.roles and target != user
                 ),
                 "請指定有效的員工",
                 422,
@@ -410,21 +410,21 @@ class Admissions:
             or (role == "manager" and self.same(user, row.owner))
         )
 
-    def view(self, user):
+    def view(self, user, personal=False):
         role = self.roles[user]
-        personal = role == "employee"
+        personal = personal or role == "employee"
         with self.ledger.engine.connect() as db:
             people = (
                 sorted(
                     a
-                    for a, r in self.roles.copy().items()
-                    if r == "employee" and (role == "analyst" or self.same(user, a))
+                    for a in self.roles.copy()
+                    if a != user and (role == "analyst" or self.same(user, a))
                 )
-                if role in ("analyst", "manager")
+                if not personal and role in ("analyst", "manager")
                 else []
             )
             settings = limits(db, user) if personal else []
-            if role == "analyst":
+            if not personal and role == "analyst":
                 settings = [
                     current(db, "company", ""),
                     *[level_rule(db, level) for level in LEVELS],
@@ -435,8 +435,8 @@ class Admissions:
             stmt = select(issuance)
             if personal:
                 stmt = stmt.where(issuance.c.owner == user)
-            if role == "manager":
-                stmt = stmt.where(issuance.c.owner.in_(people))
+            elif role == "manager":
+                stmt = stmt.where(issuance.c.owner.in_([*people, user]))
             rows = []
             for row in db.execute(
                 stmt.order_by(
@@ -517,20 +517,25 @@ class Admissions:
                 rule="manual-1",
             )
         else:
-            scan = self.ledger.assess(name, stream.read(), revision, policy)
+            scan = self.ledger.assess(
+                name, stream.read(), revision, policy, allow_manual=True
+            )
         detected = scan["level"]
         blocked = not opaque and (
             detected >= policy.hold
             or "疑似提示指令" in scan["fields"]
             or "企業機密詞" in scan["fields"]
         )
+        opaque = bool(scan.get("opaque"))
+        if opaque:
+            grade = max(grade, "L4")
         with self.ledger.write() as db:
             check(
                 governance.current(db, True)[0] == revision,
                 "檢測政策已更新，請重新上傳",
                 409,
             )
-            check(self.roles.get(owner) == "employee", "帳號已停用")
+            check(owner in self.roles, "帳號已停用")
             if doc is not None:
                 old = document(db, doc, editing=True)
                 check(
@@ -556,7 +561,7 @@ class Admissions:
             key = None
             if state == "pending":
                 key = vault.write(db, self.ledger.bucket, stream, "Q", checksum)
-            trail = [event(owner, "employee", "submitted", "upload")]
+            trail = [event(owner, self.roles[owner], "submitted", "upload")]
             entry = dict(
                 owner=owner,
                 name=name,

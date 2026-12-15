@@ -8,7 +8,7 @@ from urllib.request import ProxyHandler, build_opener
 from redis import Redis
 from sqlalchemy import create_engine, text
 
-from .passwords import manage, operator_ledger, prompt
+from .passwords import ROLES, manage, operator_ledger, prompt
 from .storage import Bucket
 
 ACCOUNTS = {
@@ -35,6 +35,48 @@ def check():
         if not client.ping():
             raise RuntimeError("Redis offline")
     Bucket(os.environ["TRACECASE_BUCKET"])
+    if os.getenv("TRACECASE_GUARD_SOCKET"):
+        check_protection()
+
+
+def check_protection():
+    import httpx
+    from guard.ollama import endpoint
+    from . import dlp, fileguard
+
+    fileguard.preflight()
+    available = dlp.capabilities()
+    if not all(
+        available.get(k) is True for k in ("presidio", "zh", "deberta", "judge")
+    ):
+        raise RuntimeError("Incomplete document inspection service")
+    with httpx.Client(timeout=10, trust_env=False) as client:
+        response = client.get(endpoint("tags"))
+        response.raise_for_status()
+        names = {
+            row["name"].removesuffix(":latest") for row in response.json()["models"]
+        }
+    for key in ("TRACECASE_WORKFLOW_MODEL", "TRACECASE_WORKFLOW_EMBEDDING"):
+        if os.environ[key].removesuffix(":latest") not in names:
+            raise RuntimeError("Ollama model unavailable")
+    print("ClamAV / Presidio / zh / DeBERTa / Ollama OK")
+
+
+def new_member(ledger):
+    actor = input("新帳號（英數、底線、連字號） ").strip()
+    unit = input("部門代碼（同部門請使用相同代碼） ").strip()
+    role = input("角色  1 成員  2 主管  3 資安  4 稽核　").strip()
+    if role not in ("1", "2", "3", "4") or not unit or not actor:
+        raise ValueError("請指定帳號、部門及角色")
+    manage(
+        ledger,
+        actor,
+        password=prompt(),
+        unit=unit,
+        role=ROLES[int(role) - 1],
+        create_only=True,
+    )
+    print(f"已建立 {actor}，部門 {unit}。")
 
 
 def show_login():
@@ -44,14 +86,18 @@ def show_login():
     print("首次使用請建立密碼，已有密碼可直接到瀏覽器登入。重設後所有舊登入失效。")
     for number, (actor, (label, _)) in enumerate(ACCOUNTS.items(), 1):
         print(f"  {number}   {actor}  {label}")
+    print("  6   新增其他部門或自訂帳號")
     while True:
-        answer = input("選擇建立或重設密碼的帳號，直接按 Enter 離開。 ").strip()
+        answer = input("請選擇帳號或新增成員，按 Enter 離開。 ").strip()
         if not answer:
             return
-        if answer not in ("1", "2", "3", "4", "5"):
-            continue
-        actor = tuple(ACCOUNTS)[int(answer) - 1]
         try:
+            if answer == "6":
+                new_member(ledger)
+                continue
+            if answer not in ("1", "2", "3", "4", "5"):
+                continue
+            actor = tuple(ACCOUNTS)[int(answer) - 1]
             manage(
                 ledger,
                 actor,

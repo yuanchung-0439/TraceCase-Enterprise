@@ -104,7 +104,7 @@ def valid(kind, match):
     return True
 
 
-def analyze(raw, policy):
+def analyze(raw, policy, *, use_service=True):
     from .ledger import Rejected
 
     text = normalize(raw)
@@ -124,6 +124,7 @@ def analyze(raw, policy):
     details = {}
     if (
         text
+        and use_service
         and os.getenv("TRACECASE_GUARD_SOCKET")
         and not findings.keys() & {"疑似提示指令", "企業機密詞"}
     ):

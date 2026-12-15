@@ -56,7 +56,11 @@ if [ "$action" = stop ]; then
 fi
 if [ "$action" = desktop ] || [ "$action" = start ]; then
   echo "啟動 TraceCase，首次建置需要下載映像與套件。"
-  stack up --build --wait || fail "建置或啟動失敗，請檢查上方訊息及 8095 連接埠。"
+  if [ -f data/protected.env ] && grep -qx 'TRACECASE_PREBUILT=1' data/protected.env; then
+    stack up --no-build --pull never --wait --wait-timeout 240 || fail "請確認本機保留所需映像，且 Ollama 已啟動。"
+  else
+    stack up --build --wait --wait-timeout 240 || fail "建置或啟動失敗，請檢查上方訊息及 8095 連接埠。"
+  fi
 elif [ "$action" = status ]; then
   stack ps -a
 fi

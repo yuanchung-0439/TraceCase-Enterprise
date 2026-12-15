@@ -336,7 +336,7 @@ class Ledger:
                 db.exec_driver_sql("BEGIN IMMEDIATE")
             yield db
 
-    def assess(self, name, body, revision, policy):
+    def assess(self, name, body, revision, policy, *, allow_manual=False):
         from .security import note
         from . import dlp, fileguard
 
@@ -349,7 +349,7 @@ class Ledger:
             note("ingest", "block", "malware")
             raise Rejected("檔案未通過防毒檢查", 422)
         try:
-            result = inspect(name, body, policy=policy)
+            result = inspect(name, body, policy=policy, allow_manual=allow_manual)
         except Rejected:
             note("ingest", "block", "scan_failed")
             raise
@@ -777,8 +777,8 @@ class Ledger:
                 or self.units.get(doc.owner) != self.units[user]
             ):
                 raise Rejected("不可跨單位簽核", 403)
-            if r.owner == user:
-                raise Rejected("不可自批", 403)
+            if user in (r.owner, doc.owner):
+                raise Rejected("申請人與文件擁有者不可自批", 403)
             if (
                 r.status != "pending"
                 or r.version != doc.version

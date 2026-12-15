@@ -8,6 +8,7 @@ from threading import BoundedSemaphore
 from pathlib import Path
 
 import httpx
+from guard.ollama import endpoint
 import torch
 import uvicorn
 from fastapi import FastAPI, HTTPException
@@ -81,7 +82,7 @@ class Classifier:
 def judge(text):
     with httpx.Client(trust_env=False, timeout=45) as client:
         r = client.post(
-            "http://127.0.0.1:11434/api/chat",
+            endpoint("chat"),
             json={
                 "model": os.environ["TRACECASE_JUDGE"],
                 "think": False,
@@ -175,4 +176,7 @@ if __name__ == "__main__":
     path = Path(os.environ["TRACECASE_GUARD_SOCKET"])
     if not path.is_absolute() or path.parent.stat().st_mode & 0o077:
         raise ValueError("請使用權限 0700 的私人目錄與絕對路徑")
+    # Stale sockets can remain in a named volume after a hard shutdown.
+    if path.is_socket():
+        path.unlink()
     uvicorn.run(app(), uds=str(path), access_log=False)

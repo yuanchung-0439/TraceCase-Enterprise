@@ -7,6 +7,7 @@ import json
 import re
 
 import httpx
+from guard.ollama import endpoint
 import networkx as nx
 from pydantic import BaseModel, Field
 
@@ -450,7 +451,7 @@ def plan(prompt, model):
         }
         try:
             response = httpx.post(
-                "http://127.0.0.1:11434/api/chat",
+                endpoint("chat"),
                 trust_env=False,
                 timeout=45,
                 json=dict(

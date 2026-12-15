@@ -18,11 +18,19 @@ stage=$(mktemp -d /tmp/tracecase.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 cp Dockerfile .dockerignore compose.yaml requirements.txt "$stage/"
 mkdir -p "$stage/enterprise" "$stage/web" "$stage/guard"
-cp guard/__init__.py guard/fusion.py "$stage/guard/"
+cp guard/*.py guard/requirements.txt guard/Dockerfile "$stage/guard/"
 cp enterprise/*.py enterprise/*requirements.txt "$stage/enterprise/"
 cp -R ops "$stage/"
 cp -R enterprise/static "$stage/enterprise/"
 cp web/canvas.mjs "$stage/web/"
 envfile="$PWD/data/stack.env"
+if [ -f "$PWD/data/protected.env" ]; then
+  cp compose.protected.yaml "$stage/"
+  export TRACECASE_DETECTORS="$PWD/data/protection/models"
+  protected="$PWD/data/protected.env"
+  cd "$stage"
+  docker compose -p "${COMPOSE_PROJECT_NAME:-tracecase}" --env-file "$envfile" --env-file "$protected" -f compose.yaml -f compose.protected.yaml "$@"
+  exit
+fi
 cd "$stage"
 docker compose -p "${COMPOSE_PROJECT_NAME:-tracecase}" --env-file "$envfile" "$@"

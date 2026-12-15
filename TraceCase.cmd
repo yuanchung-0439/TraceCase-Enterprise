@@ -21,6 +21,7 @@ set "DASHBOARD_SECRET="
 set "COMPOSE_PROFILES="
 set "TRACECASE_OTLP="
 set "STACK=docker.exe compose -p tracecase --env-file data\stack.env -f compose.yaml"
+if exist data\protected.env set "STACK=%STACK% --env-file data\protected.env -f compose.protected.yaml"
 docker.exe compose version >nul 2>&1
 if errorlevel 1 goto needdocker
 docker.exe context inspect --format "{{.Endpoints.docker.Host}}" | findstr.exe /b /i /c:"npipe://" >nul
