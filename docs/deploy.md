@@ -1,6 +1,6 @@
 # TraceCase 一鍵部署手冊
 
-登入後從「流程設計中心」載入範本。部署包已包含畫布及 `examples/expense-workflow.json`，可在工具列匯入。會簽範例需分別建立員工、主管、資安人員的密碼。完整步驟請見[流程手冊](workflow-studio.md)。
+登入後從「我的文件」開始。批次上傳後，點選已入庫文件即可閱讀與討論。「我的上傳」列出待審單、攔截原因類別及放行人。參閱[文件協作與盲審](drive.md)。需要自動化時，再從「流程設計中心」載入範本。部署包已包含畫布及 `examples/expense-workflow.json`，可在工具列匯入。會簽範例需分別建立員工、主管、資安人員的密碼。完整步驟請見[流程手冊](workflow-studio.md)。
 
 在自己的電腦執行企業文件中心。先安裝 Docker Desktop，完整解壓縮部署包，再雙擊下表中的啟動檔。第一次建置需要連網下載映像及套件。主機不必另裝 Python、Node.js 或資料庫。
 
@@ -9,7 +9,7 @@
 | macOS | [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) | `TraceCase.command` | `Stop-TraceCase.command` |
 | Windows | [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) | `TraceCase.cmd` | `Stop-TraceCase.cmd` |
 
-> **登入網址**　[http://127.0.0.1:8095](http://127.0.0.1:8095)　只在部署的電腦開放。若已有 8093 演練服務，兩者的帳號和文件分開保存。
+> **登入網址**　[http://127.0.0.1:8095](http://127.0.0.1:8095)　只在部署的電腦開放。所有角色使用同一網址。Python 與容器版分開保存資料，請擇一啟動。
 
 ## 01　第一次啟動
 
@@ -26,9 +26,11 @@
 | --- | --- | --- |
 | 1 | FIN-17 | 上傳測試文件、建立私人詞組索引、提交下載申請 |
 | 2 | FIN-18 | 確認同事只見授權版本 |
-| 3 | MGR-02 | 核對申請用途並批准下載 |
-| 4 | SOC-04 | 查看交付紀錄、資安判定與隔離操作 |
-| 5 | AUD-01 | 獨立覆核案件或解除隔離 |
+| 3 | MGR-02 | 管理同部門個人配額、極機密初審及下載簽核 |
+| 4 | SOC-04 | 管理公司與分級政策、查核隔離單、追蹤交付 |
+| 5 | AUD-01 | 極機密複審、獨立覆核案件或解除既有文件隔離 |
+
+**極機密驗收**　用 FIN-17 選擇 L5 後上傳測試文字。FIN-18 看不到該單，SOC-04 僅能查核摘要。MGR-02 及 AUD-01 依序在「入庫審核」核准。FIN-17 更新文件清單後可見檔名，取回原檔仍須另行申請。桌面版以同一 MinIO 的不同儲存桶示範隔離。
 
 **快速驗收**　用 FIN-17 上傳一份只含「差旅核銷需附發票」的 UTF-8 TXT，送出下載申請。登出後用 MGR-02 登入簽核，再用 FIN-17 登入下載。最後換選單 4，確認交付紀錄中有文件版本、核准與回應完成事件。
 
@@ -42,6 +44,17 @@
 - **資料位置**　PostgreSQL（含帳號與密碼摘要）、MinIO、簽章金鑰分別使用 `tracecase_pgdata`、`tracecase_objects`、`tracecase_keys`。`data/stack.env` 是連線設定，不含文件本體。請保留三個資料卷與設定檔，另行保管簽章金鑰。完整復原程序見 `docs/recovery.md`。
 
 > **請勿將刪除資料卷當成一般重新啟動。** 若看到已有資料卷但缺少設定檔，請找回原有的 `data/stack.env`。更換電腦或 Docker 引擎時，單純複製部署包和設定檔無法搬移文件。
+
+### 升級舊版文件
+
+從舊版單一儲存桶升級的桌面環境，先完整備份三個資料卷與連線設定，在維護時段停止使用者寫入。首次啟動新版後執行下列指令。第一行只驗證舊版物件，第二行才搬移。Windows 的 Docker Desktop 也可直接在 gateway 容器的 Exec 終端執行同一 Python 命令。
+
+```sh
+docker exec tracecase-gateway-1 python -m enterprise.migrate_storage
+docker exec tracecase-gateway-1 python -m enterprise.migrate_storage --apply
+```
+
+工具核對舊版本長度與 SHA-256，依分級複製並完整讀回比對。確認資料庫已切換且舊鍵沒有版本引用後才刪除原物件。再執行第一行確認 legacy 為 0。若來源校驗失敗，請從備份核查原版本。正式環境多主機搬遷請依企業部署手冊執行。
 
 ## 04　終端機指令
 
@@ -65,7 +78,7 @@
 | 映像或套件下載失敗 | 確認網路、代理及公司套件來源設定，修復後再次啟動。若建置工具回報路徑問題，可改用短路徑如 `C:\TraceCase` |
 | bootstrap 已退出 | 它負責建立物件桶。`Exited (0)` 代表初始化成功。非零退出時檢查 MinIO 和設定檔 |
 | 服務檢查失敗 | 執行 `status`，確認 gateway、postgres、minio、redis 和兩個 worker 皆在執行。可在 Docker Desktop 查看失敗容器的 Logs。對外提供日誌前請移除敏感值 |
-| 登入失敗 | 確認使用 8095，帳號區分大小寫。忘記密碼時由管理者在終端機重設。8093 演練帳號無法直接在此登入 |
+| 登入失敗 | 確認使用 8095，帳號區分大小寫。忘記密碼時由管理者在終端機重設。演練庫的身分無法直接在此登入 |
 
 ## 06　預設部署範圍
 

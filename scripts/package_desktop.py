@@ -78,13 +78,17 @@ def package(manual=False):
             if manual
             else 'href="docs/workflow-studio.md"',
         )
+        body = body.replace(
+            'href="drive.md"',
+            'href="架構與資安手冊.html#part6"' if manual else 'href="docs/drive.md"',
+        )
         page = PAGE.replace("REVISION", commit[:7]).replace("CONTENT", body)
         (dist / "TraceCase-Setup.html").write_text(
-            page.replace(
-                "架構與資安手冊.html#part5", "TraceCase-Architecture.html#part5"
-            ).replace(
+            page.replace("架構與資安手冊.html#part", "TraceCase-Architecture.html#part")
+            .replace(
                 'href="docs/workflow-studio.md"', 'href="../docs/workflow-studio.md"'
-            ),
+            )
+            .replace('href="docs/drive.md"', 'href="../docs/drive.md"'),
             encoding="utf-8",
         )
         out = dist / "TraceCase-Desktop.zip"
@@ -95,7 +99,7 @@ def package(manual=False):
             target.writestr(info, page.encode(), compress_type=ZIP_DEFLATED)
             if manual:
                 html = (dist / "TraceCase-Architecture.html").read_bytes()
-                if b"<script" in html.lower() or html.count(b"<figure>") < 19:
+                if b"<script" in html.lower() or html.count(b"<figure>") < 22:
                     raise ValueError("Invalid offline manual")
                 info = ZipInfo(PREFIX + "架構與資安手冊.html", guide.date_time)
                 info.external_attr = 0o100644 << 16

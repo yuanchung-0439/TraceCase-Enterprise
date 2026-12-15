@@ -43,7 +43,7 @@ flowchart TB
 
 | 層次 | 程式與技術 | 檢查與失敗行為 |
 | --- | --- | --- |
-| HTTP 入口 | [server.py](../enterprise/server.py) · ASGI、FastAPI、Pydantic | 本機部署限回環 Host。企業模式核對 HTTPS 來源與 Host。容器另允許監控服務取得指標。POST 需 Content-Length，原檔上限 5 MiB，其他請求 4,096 bytes。欄位錯誤不回顯輸入值 |
+| HTTP 入口 | [server.py](../enterprise/server.py) · ASGI、FastAPI、Pydantic | 本機部署限回環 Host。企業模式核對 HTTPS 來源與 Host。容器另允許監控服務取得指標。POST 需 Content-Length，原檔按各層配額檢查，其他請求依路由限 4 至 128 KiB。欄位錯誤不回顯輸入值 |
 | 帳密與 JWT | [passwords.py](../enterprise/passwords.py) · scrypt、EdDSA、PyJWT | 帳號驗證與密碼更新共用限流，每帳號每分鐘 6 次、閘道 120 次，最多同時驗證兩筆。檢查 jti 和帳號版本，停權撤銷相關分享、代理、申請與工作 |
 | 外部目錄與分權 | [identity.py](../enterprise/identity.py)、[sso.py](../enterprise/sso.py) · OIDC、PKCE、PyJWT、RS256 | 登入與 API 使用不同 audience。比對 issuer、subject、單位與角色。目錄變動後撤銷受影響的取得權與工作，舊工作階段失效 |
 | 文件檢測 | [inspection.py](../enterprise/inspection.py)、[screen.py](../enterprise/screen.py) · Python 子程序、openpyxl、PDFium、Tesseract | 解析後以 Unicode 正規化文字辨識個資、憑證與受限指令。原始位元組用於雜湊及儲存，不修改原檔 |
@@ -85,6 +85,7 @@ flowchart LR
 
 | 資料表 | 核心欄位與關聯 | 使用方式 |
 | --- | --- | --- |
+| `tc_intakes`、`tc_upload_rules`、`tc_vault_blocks`、`tc_conversation` | trail、rules、batch、part、doc、version | 入庫歷程、配額、分段及版本留言 |
 | `tc_documents`、`tc_versions`、`tc_inspections` | doc、version、owner、digest、size、result、object_key | 確認檔案版本、內容摘要及掃描規則 |
 | `tc_grants`、`tc_requests` | doc、version、recipient、owner、status、expires | 區分申請資格、主管核准與一次性實際兌換 |
 | `tc_passages` | doc、version、part、terms、vector、model | 私人索引。遮罩與詞組雜湊仍可能保留敏感衍生資訊 |
@@ -109,10 +110,13 @@ flowchart TB
   N --> D{"解析失敗或命中憑證格式？"}
   D -->|是| X
   D -->|否| I{"達隔離等級？"}
-  I -->|一般上傳命中| H["同筆交易建立版本與隔離單"]
+  I -->|檢測命中| X
+  I -->|指定等級須簽核| H["收據與 Q 區物件"]
+  AV -->|其他格式或大檔| H
   I -->|自動編輯命中| X
   I -->|未命中| S["建立版本、摘要與遮罩預覽"]
-  H --> R["等待獨立覆核"]
+  H --> R["人工查核或雙人盲審"]
+  R -->|重驗通過| S
   S --> A["可申請下載或建立私人索引"]
   classDef danger fill:#fde9e5,stroke:#bd5a4c,color:#762a20
   classDef pending fill:#fff1d8,stroke:#c28325,color:#754813
@@ -122,10 +126,11 @@ flowchart TB
   class S,A ok
 ```
 
-- **解析上限**　TXT、CSV 採 UTF-8。XLSX 限 512 個壓縮項目、宣告解壓總量 16 MiB、走訪計數上限 150,000。PDF 最多 25 頁，沒有文字層時執行 OCR，容器與企業模式使用繁中及英文。外層子程序逾時 18 秒，Linux 另限虛擬記憶體 768 MiB。
+- **解析上限**　TXT、CSV、MD 採 UTF-8。DOCX 以 defusedxml 讀取 WordprocessingML 段落，含 .bin 即拒絕。XLSX 限 512 個壓縮項目、宣告解壓總量 16 MiB、走訪計數上限 150,000。PDF 最多 25 頁，沒有文字層時執行 OCR，容器與企業模式使用繁中及英文。外層子程序逾時 18 秒，Linux 另限虛擬記憶體 768 MiB。
 - **分級**　使用已配置的公開檔名前綴且無其他命中為 L1，一般文件 L2，電話或信箱格式 L3，身分證與薪資、擴充個資或 Presidio 實體命中為 L4，機密詞或疑似提示指令為 L5。多項命中以較嚴格條件處置。預設 L5 隔離，可調至 L3、L4。L1 不提供匿名讀取。
 - **拒絕**　檔名或可解析內文符合私鑰或指定憑證格式時回 422。空白、解析失敗或逾時亦拒絕。檔案解析只檢查可抽取的文字，未涵蓋加密容器、混合頁面的影像文字或所有隱藏內容。
-- **隔離**　命中受限指令的上傳保留原始版本，回傳 `held=true`。員工仍可識別文件編號與狀態，無法預覽、分享、下載、變更版本或建立索引。隔離以資料庫授權控制實作，原檔沒有搬移到另一個儲存桶。
+- **入庫前隔離**　新上傳先放在非公開暫存區。命中提示指令或機密詞只留攔截收據，沒有正式版本。需人工判定的檔案存入 Q，通過最後一關才寫入對應等級。未解析內容禁止線上閱讀及問答。詳見[入庫與隔離](drive.md)。
+- **入庫後暫停**　既有文件遭通報或複檢命中時使用 tc_security_holds，撤銷分享與未使用的授權。解除暫停不會降低保密等級。
 
 ## 4　私人索引與模型問答
 

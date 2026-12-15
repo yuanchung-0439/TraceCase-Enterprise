@@ -1,5 +1,7 @@
 # TraceCase 文件中心負載測試
 
+[文件協作與入庫簽核](../drive.md#負載測試) · [原始數據](drive.json) · [測試程式](../../benchmarks/drive.py)
+
 [流程設計中心負載與模型驗證](../workflow-studio.md#效能與驗收數據) · [服務層樣本](studio.json) · [Ollama 整合結果](studio-models.json)
 
 [資安 P1–P8 階段負載、模型評測與驗收](security-release.md) 另列本次資安改版數據。下方沿用歷史開發階段編號。

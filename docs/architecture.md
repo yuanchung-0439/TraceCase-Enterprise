@@ -1,6 +1,6 @@
 # TraceCase 企業文件平台架構
 
-[快速部署](deploy.md) · [正式環境](production.md) · [安全控制](security.md) · [API](api.md) · [驗收報告](performance/security-release.md)
+[文件協作與極機密盲審](drive.md) · [快速部署](deploy.md) · [正式環境](production.md) · [安全控制](security.md) · [API](api.md) · [驗收報告](performance/security-release.md)
 
 員工以文件編號與版本申請存取，下載憑證只兌換一次。平台能追溯經過閘道的操作，包含文件上傳、共享、核准、實際傳送和中斷。員工直接使用其他檔案伺服器、轉寄已下載副本或拍攝螢幕，都超出本平台可觀測範圍。
 
@@ -39,7 +39,9 @@ flowchart TB
   W --> DAG
   W -->|新版重檢| F
   G & W --> DB[("PostgreSQL · 版本、政策、任務與事件")]
-  G & W --> B[("MinIO / S3 · 原始位元組")]
+  G --> IN["串流收件 · 個人配額 · 分級簽核"]
+  IN --> Z[("Q 待審隔離區")]
+  IN & W --> B[("L1 至 L5 · 分級原檔主機")]
   DB --> A["行為分析、關聯圖、案件簽章"]
   G -.-> M["Prometheus · OpenTelemetry"]
   classDef edge fill:#e5efff,stroke:#4571b8,color:#163363
@@ -98,8 +100,11 @@ sequenceDiagram
   G->>S: 原檔與生效策略版本
   alt 解析失敗、憑證或防毒拒絕
     G-->>A: 終止發布並回傳請求編號
-  else 達隔離門檻
-    G->>D: 保存版本與隔離單，撤銷分享和未用授權
+  else 檢測達攔截門檻
+    G->>D: 留存攔截收據，維持舊版
+  else 等待人工放行
+    G->>D: 記錄 Q 區索引與收件簽章
+    G-->>A: 回傳待審單號
   else 可使用
     G->>D: 保存原檔、摘要、分級與遮罩預覽
     A->>G: 授予該版本申請資格

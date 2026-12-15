@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.json) · [來源與契約產生器](../enterprise/contract.py) · [獨立鑑識工作台 API](architecture.md#本機-api)
 
-本機基址為 `http://127.0.0.1:8093/api`，Compose 使用 8095。預設使用 JWT Cookie。所有帳密 POST（含登入）與 Cookie 寫入請求必須帶 `X-TraceCase: 1`。外部目錄模式支援 RS256 Bearer 或 OIDC 工作階段。下方以身分代碼作 Bearer 的範例限 `--demo`。時間欄位 `at` 為 UTC ISO 8601，`due`、`started`、`finished` 和 `expires` 使用 Unix 秒。
+本機基址為 `http://127.0.0.1:8095/api`，桌面部署亦同。預設使用 JWT Cookie。所有帳密 POST（含登入）與 Cookie 寫入請求必須帶 `X-TraceCase: 1`。外部目錄模式支援 RS256 Bearer 或 OIDC 工作階段。下方以身分代碼作 Bearer 的範例限 `--demo`。時間欄位 `at` 為 UTC ISO 8601，`due`、`started`、`finished` 和 `expires` 使用 Unix 秒。
 
-POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。POST /flows 限 16 KiB，POST /studio/* 限 128 KiB，其他 POST 限 4096 bytes，採 UTF-8 JSON。無參數操作傳 `{}`。下載回應為二進位檔，OIDC 登入與回呼使用 303 重新導向，GET /studio/events 使用事件串流，其餘操作回傳 JSON。成功預設 200，建立編輯排程為 202。
+POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，按個人、公司與分級政策檢查。POST /flows 限 16 KiB，POST /studio/* 限 128 KiB，其他 POST 限 4096 bytes，採 UTF-8 JSON。無參數操作傳 `{}`。下載回應為二進位檔，OIDC 登入與回呼使用 303 重新導向，GET /studio/events 使用事件串流，其餘操作回傳 JSON。成功預設 200，建立編輯排程為 202。
 
 ## 身分與目錄
 
@@ -19,11 +19,39 @@ POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。POST /flo
 | POST /sso/logout | 瀏覽器 | 刪除本機工作階段，回傳 ok。無法登出企業身分服務 |
 | GET /workspace | 全體 | user、role、documents、requests。員工可見自己及當版獲授權文件。簽核人按單位篩選，分析師不取得用途，覆核人的兩份清單皆空 |
 | POST /search | 員工 | question 1–160 字。scope 預設 catalog，此模式下 use_model 預設 true。keyword、semantic 僅對應已索引的本人文件。回傳 filters、hits |
-| POST /documents | 員工 | 查詢字串 name 必填，升版須另附 doc 及 base。回傳 doc、version、digest、held |
+| POST /documents | 員工 | name 必填，grade 預設 L1，升版須另附 doc 及 base。回傳 receipt、state、doc、version、level、digest、held |
 | POST /documents/{doc}/{version}/index | 擁有者 | action 為 keyword、semantic 或 remove。回傳 parts、model。重建時會取代本版既有索引 |
 | POST /documents/{doc}/{version}/tags | 擁有者 | labels 最多 100 字，空字串清除。標籤跟隨文件，對有權查閱者可見 |
 | POST /documents/{doc}/{version}/grant | 擁有者 | recipient 為同單位員工代碼，enable 為布林值。撤回使先前待簽及未使用核准失效 |
 | POST /documents/{doc}/{version}/preview | 擁有者或受授權員工 | 回傳 lines、watermark，受理時寫入預覽事件 |
+
+## 收件、簽核與協作
+
+| 方法與相對路徑 | 權限 | 輸入及輸出 |
+| --- | --- | --- |
+| GET /drive | 已登入 | receipts 優先列全部待審單，其後依新到舊補至 100 筆。settings 是可見政策，people 為可管理對象 |
+| POST /drive/rules | 主管、資安 | scope、target、base 及完整規則。傳回新版本 id、actor、created 及規則內容 |
+| POST /drive/receipts/{key} | 上傳者、當關審核人 | action、reason、fingerprint。回傳 state、doc、version |
+| GET /drive/receipts/{key}/report | 有權查看該收件單者 | Ed25519 簽章信封，payload.schema 為 tracecase-intake/1 |
+| GET /documents/{doc}/{version}/reader?page=1 | 擁有者或獲授權員工 | text、watermark、page、pages。頁碼不存在回 404，禁止閱讀回 403 |
+| GET /documents/{doc}/{version}/comments | 同上 | 依時間倒序取最近 100 筆，包含 id、actor、body、created |
+| POST /documents/{doc}/{version}/comments | 同上 | body 1 至 1,000 字，通過 DLP 後回傳更新清單 |
+
+`POST /documents?name=guide.txt&grade=L5` 接收原始檔案。請對檔名做 URL 編碼。grade 是最低保密等級。released 才能使用文件編號與版本。pending 與 blocked 都回傳 held=true 且 doc、version 為 null。請以 receipt 查詢進度，避免重複送件。rejected 與 cancelled 為退回及撤回。長度無效或超過配額回 413，權限或格式政策不符回 403，檔案解析、防毒拒絕或內容不符回 422，檢測服務異常回 503。
+
+主管設定同部門個人上限時提交下列 JSON。base 應取自最新設定的 id，初次設定為 0。容量留空傳 null，副檔名不限傳空陣列。更新會取代該範圍的完整設定。公司及其他角色所設的個人限制繼續有效。
+
+```json
+{"scope":"manager","target":"FIN-17","base":0,"max_mib":100,"extensions":["pdf","docx"]}
+```
+
+資安可設定 company（target 為空字串）、security（指定員工）及 level（L1 至 L5）。僅 level 可指定 admission、preview、share。admission 接受 auto、security、dual、deny。L5 只接受 dual 或 deny，preview 和 share 均須為 false。
+
+```json
+{"scope":"level","target":"L4","base":0,"max_mib":null,"extensions":[],"admission":"security","preview":true,"share":false}
+```
+
+`GET /drive` 取得 waiting、canReview、opaque、sha256、trail 與 64 位十六進位 fingerprint。每關須重新讀取 fingerprint。approve 使用 business 或 verified，未解析內容須確認外部檢查後使用 manual。reject 使用 risk，cancel 限本人並使用 withdrawn。收件狀態、指紋或策略變更回 409。政策變更後須由本人撤回再送。詳見[盲審及驗章](drive.md)。
 
 ## 編輯與下載
 
@@ -43,7 +71,7 @@ POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。POST /flo
 以下使用合成資料，`DOC-1 v1` 需為登入員工所有。啟用 `--embedding bge-m3:latest` 後可使用 semantic。keyword 模式只建詞組索引。若嵌入不可用，回傳 503。索引為版本衍生資料，切換版本會失效，分享不繼承索引權限。
 
 ```sh
-api=http://127.0.0.1:8093/api
+api=http://127.0.0.1:8095/api
 employee='Authorization: Bearer FIN-17'
 curl -fsS -H "$employee" --json '{"action":"semantic"}' "$api/documents/1/1/index"
 curl -fsS -H "$employee" --json '{"scope":"semantic","question":"出差報銷"}' "$api/search"
@@ -85,7 +113,7 @@ Prometheus 使用獨立的 `GET /metrics`，路徑不含 `/api`。需提供 `Aut
 以下在演練庫建立測試文件，核對引文後交主管簽核。需安裝 jq 並啟用 lfx。
 
 ```sh
-api=http://127.0.0.1:8093/api
+api=http://127.0.0.1:8095/api
 employee='Authorization: Bearer FIN-17'
 doc=$(curl -fsS -H "$employee" --data-binary '差旅交通費核銷需附發票。主管審核後交財務部。' "$api/documents?name=travel.txt" | jq -er .doc)
 curl -fsS -H "$employee" --json '{"action":"keyword"}' "$api/documents/$doc/1/index"
@@ -123,7 +151,7 @@ curl -fsS -H "$employee" "$api/edits"
 以下使用演練身分建立全新的合成文件，隔離後以另一個角色覆核。需有 jq。實際案件須先核對原檔來源與業務依據。
 
 ```sh
-api=http://127.0.0.1:8093/api
+api=http://127.0.0.1:8095/api
 soc='Authorization: Bearer SOC-04'
 audit='Authorization: Bearer AUD-01'
 doc=$(curl -fsS -H 'Authorization: Bearer FIN-17' --data-binary 'sample policy' "$api/documents?name=hold-test.txt" | jq -er .doc)
@@ -150,7 +178,7 @@ curl -fsS -H "$audit" --json '{"resolution":"verified"}' "$api/security/holds/$h
 僅限演練模式。需要 curl 與 jq，於儲存庫根目錄執行。以下命令建立合成資料、找檔、兌換核准，再安排文件編輯。
 
 ```sh
-api=http://127.0.0.1:8093/api
+api=http://127.0.0.1:8095/api
 employee='Authorization: Bearer FIN-17'
 doc=$(printf 'department,salary\nDemo,80000\n' | curl -fsS -H "$employee" \
   -H 'Content-Type: application/octet-stream' --data-binary @- \
@@ -232,7 +260,7 @@ curl -fsS -H "$employee" "$api/edits"
 下列命令在專案根目錄執行，需安裝 jq 並啟動獨立的 `--demo` 服務。建立的文件、工作及事件都會留在該演練資料庫。
 
 ```sh
-base=http://127.0.0.1:8093/api
+base=http://127.0.0.1:8095/api
 employee='Authorization: Bearer FIN-17'
 manager='Authorization: Bearer MGR-02'
 analyst='Authorization: Bearer SOC-04'

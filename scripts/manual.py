@@ -8,7 +8,15 @@ import sys
 from markdown import markdown
 
 diagrams = iter(json.load(sys.stdin))
-names = ["架構總覽", "資安控制", "企業部署", "效能與精度", "API 契約", "流程設計中心"]
+names = [
+    "架構總覽",
+    "資安控制",
+    "企業部署",
+    "效能與精度",
+    "API 契約",
+    "流程設計中心",
+    "文件協作與盲審",
+]
 page = """<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TraceCase ｜ 平台架構與資安手冊</title>

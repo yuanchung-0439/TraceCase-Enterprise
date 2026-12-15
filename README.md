@@ -8,7 +8,11 @@
 
 # TraceCase Enterprise ｜ 企業文件管理平台
 
-財務人員可用「找出薪資 CSV 文件」查詢獲授權的版本，向同事開放申請，或安排月結後統一替換文字。主管核准單次下載，資安人員能從交付告警查到申請、版本和主機實際送出的位元組，經獨立覆核後匯出簽章報告。
+員工從同一個工作區上傳、整理和閱讀文件，按版本與同事討論。上傳者可從「我的上傳」追蹤每份檔案的檢測結果。主管管理部門成員的上傳限制及下載申請，資安人員制定分級政策，極機密文件交由主管與獨立稽核盲審。
+
+![文件中心的批次入庫清單與遮罩閱讀](docs/assets/drive.png)
+
+**文件中心**　[開啟本機工作區](http://127.0.0.1:8095) · [入庫流程、權限和極機密盲審](docs/drive.md) · [分區儲存設定](examples/vaults.json) · [實測數據](docs/performance/drive.json)
 
 [Mac 與 Windows 一鍵部署](docs/deploy.md) · [Python 啟動](#啟動服務) · [差旅規範改版](#差旅規範改版) · [文件查找與排程](#文件查找與排程) · [工作節點與復原](#工作節點與復原) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
@@ -57,7 +61,9 @@ flowchart TB
   W --> DAG
   W -->|新版重檢| F
   G & W --> DB[("PostgreSQL · 版本、政策、任務與事件")]
-  G & W --> B[("MinIO / S3 · 原始位元組")]
+  G --> IN["串流收件 · 個人配額 · 分級簽核"]
+  IN --> Z[("Q 待審隔離區")]
+  IN & W --> B[("L1 至 L5 · 分級原檔主機")]
   DB --> A["行為分析、關聯圖、案件簽章"]
   G -.-> M["Prometheus · OpenTelemetry"]
   classDef edge fill:#e5efff,stroke:#4571b8,color:#163363
@@ -74,14 +80,14 @@ flowchart TB
 
 ## 一鍵部署
 
-先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 19 張技術圖、API 與評測結果。瀏覽器開啟後回到終端機，輸入 `1` 為 FIN-17 設定密碼，再用帳號與密碼登入[文件中心](http://127.0.0.1:8095)。已有密碼可直接登入。
+先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 22 張技術圖、API 與評測結果。瀏覽器開啟後回到終端機，輸入 `1` 為 FIN-17 設定密碼，再用帳號與密碼登入[文件中心](http://127.0.0.1:8095)。已有密碼可直接登入。
 
 | 系統 | 啟動 | 停止並保留資料 |
 | --- | --- | --- |
 | macOS | [TraceCase.command](TraceCase.command) | [Stop-TraceCase.command](Stop-TraceCase.command) |
 | Windows | [TraceCase.cmd](TraceCase.cmd) | [Stop-TraceCase.cmd](Stop-TraceCase.cmd) |
 
-[部署手冊](docs/deploy.md) 說明首次安裝、角色切換、驗收、更新與故障排除。容器版使用 8095 和獨立資料卷，預設採詞組搜尋與規則摘錄。需要本機 Ollama 時請使用下方 Python 啟動方式。
+[部署手冊](docs/deploy.md) 說明首次安裝、角色切換、驗收、更新與故障排除。容器版及直接執行的 Python 版共用預設入口，請擇一啟動。容器版使用獨立資料卷，預設採詞組搜尋與規則摘錄。需要本機 Ollama 時請使用下方 Python 啟動方式。
 
 ## 啟動服務
 
@@ -94,11 +100,7 @@ python3.11 -m venv .venv
 .venv/bin/python -m enterprise.server
 ```
 
-開啟 [文件中心 · 8093](http://127.0.0.1:8093)，輸入 FIN-17 和剛才設定的密碼。帳號維護及其他角色見[身分設定](docs/production.md#帳密與-jwt)。需要匯入其他來源紀錄時，再以另一個終端機啟動[鑑識工作台 · 8090](http://127.0.0.1:8090)。
-
-```sh
-.venv/bin/python -m tracecase
-```
+開啟 [文件中心](http://127.0.0.1:8095)，輸入 FIN-17 和剛才設定的密碼。帳號維護及其他角色見[身分設定](docs/production.md#帳密與-jwt)。文件、討論、簽核、稽核及流程設計都在同一個入口。另有[離線鑑識工具](docs/investigation.md)，僅供匯入既有事件資料時使用。
 
 | 使用情境 | 設定 | 資料位置 |
 | --- | --- | --- |
@@ -341,6 +343,7 @@ stateDiagram-v2
 | 分散式執行 | Redis、PostgreSQL | 排程補送、租約、逾時重試 | [worker.py](enterprise/worker.py) |
 | 監控 | Prometheus、Grafana、OpenTelemetry | 延遲分布、工作狀態與 HTTP 追蹤 | [telemetry.py](enterprise/telemetry.py) · [部署設定](ops/) |
 | 復原 | SQLite、PostgreSQL、S3 Object Lock | 聯合快照、保留與驗證還原 | [backup.py](enterprise/backup.py) · [archive.py](enterprise/archive.py) |
+| 入庫與分區 | ASGI 串流、SHA-256、Ed25519、S3 | 隔離收件、分級政策、逐關驗簽、實體分流與分段驗證 | [intake.py](enterprise/intake.py) · [vault.py](enterprise/vault.py) · [storage.py](enterprise/storage.py) |
 | 調查與簽章 | cryptography、Ed25519、排序 JSON | 封存事件、退回與結案、簽署及離線驗章 | [cases.py](enterprise/cases.py) · [seal.py](enterprise/seal.py) |
 | 延伸鑑識 | Python、defusedxml、SQLite、graphlib | Windows XML、CSV、JSONL 正規化，流程拓撲排序與關聯圖 | [鑑識服務](tracecase/) · [欄位規格](docs/architecture.md) |
 | 交付驗證 | Docker Compose、GitHub Actions、unittest、Playwright、HTTPX | 本機容器啟動、資料庫競爭測試、瀏覽器角色驗收、分階段施壓 | [Compose](compose.yaml) · [CI](.github/workflows/test.yml) · [負載工具](benchmarks/run.py) |
@@ -382,7 +385,7 @@ flowchart TB
 | 06 | SOC-04 | 在「告警與案件」選擇「版本失效」，立案並保存證據。輸入「哪些申請獲得核准？」產生草稿，確認「簽核與申請」後執行，點節點回查。 |
 | 07 | SOC-04 | 填入「第二筆申請核准 v1，升版後失效，未見該次完成回應紀錄」，引用結果並送審。 |
 | 08 | AUD-01 | 檢視送審引用，輸入覆核意見，結案並下載簽章報告。退回時可切回 SOC-04 補件。 |
-| 09 | 調查人員 | 在 8090 新增案件、匯入 JSONL、篩選「閘道」，點事件核對代碼及紀錄編號，加入筆記後匯出 HTML。 |
+| 09 | 調查人員 | 在選配的離線鑑識工具新增案件、匯入 JSONL、篩選「閘道」，點事件核對代碼及紀錄編號，加入筆記後匯出 HTML。 |
 
 <details>
 <summary>如何判讀這次交付？</summary>
@@ -397,18 +400,22 @@ flowchart TB
 
 ### 文件檢測與存取範圍
 
-`FIN-17` 可在「開放同單位申請」指定 `FIN-18`。同事只取得當版的遮罩預覽與申請資格。換版需重新開放。撤回時，待簽與已核准但未使用的申請一起失效。已開始送出的位元組無法收回。
+`FIN-17` 可在「開放同單位申請」指定 `FIN-18`。同事依分級政策取得當版的遮罩閱讀、討論與申請資格。換版需重新開放。撤回時，待簽與已核准但未使用的申請一起失效。已開始送出的位元組無法收回。
 
 ```mermaid
 flowchart TB
-  F["上傳 ≤ 5 MiB"] --> X{"格式解析"}
+  F["串流送檢 · 核對個人政策"] --> X{"格式解析"}
+  X -->|大檔或其他格式| Y["隔離 · 獨立查核"]
   X --> T["文字、試算表<br/>PDF 文字層"]
   X --> O["無文字層的 PDF 頁面<br/>Tesseract 繁中與英文 OCR"]
   T & O --> D{"檢測成功且<br/>無憑證標記？"}
   D -->|否| R["拒絕發布"]
   D -->|是| I{"疑似提示指令？"}
-  I -->|是| Q["上傳版本隔離待覆核"]
-  I -->|否| V["版本與 SHA-256"]
+  I -->|是| Q["攔截並留收據"]
+  I -->|否| C{"分級政策"}
+  C -->|安全且可自動放行| V["版本與 SHA-256"]
+  C -->|需簽核| Y
+  Y -->|核准並重驗| V
   V --> P["遮罩預覽<br/>身分與時間浮水印"]
   V --> A["擁有者或指定員工"]
   A --> M["主管核准一次"] --> H["驗權與雜湊核對"] --> B["閘道分段回應"]
@@ -425,10 +432,11 @@ flowchart TB
 | L2 | 一般內部文件 | 仍需簽核 |
 | L3 | 命中電子郵件或台灣手機格式 | 產生敏感文件告警 |
 | L4 | 命中身分證、薪資、信用卡、醫療識別碼或進階個資規則 | 產生敏感文件告警 |
-| L5 隔離 | 疑似提示指令或機密詞 | 暫停原檔交付與索引 |
+| L5 極機密 | 主動指定時由主管及獨立稽核依序盲審 | 限本人申請單次取回，關閉分享、預覽與索引 |
+| 安全攔截 | 疑似提示指令、機密詞或檢測達隔離門檻 | 留收據，無法用人工核准覆寫 |
 | 拒絕發布 | 私鑰或憑證格式、解析錯誤、空白內容或逾時 | 不建立版本 |
 
-[檢測器](enterprise/inspection.py) 支援 UTF-8 TXT、CSV、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要 Tesseract，容器版含繁中與英文。主機版設定 TRACECASE_OCR_ZH=1 可啟用已安裝的繁中語言包。混合頁面只讀文字層。預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
+[檢測器](enterprise/inspection.py) 可自動處理 8 MiB 內的 UTF-8 TXT、CSV、Markdown、DOCX 段落、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要 Tesseract，容器版含繁中與英文。主機版設定 TRACECASE_OCR_ZH=1 可啟用已安裝的繁中語言包。混合頁面只讀文字層。安全閱讀按頁顯示遮罩文字。另有結構預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
 
 ### 調查與簽章
 
@@ -625,7 +633,7 @@ flowchart TB
     A["分析師 · 事件核對"]
     R["稽核 · 覆核結案"]
   end
-  subgraph GW["文件中心 · 8093"]
+  subgraph GW["文件中心 · 8095"]
     API["FastAPI · 角色與擁有者檢查"]
     TX["SQLAlchemy · 版本與授權交易"]
     DB[("SQLite 或 PostgreSQL")]
@@ -641,7 +649,7 @@ flowchart TB
   U & M & A & R --> API
   REV -.->|事件編號與類型| L["本機 Ollama"]
   API -->|選定申請| J[/"JSONL"/]
-  subgraph IR["鑑識工作台 · 8090"]
+  subgraph IR["選配 · 離線鑑識工具"]
     N["匯入與正規化"] --> S[("SQLite 案件庫")]
     S --> G["時間軸 · 畫布 · 圖譜"]
     G --> H["HTML 調查報告"]
@@ -897,7 +905,7 @@ npm test
 
 | 已交付 | 目前限制 |
 | --- | --- |
-| 文件中心與授權交易 | 單組織、固定角色、單閘道，每檔最多 5 MiB。無法觀察繞過閘道的 NAS、郵件附件或端點副本 |
+| 文件中心與授權交易 | 單組織、固定角色、單閘道，預設無單檔配額，仍受暫存空間、代理與掃描器限制。無法觀察繞過閘道的 NAS、郵件附件或端點副本 |
 | 事件時間軸與雜湊核對 | 內建調查流程支援服務端簽章。獨立鑑識工作台以 JSONL 交換資料。物件保留僅適用備份。線上事件未整合外部時間戳或獨立金鑰託管 |
 | 案件工作台 | 限本機，無多人登入。每案 10,000 筆事件，每流程 20 個節點 |
 | 本機研判 | 支援補查問題與五類篩選草稿。沒有開放跨案查詢或任意 SQL |

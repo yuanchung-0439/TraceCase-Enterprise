@@ -2,7 +2,7 @@
 
 [整體架構](architecture.md) · [安全控制](security.md) · [復原程序](recovery.md) · [評測結果](performance/security-release.md)
 
-本文採用單一 Linux 主機、同機 HTTPS 反向代理與一個閘道程序。模型、ClamAV 及工作節點透過私人 Unix socket 或本機服務連線。PostgreSQL、Redis、S3 和企業身分服務可由組織提供。各主機與儲存設備的網路、備份、憑證和存取權仍由部署方管理。
+本文採用單一 Linux 應用主機、同機 HTTPS 反向代理與一個閘道程序。模型、ClamAV 及工作節點透過私人 Unix socket 或本機服務連線。PostgreSQL、Redis、S3 和企業身分服務可由組織提供。各主機與儲存設備的網路、備份、憑證和存取權仍由部署方管理。
 
 ## 一、建立獨立環境
 
@@ -38,7 +38,7 @@ install -d -m 700 "$HOME/.tracecase-guard"
 
 已有外部目錄時保留原設定。帳密資料庫與外部目錄不可混用。此模式設定 `TRACECASE_AUTH=oidc` 並提供下方目錄。兩種模式使用相同的文件安全服務與 HTTPS 要求。
 
-將 [OIDC 範例](../examples/oidc.json) 複製到受保護目錄。替換 issuer、JWKS、授權及交換端點、API audience 和瀏覽器 client ID。把 redirect_uri 設成企業網址加 `/api/sso/callback`。API audience 和瀏覽器 client ID 必須不同。身分提供者只登記精確的 HTTPS 回呼。外部入口保留 Host 和 Origin，TLS 由同機反向代理終止，禁止直接對外開放 8093。代理不得保存授權標頭、Cookie、上傳查詢字串、回呼參數或文件正文。
+將 [OIDC 範例](../examples/oidc.json) 複製到受保護目錄。替換 issuer、JWKS、授權及交換端點、API audience 和瀏覽器 client ID。把 redirect_uri 設成企業網址加 `/api/sso/callback`。API audience 和瀏覽器 client ID 必須不同。身分提供者只登記精確的 HTTPS 回呼。外部入口保留 Host 和 Origin，TLS 由同機反向代理終止，禁止直接對外開放 8095。代理不得保存授權標頭、Cookie、上傳查詢字串、回呼參數或文件正文。
 
 以 IdP subject 作為 accounts 的鍵。每個員工有唯一 id、unit 和 role，角色為 employee、manager、analyst 或 reviewer。初始目錄需包含四類角色。異動時先建立完整的新檔，再以同檔案系統的原子替換發布。變更帳號會清除舊工作階段，撤銷相關分享、代理、核准與工作。移除人員時保留歷史身分綁定，不重用舊 id。
 
@@ -50,12 +50,27 @@ install -d -m 700 "$HOME/.tracecase-guard"
 | TRACECASE_OIDC_SECRET、TRACECASE_IDP_CA | 依 IdP 設定，機密用戶端密鑰與私有 CA 路徑 |
 | TRACECASE_DATABASE_URL | 專用 `postgresql+psycopg://` 連線字串，限制資料庫權限並啟用 TLS |
 | TRACECASE_REDIS | 專用 Redis 連線字串，遠端使用受保護的連線 |
-| TRACECASE_BUCKET、TRACECASE_S3_ENDPOINT | 私有桶及 HTTPS 端點。僅服務身分能存取原始物件 |
+| TRACECASE_BUCKET、TRACECASE_S3_ENDPOINT | 基礎儲存桶與 HTTPS 端點，供相容設定與啟動檢查 |
+| TRACECASE_VAULTS | [分區設定](../examples/vaults.json)的絕對路徑，Q 與 L1 至 L5 各使用獨立 HTTPS 主機 |
+| TRACECASE_{區名}_ACCESS_KEY、TRACECASE_{區名}_SECRET_KEY | 六組分開發行的服務帳密，例如 TRACECASE_L5_ACCESS_KEY。閘道與 Worker 皆需配置 |
 | AWS_DEFAULT_REGION、AWS_ACCESS_KEY_ID、AWS_SECRET_ACCESS_KEY | 依環境提供，亦可使用執行身分的短期憑證 |
 | TRACECASE_CLAMD_SOCKET | clamd 服務 socket 絕對路徑，提供閘道與 Worker 使用 |
 | TRACECASE_GUARD_SOCKET | 例如 `$HOME/.tracecase-guard/guard.sock`，偵測服務與兩類用戶端須相同 |
 
 機密值由服務管理器注入。請勿寫入專案、瀏覽器或命令歷史。主機執行時不要設定 TRACECASE_CONTAINER。若只使用桌面 Compose，設定主機環境變數不會自動建立或掛載這些外部服務。
+
+### 既有環境升級
+
+先停止收件和背景寫入，完成[聯合備份](recovery.md)。既有 PostgreSQL 若使用 32 位元容量欄位，管理者須在維護窗口執行下列交易。此作業可能鎖表並重寫資料。新資料庫與 SQLite 可略過，桌面容器會自動升級舊欄位。
+
+```sql
+BEGIN;
+ALTER TABLE tc_versions ALTER COLUMN size TYPE bigint;
+ALTER TABLE tc_events ALTER COLUMN bytes TYPE bigint;
+COMMIT;
+```
+
+正式環境啟用分區前，從舊部署匯出完整快照，用新版還原至空資料庫和空的分區桶，核對摘要及歷史版本後切換服務。舊路徑 `versions/` 在獨立主機模式下拒讀。備份、閘道暫存和檢測程序須按照最高等級保護。詳見[儲存及盲審邊界](drive.md)。
 
 ## 三、啟動離線偵測器
 
@@ -78,7 +93,7 @@ export HF_HUB_OFFLINE=1
 
 ```sh
 .venv/bin/python -m enterprise.deployment
-.venv/bin/python -m enterprise.server --port 8093 --model qwen3:4b-instruct --embedding bge-m3
+.venv/bin/python -m enterprise.server --port 8095 --model qwen3:4b-instruct --embedding bge-m3
 ```
 
 閘道上線後在另一個同配置的服務程序執行 `.venv/bin/python -m enterprise.worker`。不提供問答和向量模型時可移除兩個模型參數。防護服務依然是企業模式啟動條件。
