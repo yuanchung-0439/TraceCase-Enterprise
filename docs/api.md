@@ -10,7 +10,13 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 
 | 方法與相對路徑 | 權限 | 輸入及輸出 |
 | --- | --- | --- |
-| GET /config | 公開 | 回傳 demo、production、directory、model、embedding、password、sso 與 session。session 表示是否有有效的本機 Cookie |
+| GET /config | 公開 | 回傳 setup、demo、production、directory、model、embedding、password、sso 與 session。session 表示是否有有效的本機 Cookie |
+| POST /auth/setup | 空白桌面帳密庫 | username、password。僅首次啟用，建立 admin，隨後正常登入。已初始化回 409 |
+| GET /admin/directory | 管理員 | departments、members、最近 60 筆 history。成員含 version，無密碼或摘要 |
+| POST /admin/departments | 管理員 | code、label。更名另附目前名稱 previous。代碼衝突或版本過期回 409 |
+| POST /admin/members | 管理員 | name、label、unit、role、password。部門須存在。角色為 employee、manager、analyst、reviewer 或 admin |
+| POST /admin/members/{name} | 管理員 | 原帳號與完整成員資料，含 version、active。password 省略時沿用。禁止編輯自身，舊版本回 409 |
+| GET /people | 已登入 | 同部門啟用帳號的 name、label、role，主管優先，不含自己 |
 | POST /auth/login | 帳密模式 | username 為 1–64 個英數、底線或連字號，password 為密碼。成功回傳 user、expires，設定 tc_jwt Cookie。失敗回 401，限流回 429 |
 | POST /auth/logout | 已登入 | 撤銷目前 jti、清除 Cookie，回傳 ok |
 | POST /auth/password | 已登入 | current 為目前密碼，password 為 12–128 字新密碼。成功後所有既有 JWT 失效，須重新登入 |
@@ -22,8 +28,11 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 | POST /documents | 已登入 | name 必填，grade 預設 L1，升版須另附 doc 及 base。回傳 receipt、state、doc、version、level、digest、held |
 | POST /documents/{doc}/{version}/index | 擁有者 | action 為 keyword、semantic 或 remove。回傳 parts、model。重建時會取代本版既有索引 |
 | POST /documents/{doc}/{version}/tags | 擁有者 | labels 最多 100 字，空字串清除。標籤跟隨文件，對有權查閱者可見 |
-| POST /documents/{doc}/{version}/grant | 擁有者 | recipient 為同單位員工代碼，enable 為布林值。撤回使先前待簽及未使用核准失效 |
+| POST /documents/{doc}/{version}/grant | 擁有者 | recipient 為同部門帳號，enable 為布林值。另傳 `review=true` 可一併交辦。撤回使先前待簽及未使用核准失效 |
+| POST /documents/{doc}/{version}/feedback | 當版受交辦者 | approve 為布林值。返回 state，值為 approved 或 returned。無授權回 403，無待辦或重複回覆回 409 |
 | POST /documents/{doc}/{version}/preview | 擁有者或受授權員工 | 回傳 lines、watermark，受理時寫入預覽事件 |
+
+`GET /workspace?personal=true` 的 documents 會列出當前版本的 reviews。每筆含 recipient、state、updated。擁有者看到發出的交辦，收件人只看到自己的回覆。以 `open` 表示待回覆。平台管理員一律取得個人文件範圍。
 
 ## 收件、簽核與協作
 
@@ -32,8 +41,9 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 | GET /drive | 已登入 | `personal=true` 僅回本人收件單與適用政策，people 為空。預設依職務篩選。receipts 優先列全部待審單，其後依新到舊補至 100 筆。settings 是可見政策，people 為可管理對象 |
 | POST /drive/rules | 主管、資安 | scope、target、base 及完整規則。傳回新版本 id、actor、created 及規則內容 |
 | POST /drive/receipts/{key} | 上傳者、當關審核人 | action、reason、fingerprint。回傳 state、doc、version |
+| POST /drive/receipts/{key}/recheck | 擁有者 | 限 canRecheck 為真的舊格式收件單。提交 fingerprint，通過後產生新 receipt、doc 與 version。失敗保留原收件單 |
 | GET /drive/receipts/{key}/report | 有權查看該收件單者 | Ed25519 簽章信封，payload.schema 為 tracecase-intake/1 |
-| GET /documents/{doc}/{version}/reader?page=1 | 擁有者或獲授權員工 | text、watermark、page、pages。頁碼不存在回 404，禁止閱讀回 403 |
+| GET /documents/{doc}/{version}/reader?page=1 | 擁有者或獲授權員工 | text、watermark、page、pages。符合預覽政策的圖片另有 image，為重編碼 WebP 的 data URL。頁碼不存在回 404，禁止閱讀回 403 |
 | GET /documents/{doc}/{version}/comments | 同上 | 依時間倒序取最近 100 筆，包含 id、actor、body、created |
 | POST /documents/{doc}/{version}/comments | 同上 | body 1 至 1,000 字，通過 DLP 後回傳更新清單 |
 

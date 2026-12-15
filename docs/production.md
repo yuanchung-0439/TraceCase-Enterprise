@@ -6,7 +6,7 @@
 
 ## 一、建立獨立環境
 
-桌面啟動器提供本機帳號選單與合成資料，不能直接轉作企業入口。企業模式使用獨立工作目錄、空白 PostgreSQL 資料庫、專用 Redis 和私有儲存桶。採企業模式初始化的資料庫會留下 tc_environment 標記，後續本機模式拒絕開啟。正式簽章金鑰位於 `data/production/`，應限制檔案權限並獨立備份。請勿共用桌面資料卷或五個測試帳號。
+桌面啟動器提供本機帳密工作區，不能直接轉作企業入口。企業模式使用獨立工作目錄、空白 PostgreSQL 資料庫、專用 Redis 和私有儲存桶。採企業模式初始化的資料庫會留下 tc_environment 標記，後續本機模式拒絕開啟。正式簽章金鑰位於 `data/production/`，應限制檔案權限並獨立備份。請勿共用桌面資料卷或五個測試帳號。
 
 使用 Python 3.11。系統需提供 file、Tesseract 英文與繁體中文語言包，以及已完成病毒碼更新的 clamd。模型環境與閘道相依套件分開安裝。
 
@@ -22,9 +22,10 @@ install -d -m 700 "$HOME/.tracecase-guard"
 
 ### 帳密與 JWT
 
-在閘道、Worker 及帳號維護終端使用相同的 `TRACECASE_DATABASE_URL`。正式模式設定 `TRACECASE_MODE=production`、`TRACECASE_AUTH=password`、`TRACECASE_ORIGIN`，不設定 `TRACECASE_DIRECTORY`。正式入口必須使用 HTTPS。首次上線前，在受管終端為四種角色建立獨立帳號。以下代碼為示例，密碼由終端機提示輸入。
+在閘道、Worker 及帳號維護終端使用相同的 `TRACECASE_DATABASE_URL`。正式模式設定 `TRACECASE_MODE=production`、`TRACECASE_AUTH=password`、`TRACECASE_ORIGIN`，不設定 `TRACECASE_DIRECTORY`。正式入口必須使用 HTTPS。首次上線前，在受管終端為四種業務角色與平台管理員建立獨立帳號。正式環境不開放匿名初始化。以下代碼為示例，密碼由終端機提示輸入。
 
 ```sh
+.venv/bin/python -m enterprise.passwords set TC-ADMIN --role admin --unit operations
 .venv/bin/python -m enterprise.passwords set FIN-17 --role employee --unit finance
 .venv/bin/python -m enterprise.passwords set MGR-02 --role manager --unit finance
 .venv/bin/python -m enterprise.passwords set SOC-04 --role analyst --unit security
@@ -32,7 +33,7 @@ install -d -m 700 "$HOME/.tracecase-guard"
 .venv/bin/python -m enterprise.passwords list
 ```
 
-本機 Python 版使用同一組指令，預設連線到 data/documents.sqlite3。Compose 可透過 `./scripts/stack.sh exec gateway python -m enterprise.passwords list` 操作相同命令。用 `disable FIN-17` 停權，用 `set FIN-17` 重設密碼並重新啟用。既有帳號的角色與單位不可覆寫。停權不會刪除文件，重新啟用不會恢復已撤銷的分享或工作。請限制資料庫與主機終端的管理權限，備份含帳號摘要，還原時須核對帳號與停權狀態。
+本機 Python 版使用同一組指令，預設連線到 data/documents.sqlite3。Compose 可透過 `./scripts/stack.sh exec gateway python -m enterprise.passwords list` 操作相同命令。用 `disable FIN-17` 停權，用 `set FIN-17` 重設密碼並重新啟用。此維護指令無法變更既有帳號的角色與單位。管理員登入後在「組織與權限」調職、指派角色及管理人員。請維持四種業務角色均有可用人員，避免正式服務重新啟動時驗證失敗。停權不會刪除文件，重新啟用不會恢復已撤銷的分享或工作。請限制資料庫與主機終端的管理權限，備份含帳號摘要，還原時須核對帳號與停權狀態。
 
 ### 選配企業單點登入
 

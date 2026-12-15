@@ -8,7 +8,9 @@
 
 # TraceCase Enterprise ｜ 企業文件管理平台
 
-各部門登入後都從「我的文件」開始。成員、主管、資安與稽核人員都能批次上傳、整理文件、授權同部門同事閱讀，並按版本討論。上傳者可從「我的上傳」追蹤每份檔案的檢測結果。主管管理部門成員的上傳限制及下載申請，資安人員制定分級政策，極機密文件交由主管與獨立稽核盲審。
+把文件拖進「我的文件」，檢測通過就能在同一頁閱讀。從名單選擇同部門主管或同事，按「分享」開放目前版本，或按「交辦審閱」請對方回覆。對方可在「與我共用」找到待審閱文件，留下版本留言、同意或退回。
+
+管理員從「組織與權限」建立部門與帳號、指派主管、資安人員及獨立稽核。資安人員可調整入庫條件、檢查上傳紀錄或隔離已入庫的版本。極機密文件由主管和獨立稽核分別確認，審核畫面不提供原文。
 
 ![文件中心的批次入庫清單與遮罩閱讀](docs/assets/drive.png)
 
@@ -17,6 +19,12 @@
 [Mac 與 Windows 一鍵部署](docs/deploy.md) · [Python 啟動](#啟動服務) · [差旅規範改版](#差旅規範改版) · [文件查找與排程](#文件查找與排程) · [工作節點與復原](#工作節點與復原) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
 **設計與驗收**　[流程設計中心](docs/workflow-studio.md) · [全平台架構圖](docs/architecture.md) · [資安技術與控制流程](docs/security.md) · [API 手冊](docs/api.md) · [OpenAPI](docs/openapi.json) · [企業部署](docs/production.md) · [資安 P1–P8 評測](docs/performance/security-release.md) · [歷次壓測](docs/performance/README.md)
+
+## 部門與帳號管理
+
+![在組織與權限篩選部門與調整成員職務](docs/assets/organization.png)
+
+[管理步驟與職責範圍](docs/drive.md#組織與權限) · [後台 API](docs/api.md#身分與目錄) · [五部門驗收和壓力測試](docs/performance/README.md#部門協作與直接閱讀)
 
 ## 流程設計中心
 
@@ -80,27 +88,26 @@ flowchart TB
 
 ## 一鍵部署
 
-先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 24 張技術圖、API 與評測結果。瀏覽器開啟後回到終端機，輸入 `1` 為 FIN-17 設定密碼，再用帳號與密碼登入[文件中心](http://127.0.0.1:8095)。已有密碼可直接登入。
+先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 26 張技術圖、API 與評測結果。雙擊啟動後進入[文件中心](http://127.0.0.1:8095)。空白桌面文件庫會顯示「建立首位管理員」，已有帳號可直接登入。
 
 | 系統 | 啟動 | 停止並保留資料 |
 | --- | --- | --- |
 | macOS | [TraceCase.command](TraceCase.command) | [Stop-TraceCase.command](Stop-TraceCase.command) |
 | Windows | [TraceCase.cmd](TraceCase.cmd) | [Stop-TraceCase.cmd](Stop-TraceCase.cmd) |
 
-[部署手冊](docs/deploy.md) 說明首次安裝、角色切換、驗收、更新與故障排除。容器版及直接執行的 Python 版共用預設入口，請擇一啟動。桌面版可透過 [防護部署設定](docs/protected-desktop.md) 接入 ClamAV、中文 Presidio、雙分類器、Qwen 與 BGE-M3。選單 6 可建立自訂部門及帳號。
+[部署手冊](docs/deploy.md) 說明首次安裝、角色切換、驗收、更新與故障排除。容器版及直接執行的 Python 版共用預設入口，請擇一啟動。桌面版可透過 [防護部署設定](docs/protected-desktop.md) 接入 ClamAV、中文 Presidio、雙分類器、Qwen 與 BGE-M3。
 
 ## 啟動服務
 
-需要 Python 3.11 及系統 file 命令。以下指令在儲存庫根目錄執行。兩個服務均綁定本機，前端不需建置。
+需要 Python 3.11 及系統 file 命令。圖片與掃描檔需要 Tesseract 及對應語言資料。以下指令在儲存庫根目錄執行。兩個服務均綁定本機，前端不需建置。
 
 ```sh
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt
-.venv/bin/python -m enterprise.passwords set FIN-17 --role employee --unit finance
 .venv/bin/python -m enterprise.server
 ```
 
-開啟 [文件中心](http://127.0.0.1:8095)，輸入 FIN-17 和剛才設定的密碼。帳號維護及其他角色見[身分設定](docs/production.md#帳密與-jwt)。文件、討論、簽核、稽核及流程設計都在同一個入口。另有[離線鑑識工具](docs/investigation.md)，僅供匯入既有事件資料時使用。
+開啟 [文件中心](http://127.0.0.1:8095)，在空白文件庫建立管理員，再到「組織與權限」建立部門與成員。帳號維護及其他角色見[身分設定](docs/production.md#帳密與-jwt)。文件、討論、簽核、稽核及流程設計都在同一個入口。另有[離線鑑識工具](docs/investigation.md)，僅供匯入既有事件資料時使用。
 
 | 使用情境 | 設定 | 資料位置 |
 | --- | --- | --- |
@@ -400,7 +407,7 @@ flowchart TB
 
 ### 文件檢測與存取範圍
 
-`FIN-17` 可在「開放同單位申請」指定 `FIN-18`。同事依分級政策取得當版的遮罩閱讀、討論與申請資格。換版需重新開放。撤回時，待簽與已核准但未使用的申請一起失效。已開始送出的位元組無法收回。
+`FIN-17` 可選取 `FIN-18` 並按「分享」。同事依分級政策取得當版的遮罩閱讀、討論與申請資格。換版需重新開放。撤回時，待簽與已核准但未使用的申請一起失效。已開始送出的位元組無法收回。
 
 ```mermaid
 flowchart TB
@@ -573,7 +580,7 @@ Compose 預設一個閘道、兩個背景工作節點。閘道每秒從 SQL 補�
 
 ### 帳號風險與監控
 
-切換為 **SOC-04** 開啟「帳號風險與服務」。每位帳號的基準為前七天成功交付次數除以七。近 24 小時每次拒絕兌換加 15 分，交付次數超過「兩次」與「基準兩倍」中的較大值時，超量每次加 10 分，總分上限 100。頁面列出近期最多十筆事件編號，供調查排序使用，不會自動停權。單位異動與停權由身分目錄管理。
+切換為 **SOC-04** 開啟「帳號風險與服務」。每位帳號的基準為前七天成功交付次數除以七。近 24 小時每次拒絕兌換加 15 分，交付次數超過「兩次」與「基準兩倍」中的較大值時，超量每次加 10 分，總分上限 100。頁面列出近期最多十筆事件編號，供調查排序使用，不會自動停權。帳密模式由平台管理員維護部門與停權狀態。外部登入則由企業目錄管理。
 
 ```mermaid
 flowchart LR

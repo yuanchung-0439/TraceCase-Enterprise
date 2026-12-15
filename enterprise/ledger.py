@@ -297,9 +297,14 @@ class Ledger:
         )
         from .security import holds
 
-        from . import intake
+        from . import intake, organization
 
-        assert holds.metadata is intake.issuance.metadata is meta
+        assert (
+            holds.metadata
+            is intake.issuance.metadata
+            is organization.departments.metadata
+            is meta
+        )
         meta.create_all(self.engine)
         from .deployment import production
 
@@ -635,7 +640,9 @@ class Ledger:
                 trigger(db, user, doc, version, "upload" if version == 1 else "update")
             return dict(doc=doc, version=version, digest=digest, held=suspect)
 
-    def grant(self, user, doc, version, recipient, enable):
+    def grant(self, user, doc, version, recipient, enable, review=False):
+        from . import organization
+
         with self.write() as db:
             row = document(db, doc)
             if (
@@ -652,6 +659,8 @@ class Ledger:
                 from .intake import check_right
 
                 check_right(db, doc, version, "share")
+                if review:
+                    check_right(db, doc, version, "preview")
             granted = db.scalar(
                 select(grants.c.doc).where(
                     grants.c.doc == doc,
@@ -661,6 +670,9 @@ class Ledger:
             )
             if bool(granted) == enable:
                 raise Rejected("授權狀態已更新")
+            organization.assignment(db, doc, version, recipient, review and enable)
+            if review and enable:
+                record(db, user, "peer.assigned", doc, version, reason=recipient)
             if enable:
                 db.execute(
                     grants.insert().values(
@@ -810,11 +822,15 @@ class Ledger:
                     record(db, user, "exception.requested", r.doc, r.version, key)
             return {"status": status}
 
-    def read_version(self, db, doc, version, *, internal=False, delivery=False):
+    def read_version(
+        self, db, doc, version, *, internal=False, delivery=False, display=False
+    ):
         from . import intake, vault
 
         if not internal and not delivery:
-            intake.check_right(db, doc, version, "preview")
+            scan = intake.check_right(db, doc, version, "preview")
+            if scan.get("displayOnly") and not display:
+                raise Rejected("此版本禁止索引、模型處理與流程執行", 403)
         reason = None
         data = (
             db.execute(
@@ -1083,6 +1099,9 @@ class Ledger:
             if catalog_only:
                 return {"documents": documents}
             if role == "employee":
+                from .organization import attach_reviews
+
+                attach_reviews(db, documents, user)
                 by_id = {d["id"]: d for d in documents if d["owner"] == user}
                 for d in by_id.values():
                     d["recipients"] = []

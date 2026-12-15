@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -13,3 +14,13 @@ class Contract(unittest.TestCase):
             op["operationId"] for path in spec["paths"].values() for op in path.values()
         ]
         self.assertCountEqual(entries, ENDPOINTS)
+        for path, operations in spec["paths"].items():
+            for op in operations.values():
+                params = op.get("parameters", [])
+                self.assertCountEqual(
+                    re.findall(r"{([^}]+)}", path),
+                    [p["name"] for p in params if p["in"] == "path" and p["required"]],
+                    path,
+                )
+                if path.startswith("/api/admin/"):
+                    self.assertEqual(op["security"], [{"passwordJWT": []}])

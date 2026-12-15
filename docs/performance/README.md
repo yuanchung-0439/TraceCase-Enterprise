@@ -1,5 +1,23 @@
 # TraceCase 文件中心負載測試
 
+## 部門協作與直接閱讀
+
+2026-12-16 在桌面部署的 8095 入口使用五個獨立測試部門，連同管理員共 14 個帳號，逐一登入並核對角色。其餘 13 個帳號存取管理目錄均回 403。以下為各一份合成檔案的單次 HTTP 耗時，包含上傳檢測及另一次閱讀請求。簡報為最小測試封裝，圖片為雙幀色票，結果不代表大型文件耗時。[原始測量](department-workspace.json)
+
+| 測試部門 | 格式 | 自動入庫 ms | 直接閱讀 ms | 分級 |
+| --- | --- | ---: | ---: | --- |
+| 研發 | TXT | 1,780 | 335 | L2 |
+| 人資 | PPTX | 3,253 | 859 | L2 |
+| 財務 | Markdown | 474 | 271 | L2 |
+| 資安 | MusicXML | 435 | 394 | L2 |
+| 業務 | GIF | 626 | 216 | L2 |
+
+同部門分享 9 ms，交辦 11 ms，主管回覆 6 ms，撤回 6 ms。跨部門分享、未獲授權的管理員讀取均遭拒絕。資安人員隔離與獨立稽核解封各 9 ms，解封後原分享權限維持撤銷。L5 資安嘗試核准回 403，主管與獨立稽核依序完成簽章。驗收保留合成示範文件，未修改既有文件的分級與審查紀錄。
+
+另以獨立 PostgreSQL、Redis 與 MinIO 啟動相同版本，接入 ClamAV、Presidio、雙分類器、Qwen 和 BGE-M3。[防護壓測](../../benchmarks/protected_drive.py)以 2 個並行請求上傳 10 份小型文件，p50 為 453.5 ms，p95 為 599 ms，吞吐量每秒 4.17 份。這是小樣本測量，未測到容量上限。[完整結果](department-load.json) · [後台及媒體測試](../../tests/test_cloud.py) · [瀏覽器驗收](../../tests/organization.cjs)
+
+## 其他階段
+
 [本機防毒、深度檢測、模型與盲審](../protected-desktop.md) · [實機數據](protected-drive.json) · [多部門驗收程式](../../benchmarks/protected_drive.py)
 
 [文件協作與入庫簽核](../drive.md#負載測試) · [原始數據](drive.json) · [測試程式](../../benchmarks/drive.py)

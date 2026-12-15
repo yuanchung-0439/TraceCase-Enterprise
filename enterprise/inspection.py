@@ -1,6 +1,7 @@
 """Bounded text inspection. Extracted text is ephemeral and never part of the scan record."""
 
 import io
+import hashlib
 import os
 from .fileguard import identify
 import json
@@ -13,7 +14,15 @@ from .screen import PATTERNS, instruction, normalize
 
 
 def pages(payload, ext):
-    if ext in ("txt", "csv", "md"):
+    from . import media
+
+    if ext in media.IMAGES:
+        yield media.IMAGES[ext] + " · OCR", media.image_text(payload, ext)
+    elif ext == "musicxml":
+        yield "MusicXML", media.score_text(payload)
+    elif ext == "pptx":
+        yield from media.slides(payload)
+    elif ext in ("txt", "csv", "md"):
         text = payload.decode("utf-8-sig")
         if "\0" in text:
             raise ValueError()
@@ -126,7 +135,8 @@ def classify(payload, ext):
         length += len(text) + 1
         if length > 8 * 1024**2 + 1:
             raise ValueError()
-        lines.append(text)
+        if text.strip():
+            lines.append(text)
         methods.add(method)
         if method == "OCR" and not text.strip():
             raise ValueError()
@@ -154,7 +164,9 @@ def classify(payload, ext):
             hits = sum(1 for _ in re.finditer(pattern, text, re.I | re.ASCII))
             if hits:
                 counts[key] = counts.get(key, 0) + hits
-    if not nonempty:
+    from .media import MEDIA
+
+    if not nonempty and ext not in MEDIA:
         raise ValueError()
     level = (
         "L4"
@@ -179,11 +191,14 @@ def extract_text(body, ext):
         total += len(line) + 1
         if total > 48001:
             raise ValueError()
-        lines.append(line)
+        if line.strip():
+            lines.append(line)
     return {"text": "\n".join(lines)}
 
 
-def inspect(name, body, extract=False, policy=None, *, allow_manual=False):
+def inspect(
+    name, body, extract=False, policy=None, *, allow_manual=False, thumbnail=False
+):
     try:
         result = subprocess.run(
             [
@@ -191,16 +206,16 @@ def inspect(name, body, extract=False, policy=None, *, allow_manual=False):
                 "-m",
                 "enterprise.inspection",
                 name.rsplit(".", 1)[-1].lower(),
-                "extract" if extract else "scan",
+                "thumbnail" if thumbnail else "extract" if extract else "scan",
             ],
             input=body,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=18,
+            timeout=36 if name.lower().endswith((".pptx", ".gif")) else 18,
             check=True,
         )
         data = json.loads(result.stdout)
-        if not extract:
+        if not extract and not thumbnail:
             text = data.pop("_text")
             if policy is not None:
                 from .dlp import analyze
@@ -210,7 +225,28 @@ def inspect(name, body, extract=False, policy=None, *, allow_manual=False):
                     and os.getenv("TRACECASE_GUARD_SOCKET")
                     and len(normalize(text)) > 48000
                 )
-                _, fields, details = analyze(text, policy, use_service=not manual)
+                from . import media
+
+                masked, fields, details = analyze(text, policy, use_service=not manual)
+                # A model-only warning can never authorize retrieval or automation.
+                # Keep deterministic findings, secret rules and prior judge blocks final.
+                if (
+                    name.rsplit(".", 1)[-1].lower() in media.MEDIA
+                    and not data["fields"]
+                    and "疑似提示指令" in fields
+                    and set(fields) <= {"疑似提示指令", "PERSON"}
+                    and not instruction(normalize(text))
+                    and not details.get("reviewed", True)
+                    and {"zh", "deberta"} <= details.get("scores", {}).keys()
+                    and media.display_review(masked)
+                ):
+                    del fields["疑似提示指令"]
+                    data.update(
+                        displayOnly=True,
+                        displayDigest=hashlib.sha256(masked.encode()).hexdigest(),
+                    )
+                    data["method"] += " · 限閱讀，禁止模型處理"
+
                 data["fields"].update(fields)
                 if details:
                     data["classifier"] = details
@@ -220,9 +256,12 @@ def inspect(name, body, extract=False, policy=None, *, allow_manual=False):
                 ):
                     data["level"] = "L5"
                 elif fields:
-                    data["level"] = "L4"
+                    data["level"] = max(
+                        data["level"], "L3" if set(fields) <= {"PERSON"} else "L4"
+                    )
                 elif (
                     data["level"] == "L2"
+                    and not data.get("displayOnly")
                     and policy.public_prefix.strip()
                     and name.startswith(policy.public_prefix.strip())
                 ):
@@ -242,10 +281,14 @@ def inspect(name, body, extract=False, policy=None, *, allow_manual=False):
 if __name__ == "__main__":
     import resource
 
-    resource.setrlimit(resource.RLIMIT_CPU, (12, 13))
+    resource.setrlimit(resource.RLIMIT_CPU, (16, 17))
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (768 * 1024**2, 768 * 1024**2))
-    run = extract_text if sys.argv[2:] == ["extract"] else classify
+    from .media import thumbnail
+
+    run = {"scan": classify, "extract": extract_text, "thumbnail": thumbnail}[
+        sys.argv[2]
+    ]
     body = sys.stdin.buffer.read()
     mime = identify(body, sys.argv[1])
     result = run(body, sys.argv[1])

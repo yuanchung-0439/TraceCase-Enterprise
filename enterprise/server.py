@@ -24,6 +24,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import (
     analytics,
+    organization,
     dlp,
     answers,
     deployment,
@@ -79,6 +80,7 @@ class Edit(BaseModel):
 
 
 class Grant(BaseModel):
+    review: StrictBool = False
     recipient: str
     enable: StrictBool
 
@@ -221,7 +223,7 @@ class OriginBoundary:
                         (b"x-content-type-options", b"nosniff"),
                         (
                             b"content-security-policy",
-                            b"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+                            b"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
                         ),
                     ]
                 )
@@ -360,7 +362,10 @@ def make_app(
     def config(request: Request):
         if directory:
             directory.sync()
+        with ledger.engine.connect() as db:
+            setup = bool(local and organization.can_setup(db))
         return {
+            "setup": setup,
             "demo": demo,
             "production": deployment.production(),
             "model": model,
@@ -380,6 +385,47 @@ def make_app(
         if not local:
             raise HTTPException(404, "未啟用帳密登入")
         return local
+
+    @app.post("/api/auth/setup")
+    def setupAccount(request: Request, payload: Login):
+        password_provider()
+        return organization.setup(ledger, request, payload)
+
+    @app.get("/api/admin/directory")
+    def adminDirectory(request: Request, user=require("admin")):
+        return organization.directory(ledger, user, request.scope.get("jwt_revision"))
+
+    @app.post("/api/admin/departments")
+    def adminDepartment(
+        request: Request, payload: organization.Department, user=require("admin")
+    ):
+        return organization.department(
+            ledger, user, request.scope.get("jwt_revision"), payload
+        )
+
+    @app.post("/api/admin/members")
+    def adminCreate(
+        request: Request, payload: organization.Member, user=require("admin")
+    ):
+        return organization.member(
+            ledger, user, request.scope.get("jwt_revision"), payload
+        )
+
+    @app.post("/api/admin/members/{name}")
+    def adminUpdate(
+        request: Request, name: str, payload: organization.Member, user=require("admin")
+    ):
+        return organization.member(
+            ledger, user, request.scope.get("jwt_revision"), payload, name
+        )
+
+    @app.get("/api/people")
+    def peers(user=Depends(who)):
+        return organization.people(ledger, roles, user)
+
+    @app.post("/api/documents/{doc}/{version}/feedback")
+    def peerFeedback(doc: int, version: int, payload: Decision, user=Depends(who)):
+        return organization.feedback(ledger, user, doc, version, payload.approve)
 
     @app.post("/api/auth/login")
     def signIn(request: Request, payload: Login):
@@ -415,7 +461,7 @@ def make_app(
     @app.get("/api/workspace")
     def workspace(personal: bool = False, user=Depends(who)):
         role = roles[user]
-        if not personal:
+        if not personal and role != "admin":
             return ledger.view(user, role)
         result = ledger.view(user, "employee")
         return {
@@ -515,6 +561,10 @@ def make_app(
     @app.post("/api/drive/receipts/{key}")
     def driveVote(key: int, payload: intake.Vote, user=Depends(who)):
         return drive.vote(user, key, payload)
+
+    @app.post("/api/drive/receipts/{key}/recheck")
+    def driveRecheck(key: int, payload: intake.Recheck, user=Depends(who)):
+        return drive.recheck(user, key, payload.fingerprint)
 
     @app.get("/api/drive/receipts/{key}/report")
     def driveReport(key: int, user=Depends(who)):

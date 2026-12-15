@@ -1,3 +1,4 @@
+import { organization } from "./organization.mjs";
 import { governance, evidence } from "./governance.mjs";
 import { securityPanel } from "./security.mjs";
 import { summary } from "./flows.mjs";
@@ -9,6 +10,7 @@ const sections = {
   security: "資安防護中心",
   governance: "防護策略",
   graph: "文件關聯圖",
+  organization: "組織與權限",
   library: "資料夾與回收桶",
   answers: "文件問答",
   inbox: "編輯覆核",
@@ -19,7 +21,12 @@ export function toolbox({ api, workspace, refresh, message }) {
   const { role, documents, user } = workspace;
   const own = documents.filter((d) => d.owner === user && !d.held);
   const menu = {
-    employee: ["library", "answers", "inbox"],
+    employee: [
+      ...(workspace.duty === "admin" ? ["organization"] : []),
+      "library",
+      "answers",
+      "inbox",
+    ],
     manager: ["inbox"],
     analyst: ["security", "governance", "graph", "risk"],
     reviewer: ["security", "governance"],
@@ -31,6 +38,7 @@ export function toolbox({ api, workspace, refresh, message }) {
   const panel = $("#tools");
   let active = "";
   const actions = {
+    organization: (box) => organization(box, api, user),
     library,
     answers,
     inbox,

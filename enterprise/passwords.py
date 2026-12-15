@@ -22,7 +22,7 @@ from . import deployment
 from .identity import revoke
 from .ledger import Ledger, accounts, bindings
 
-ROLES = ("employee", "manager", "analyst", "reviewer")
+ROLES = ("employee", "manager", "analyst", "reviewer", "admin")
 COOKIE = "tc_jwt"
 TTL = 1800
 ISSUER = "tracecase-enterprise"

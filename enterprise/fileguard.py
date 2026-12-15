@@ -58,7 +58,12 @@ def identify(body, ext):
         .decode()
         .strip()
     )
-    if ext in ("csv", "txt", "md"):
+    from .media import IMAGES
+
+    if ext in IMAGES:
+        if not mime.startswith("image/"):
+            raise ValueError()
+    elif ext in ("csv", "txt", "md", "musicxml"):
         if not (
             mime.startswith("text/")
             or mime in ("application/json", "application/xml")
@@ -68,9 +73,10 @@ def identify(body, ext):
     elif ext == "pdf":
         if mime != "application/pdf" or not body.startswith(b"%PDF-"):
             raise ValueError()
-    elif ext in ("docx", "xlsx"):
+    elif ext in ("docx", "xlsx", "pptx"):
         if mime not in (
             "application/zip",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ) or not body.startswith(b"PK\x03\x04"):

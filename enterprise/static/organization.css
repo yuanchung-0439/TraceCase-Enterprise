@@ -1,0 +1,195 @@
+#desk:has(#toolbox:not([hidden]) #organization) #upOptions,
+#desk:has(#toolbox:not([hidden]) #organization) #refresh {
+  display: none;
+}
+#tools:has(#organization) {
+  padding: 0;
+  overflow: hidden;
+}
+#organization {
+  --gutter: clamp(14px, 2vw, 28px);
+}
+#organization .orgTop {
+  padding: 20px var(--gutter) 16px;
+}
+.orgTop h2 {
+  margin: 0 auto 0 0;
+  font-size: 16px;
+}
+.orgFilters {
+  padding: 0 var(--gutter) 18px;
+}
+#organization .orgFilters input {
+  margin-left: auto;
+  max-width: 320px;
+}
+#organization select,
+#organization input {
+  font-size: 14px;
+  min-width: 0;
+}
+.memberRow {
+  display: grid;
+  grid-template-columns:
+    minmax(124px, 1.45fr) minmax(90px, 1fr) minmax(90px, 1fr)
+    70px 58px;
+  align-items: center;
+  gap: 16px;
+  padding: 14px var(--gutter);
+  border-top: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.memberRow small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.memberRow:hover {
+  background: #f9fbfd;
+}
+.memberHead,
+.memberHead:hover {
+  color: #53697f;
+  background: #f5f8fb;
+  font-size: 13px;
+}
+.memberState {
+  color: #83561a;
+  font-size: 13px;
+}
+.memberState[data-active="true"] {
+  color: var(--accent);
+}
+.memberState:before {
+  content: "";
+  display: inline-block;
+  vertical-align: 2px;
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 7px;
+}
+.memberRow button,
+.sharedPerson button {
+  padding: 6px 10px;
+}
+.orgLog,
+#orgList > p {
+  padding: 14px var(--gutter);
+  border-top: 1px solid var(--edge);
+}
+.orgLog summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.orgLog div {
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+.orgLog small {
+  margin-right: 16px;
+}
+#organization dialog {
+  border: none;
+  color: var(--ink);
+  border-radius: 14px;
+  padding: 24px;
+  width: min(430px, 94vw);
+  max-height: 90dvh;
+}
+#organization dialog::backdrop {
+  background: #0d233969;
+}
+#organization dialog form {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+#organization dialog h2 {
+  margin: 0;
+}
+#organization dialog label:not(.line) {
+  display: grid;
+  gap: 5px;
+}
+#organization dialog small {
+  color: #546a80;
+}
+#organization dialog input[readonly] {
+  background: #f4f6fa;
+  color: var(--muted);
+}
+#organization dialog div.line {
+  justify-content: flex-end;
+}
+#organization [role="alert"] {
+  margin: 0;
+  color: #92371b;
+}
+#organization [role="alert"]:empty {
+  display: none;
+}
+#info .sharing {
+  margin: 12px 0;
+}
+#info #share {
+  gap: 6px;
+  margin: 0;
+}
+#share select {
+  flex: 1 1 145px;
+  min-width: 0;
+}
+#share select,
+#share button {
+  font-size: 13px;
+  padding: 8px;
+}
+#info .sharedPerson {
+  margin: 8px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sharedPerson button {
+  margin-left: auto;
+}
+.sheet img {
+  display: block;
+  max-width: 100%;
+  max-height: 340px;
+  object-fit: contain;
+  margin: auto;
+}
+@media (max-width: 880px) {
+  .memberRow {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px 12px;
+  }
+  .memberRow span:first-child {
+    grid-row: span 2;
+  }
+  .memberRow button,
+  .memberRow > small {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+  .memberState {
+    grid-column: 1/3;
+  }
+  .memberHead {
+    display: none;
+  }
+  .memberRow span:nth-child(2),
+  .memberRow span:nth-child(3) {
+    font-size: 12px;
+    text-align: right;
+  }
+  #organization .orgFilters input {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .orgTop h2 {
+    flex-basis: 100%;
+  }
+}

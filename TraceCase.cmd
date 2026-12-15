@@ -88,7 +88,6 @@ curl.exe --noproxy "*" -fsS --max-time 10 http://127.0.0.1:8095/api/config >nul
 if errorlevel 1 goto failed
 echo TraceCase 已就緒，兩個工作節點運行中。 http://127.0.0.1:8095
 if /i "%ACTION%"=="desktop" start "" "http://127.0.0.1:8095"
-if /i "%ACTION%"=="desktop" goto login
 if /i "%ACTION%"=="login" goto login
 goto success
 

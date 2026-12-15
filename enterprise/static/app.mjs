@@ -1,3 +1,4 @@
+import { collaborate } from "./organization.mjs";
 import { shell, reading, formatSize, levelTag, icon } from "./drive.mjs";
 import { studio as quickEditor } from "./flows.mjs";
 import { toolbox } from "./toolbox.mjs";
@@ -27,7 +28,10 @@ const labels = {
   "security.held": "已隔離",
   "security.released": "已解除隔離",
   "tags.changed": "更新標籤",
-  "grant.added": "開放申請",
+  "peer.assigned": "交辦審閱",
+  "peer.approved": "審閱同意",
+  "peer.returned": "審閱退回",
+  "grant.added": "分享版本",
   "grant.revoked": "撤回申請權限",
   "preview.masked": "遮罩預覽",
   "version.published": "發布文件",
@@ -178,7 +182,7 @@ async function refresh() {
     role: state.personal ? "employee" : state.role,
   };
   const duty = $("#duty");
-  duty.hidden = state.role === "employee";
+  duty.hidden = ["employee", "admin"].includes(state.role);
   duty.innerHTML =
     icon(dutyMode ? "home" : "policy") +
     (dutyMode
@@ -310,13 +314,15 @@ async function refresh() {
       "<span>" +
       (d.held
         ? "資安隔離"
-        : r
-          ? states[r.status]
-          : d.locked
-            ? "已鎖定"
-            : d.owner === user
-              ? "已入庫"
-              : "共用中") +
+        : d.reviews?.some((x) => x.recipient === user && x.state === "open")
+          ? "待我審閱"
+          : r
+            ? states[r.status]
+            : d.locked
+              ? "已鎖定"
+              : d.owner === user
+                ? "已入庫"
+                : "共用中") +
       "</span>";
     el.onclick = () => {
       selection = row.id;
@@ -381,31 +387,12 @@ function details(d, r, staff) {
     const path = `documents/${d.id}/${d.version}/`;
     box.innerHTML += `<div class="line">${button("preview", "遮罩預覽")}${d.owner === workspace.user ? button("replace", "上傳同名新版本") : ""}</div><div id="masked"></div>`;
     if (d.owner === workspace.user) {
-      box.innerHTML += `<h3>開放同單位申請</h3><p>對方可閱讀遮罩內容及留言。限目前版本，下載另須主管簽核。</p>
-        <form id="share" class="line"><input placeholder="員工帳號，例如 FIN-18" required maxlength="64"><button>開放申請</button></form>
-        ${d.recipients.map((id) => `<div class="line">${esc(id)}<button data-revoke="${esc(id)}">撤回</button></div>`).join("")}`;
-      if (!d.canShare) {
-        $("#share").previousElementSibling.previousElementSibling.remove();
-        $("#share").previousElementSibling.remove();
-        $("#share").remove();
-      }
-      if (d.canRead) editor(d, api, refresh, message, config.embedding);
+      if (d.canRead && !d.scan?.displayOnly)
+        editor(d, api, refresh, message, config.embedding);
       $("#replace").onclick = () => {
         versionTarget = d;
         $("#file").click();
       };
-      async function grant(recipient, enable) {
-        await api(path + "grant", { recipient, enable });
-        await refresh();
-      }
-      if (d.canShare)
-        $("#share").onsubmit = (e) => {
-          e.preventDefault();
-          grant($("#share input").value.trim(), true);
-        };
-      box
-        .querySelectorAll("[data-revoke]")
-        .forEach((b) => (b.onclick = () => grant(b.dataset.revoke, false)));
     }
     if (d.canRead) reading(box, path, api);
     else {
@@ -421,6 +408,14 @@ function details(d, r, staff) {
             " 可申請單次下載。</div>",
         );
     }
+    if (d.scan?.displayOnly)
+      box
+        .querySelector("h2")
+        .insertAdjacentHTML(
+          "afterend",
+          "<small>僅供閱讀及共用，已停用內文索引與自動化處理。</small>",
+        );
+    collaborate(box, d, workspace.user, path, api, refresh, message);
     $("#preview").onclick = async () => {
       const output = $("#masked");
       const data = await api(path + "preview", {});
@@ -559,7 +554,7 @@ async function uploadMany(files) {
     for (const [i, file] of files.entries()) {
       if (epoch !== start) return;
       progress.textContent =
-        "隔離送檢中　" +
+        "正在檢查文件　" +
         (i + 1) +
         " / " +
         files.length +
@@ -586,9 +581,11 @@ async function uploadMany(files) {
         failures.push(file.name + " · " + err.message);
       }
     }
+    if (epoch !== start) return;
+    $("#grade").value = "L1";
     selection = accepted.at(-1);
     await refresh();
-    if (pending.length) $("[data-place=inbox]").click();
+    if (!accepted.length && pending.length) $("[data-place=inbox]").click();
     message(
       [
         accepted.length + " 份已入庫",
@@ -611,6 +608,18 @@ async function init() {
     : config.password
       ? "帳號密碼登入"
       : "企業身分服務";
+  function loginMode() {
+    const first = config.setup;
+    $("#login h2").textContent = first ? "建立首位管理員" : "登入文件中心";
+    $("#login p").textContent = first
+      ? "這是全新的文件庫。請設定管理帳號與至少 12 字的密碼，再到「組織與權限」新增部門與人員。"
+      : "請輸入管理員配發的帳號與密碼。";
+    $("#login button").textContent = first ? "建立並登入" : "登入";
+    const pw = $("#login [name=password]");
+    pw.minLength = first ? 12 : 1;
+    pw.autocomplete = first ? "new-password" : "current-password";
+  }
+  if (config.password) loginMode();
   if (!config.password) {
     $("#usernameLabel").hidden = true;
     $("#login [name=username]").disabled = true;
@@ -696,6 +705,11 @@ async function init() {
     message();
     try {
       if (config.password) {
+        if (config.setup) {
+          await api("auth/setup", { username: username.trim(), password });
+          config.setup = false;
+          loginMode();
+        }
         await api("auth/login", { username: username.trim(), password });
         config.session = true;
       } else token = password.trim();

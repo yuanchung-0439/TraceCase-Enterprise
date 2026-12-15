@@ -1,6 +1,7 @@
 import { esc } from "./canvas.mjs";
 const $ = (s) => document.querySelector(s);
 const names = {
+  admin: "平台管理員",
   employee: "文件成員",
   analyst: "資安管理",
   manager: "部門主管",
@@ -21,6 +22,7 @@ const actions = {
   cancel: "撤回",
 };
 const reasons = {
+  recheck: "擁有者重新送檢",
   manual: "已查核外部檢測紀錄",
   verified: "檢測結果已核對",
   business: "業務需求已核對",
@@ -40,6 +42,8 @@ export const formatSize = (n) =>
 export const levelTag = (l) =>
   '<span class="grade ' + l + '">' + esc(l) + " " + esc(grades[l]) + "</span>";
 const icons = {
+  organization:
+    "M12 3l4 2v5H8V5z M12 10v4 M5 17v-3h14v3 M2 17h6v5H2z M16 17h6v5h-6z",
   home: "M3 7h7l2 2h9v11H3z M3 7V4h7l2 3h8v2",
   shared:
     "M4 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2 M10 4a3.5 3.5 0 1 0 .01 0 M16 5a3 3 0 0 1 0 6 M18 14q4 1 3 6",
@@ -318,6 +322,9 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
           )
           .join("") +
         '</details><div class="line controls"><button data-report>簽章收據</button>' +
+        (r.canRecheck
+          ? '<button class="primary" data-recheck>重新送檢</button>'
+          : "") +
         (pending && staff && r.owner === w.user
           ? '<button data-vote="cancel">撤回上傳</button>'
           : "") +
@@ -327,6 +334,25 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
             "</button>"
           : "") +
         "</div>";
+      const retry = card.querySelector("[data-recheck]");
+      if (retry)
+        retry.onclick = async () => {
+          retry.disabled = true;
+          retry.textContent = "檢查中…";
+          try {
+            const result = await api("drive/receipts/" + r.id + "/recheck", {
+              fingerprint: r.fingerprint,
+            });
+            await refresh();
+            document
+              .querySelector('#list [data-key="' + result.doc + '"]')
+              ?.click();
+            message("檢測通過，已保留原分級並入庫。");
+          } finally {
+            retry.disabled = false;
+            retry.textContent = "重新送檢";
+          }
+        };
       card.querySelector("[data-report]").onclick = async () =>
         save(
           "receipt-" + r.id + ".json",
@@ -438,6 +464,12 @@ export function reading(box, path, api) {
           "</small><small>" +
           esc(data.watermark) +
           "</small>";
+        if (data.image?.startsWith("data:image/webp;base64,")) {
+          const img = new Image();
+          img.alt = "文件圖片預覽";
+          img.src = data.image;
+          out.querySelector("pre").replaceWith(img);
+        }
         if (page > 1 || page < data.pages)
           for (const d of [-1, 1]) {
             if (page + d < 1 || page + d > data.pages) continue;

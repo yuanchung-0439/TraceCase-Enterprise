@@ -23,11 +23,12 @@ from sqlalchemy import (
 from . import governance, security, vault, fileguard, seal
 from .ledger import meta, Rejected, document, scans, record, allowed
 from .screen import normalize, instruction
+from .media import MEDIA, IMAGES
 from . import dlp
 
 LEVELS = ("L1", "L2", "L3", "L4", "L5")
 Grade = Literal["L1", "L2", "L3", "L4", "L5"]
-DOCUMENT_TYPES = {"txt", "csv", "xlsx", "pdf", "docx", "md"}
+DOCUMENT_TYPES = MEDIA | {"txt", "csv", "xlsx", "pdf", "docx", "md"}
 issuance = Table(
     "tc_intakes",
     meta,
@@ -82,9 +83,12 @@ class Rule(BaseModel, extra="forbid"):
     base: int = Field(ge=0)
 
 
-class Vote(BaseModel, extra="forbid"):
-    action: Literal["approve", "reject", "cancel"]
+class Recheck(BaseModel, extra="forbid"):
     fingerprint: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class Vote(Recheck):
+    action: Literal["approve", "reject", "cancel"]
     reason: Literal["verified", "manual", "business", "risk", "withdrawn"]
 
 
@@ -227,6 +231,19 @@ def fingerprint(row):
             row.route,
             row.trail,
         ]
+    )
+
+
+def supported_retry(row):
+    return (
+        row.state == "pending"
+        and row.zone == "L4"
+        and row.route == ["analyst"]
+        and len(row.trail) == 1
+        and row.scan.get("opaque")
+        and row.scan.get("rule") == "manual-1"
+        and row.size <= vault.INSPECTION_LIMIT
+        and row.name.rsplit(".", 1)[-1].lower() in MEDIA
     )
 
 
@@ -412,7 +429,7 @@ class Admissions:
 
     def view(self, user, personal=False):
         role = self.roles[user]
-        personal = personal or role == "employee"
+        personal = personal or role in ("employee", "admin")
         with self.ledger.engine.connect() as db:
             people = (
                 sorted(
@@ -450,6 +467,7 @@ class Admissions:
                 entry = brief(row)
                 if personal:
                     entry["name"] = row.name
+                    entry["canRecheck"] = bool(supported_retry(row))
                 waiting = (
                     row.route[len(row.trail) - 1] if row.state == "pending" else None
                 )
@@ -485,7 +503,41 @@ class Admissions:
                     409,
                 )
 
-    def receive(self, owner, name, stream, size, checksum, grade, doc, base):
+    def recheck(self, user, key, token):
+        with self.ledger.engine.connect() as db:
+            row = (
+                db.execute(select(issuance).where(issuance.c.id == key))
+                .mappings()
+                .first()
+            )
+            check(row and row.owner == user, "無權重新送檢")
+            check(
+                supported_retry(row) and fingerprint(row) == token,
+                "收件狀態已變更或不支援重新送檢",
+                409,
+            )
+            self.verify_trail(row)
+            stream = vault.open_verified(
+                db, self.ledger.bucket, row.source, row.size, row.digest
+            )
+        with stream:
+            self.start(user, row.name, row.size, row.doc, row.base)
+            return self.receive(
+                user,
+                row.name,
+                stream,
+                row.size,
+                row.digest,
+                row.zone,
+                row.doc,
+                row.base,
+                retry=row,
+            )
+
+    def receive(
+        self, owner, name, stream, size, checksum, grade, doc, base, *, retry=None
+    ):
+        garbage = []
         with self.ledger.engine.connect() as db:
             revision, policy = governance.current(db)
         stream.seek(0)
@@ -558,10 +610,46 @@ class Admissions:
                 db, owner, name, size, grade, opaque or grade >= policy.hold
             )
             state = "blocked" if blocked else ("pending" if path else "released")
+            if retry is not None:
+                scan["recheckedFrom"] = retry.id
+                check(state == "released", "仍需審核，已保留原收件單", 409)
+                old = (
+                    db.execute(
+                        select(issuance)
+                        .where(issuance.c.id == retry.id)
+                        .with_for_update()
+                    )
+                    .mappings()
+                    .one()
+                )
+                check(
+                    supported_retry(old)
+                    and fingerprint(old) == fingerprint(retry)
+                    and old.source == retry.source,
+                    "收件狀態已變更",
+                    409,
+                )
+                self.verify_trail(old)
+                closed = self.attest(
+                    old, old.trail, event(owner, self.roles[owner], "cancel", "recheck")
+                )
+                garbage = vault.discard(db, old.source)
+                db.execute(
+                    update(issuance)
+                    .where(issuance.c.id == old.id)
+                    .values(state="cancelled", trail=[*old.trail, closed], source=None)
+                )
             key = None
             if state == "pending":
                 key = vault.write(db, self.ledger.bucket, stream, "Q", checksum)
-            trail = [event(owner, self.roles[owner], "submitted", "upload")]
+            trail = [
+                event(
+                    owner,
+                    self.roles[owner],
+                    "submitted",
+                    "recheck" if retry else "upload",
+                )
+            ]
             entry = dict(
                 owner=owner,
                 name=name,
@@ -598,6 +686,8 @@ class Admissions:
             db.execute(
                 update(issuance).where(issuance.c.id == receipt).values(trail=signed)
             )
+        if retry is not None:
+            self.cleanup(garbage, retry.id)
         return dict(
             receipt=receipt,
             state=state,
@@ -708,14 +798,17 @@ class Admissions:
                 garbage = vault.discard(db, row.source)
                 values["source"] = None
             db.execute(update(issuance).where(issuance.c.id == key).values(**values))
+        self.cleanup(garbage, key)
+        return dict(
+            state=values["state"], doc=values.get("doc"), version=values.get("version")
+        )
+
+    def cleanup(self, garbage, key):
         for pointer in garbage:
             try:
                 self.ledger.bucket.remove(pointer)
             except (BotoCoreError, ClientError, OSError):
                 logging.error("Quarantine cleanup failed for receipt %s", key)
-        return dict(
-            state=values["state"], doc=values.get("doc"), version=values.get("version")
-        )
 
     def conversation(self, user, doc, version, body=None):
         with self.ledger.write() as db:
@@ -765,16 +858,43 @@ class Admissions:
                 allowed(db, row, user, self.ledger.units) and row.version == version,
                 "無權閱讀此版本",
             )
-            check_right(db, doc, version, "preview")
-            body, error = self.ledger.read_version(db, doc, version)
+            scan = check_right(db, doc, version, "preview")
+            body, error = self.ledger.read_version(db, doc, version, display=True)
             check(not error, "文件完整性驗證失敗", 409)
             rev, policy = governance.current(db)
-        if row.name.lower().endswith((".csv", ".txt", ".md")):
+        image = None
+        ext = row.name.rsplit(".", 1)[-1].lower()
+        legacy_preview = scan.get("recheckedFrom") and scan.get("detected") in (
+            "L1",
+            "L2",
+        )
+        if (
+            ext in IMAGES
+            and (scan["level"] <= "L2" or legacy_preview)
+            and not scan["fields"]
+        ):
+            image = inspect(row.name, body, thumbnail=True).get("image")
+            check(image, "無法產生圖片預覽", 422)
+            content = "圖片預覽"
+        elif row.name.lower().endswith((".csv", ".txt", ".md")):
             content = body.decode("utf-8-sig")
         else:
             content = inspect(row.name, body, extract=True).get("text")
         check(content, "目前無法顯示完整文字，請申請下載", 422)
-        masked = security.checked(content, "preview", doc, version, policy)
+        if image:
+            masked = content
+        elif scan.get("displayOnly"):
+            masked, fields, _ = dlp.analyze(content, policy)
+            check(
+                set(fields) <= {"疑似提示指令", "PERSON"}
+                and not instruction(normalize(content))
+                and hashlib.sha256(masked.encode()).hexdigest()
+                == scan.get("displayDigest"),
+                "檢測結果已變更，請重新檢測",
+                409,
+            )
+        else:
+            masked = security.checked(content, "preview", doc, version, policy)
         start = (page - 1) * 3500
         check(0 <= start < len(masked), "頁碼不存在", 404)
         with self.ledger.write() as db:
@@ -785,10 +905,15 @@ class Admissions:
                 and latest.version == version,
                 "閱讀權限已變更",
             )
-            check_right(db, doc, version, "preview")
+            check(
+                check_right(db, doc, version, "preview") == scan,
+                "檢測已更新，請重新整理",
+                409,
+            )
             record(db, user, "reader.opened", doc, version, reason=str(page))
         return dict(
             text=masked[start : start + 3500],
+            image=image,
             page=page,
             pages=(len(masked) + 3499) // 3500,
             watermark=f"{user} · DOC-{doc} v{version} · {now()}",

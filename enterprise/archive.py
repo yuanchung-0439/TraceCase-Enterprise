@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from sqlalchemy import create_engine, select, text, update
 
-from . import catalog, policies, security, vault, intake
+from . import catalog, policies, security, vault, intake, organization
 from .backup import backup, restore
 from .ledger import (
     workflows,
@@ -34,7 +34,8 @@ from .seal import canonical, sign, verify
 def copy_data(source, target, *, read=None, write=None):
     # Register all tables, including the API audit and policy modules.
     assert (
-        catalog.audit.metadata
+        organization.departments.metadata
+        is catalog.audit.metadata
         is policies.delegates.metadata
         is security.holds.metadata
         is meta

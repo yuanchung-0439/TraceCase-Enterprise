@@ -7,6 +7,21 @@ from pathlib import Path
 from .server import make_app
 
 ENDPOINTS = {
+    "setupAccount": ("public", "初始化空白桌面文件庫的管理員", "ok:bool"),
+    "adminDirectory": (
+        "admin",
+        "部門、人員與管理異動紀錄",
+        "departments:list members:list history:list",
+    ),
+    "adminDepartment": ("admin", "建立或重新命名部門", "ok:bool"),
+    "adminCreate": ("admin", "建立人員並指派職務", "ok:bool"),
+    "adminUpdate": ("admin", "調整部門、職務、密碼與登入狀態", "ok:bool"),
+    "peers": (
+        "authenticated",
+        "列出可分享的同部門成員",
+        "[name:str label:str role:str]",
+    ),
+    "peerFeedback": ("authenticated", "回覆指定版本的交辦", "state:str"),
     "studioCatalog": (
         "authenticated",
         "可用節點、流程版本與事件綁定",
@@ -100,7 +115,7 @@ ENDPOINTS = {
     "config": (
         "public",
         "取得登入方式及模型",
-        "demo:bool production:bool model:str? directory:bool embedding:str? sso:bool password:bool session:bool",
+        "setup:bool demo:bool production:bool model:str? directory:bool embedding:str? sso:bool password:bool session:bool",
     ),
     "workspace": (
         "authenticated",
@@ -145,6 +160,11 @@ ENDPOINTS = {
         "依關卡核准、退回或撤銷上傳",
         "state:str doc:int? version:int?",
     ),
+    "driveRecheck": (
+        "authenticated",
+        "擁有者重新送檢舊版待審媒體，保留原分級下限",
+        "receipt:int state:str doc:int? version:int? level:str digest:str held:bool",
+    ),
     "driveReport": (
         "authenticated",
         "匯出簽章收件與放行軌跡",
@@ -153,7 +173,7 @@ ENDPOINTS = {
     "reader": (
         "authenticated",
         "按頁讀取遮罩文字",
-        "text:str page:int pages:int watermark:str",
+        "text:str page:int pages:int watermark:str image:str?",
     ),
     "comments": (
         "authenticated",
@@ -165,7 +185,7 @@ ENDPOINTS = {
         "新增文件版本留言",
         "[id:int actor:str created:str body:str]",
     ),
-    "grant": ("authenticated", "開放或撤回同單位申請", "granted:bool"),
+    "grant": ("authenticated", "分享指定版本、交辦審閱或撤回授權", "granted:bool"),
     "preview": ("authenticated", "取得遮罩預覽", "lines:list watermark:str"),
     "apply": ("authenticated", "申請下載", "id:int"),
     "decide": ("manager", "核准或駁回", "status:str"),
@@ -253,18 +273,29 @@ def contract():
             key = operation["operationId"].split("_")[0]
             roles, summary, fields = ENDPOINTS[key]
             operation.update(operationId=key, summary=summary, tags=roles.split(","))
+            if roles == "admin":
+                operation["security"] = [{"passwordJWT": []}]
             if roles == "public":
                 operation["security"] = []
-            if key in ("signIn", "signOut", "changePassword"):
+            if key in (
+                "signIn",
+                "signOut",
+                "changePassword",
+                "setupAccount",
+                "adminCreate",
+                "adminUpdate",
+                "adminDepartment",
+            ):
                 operation["parameters"] = [
+                    *operation.get("parameters", []),
                     {
                         "name": "X-TraceCase",
                         "in": "header",
                         "required": True,
                         "schema": {"type": "string", "enum": ["1"]},
-                    }
+                    },
                 ]
-                if key != "signIn":
+                if key not in ("signIn", "setupAccount"):
                     operation["security"] = [{"passwordJWT": []}]
             if key == "publish":
                 operation["requestBody"] = {"required": True, "content": binary}

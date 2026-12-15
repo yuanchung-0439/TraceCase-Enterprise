@@ -73,6 +73,6 @@ echo "TraceCase 已就緒，兩個工作節點運行中。 $url"
 if [ "$action" = desktop ]; then
   open "$url" || echo "請手動開啟上述網址。"
 fi
-if [ "$action" = desktop ] || [ "$action" = login ]; then
+if [ "$action" = login ]; then
   stack exec gateway python -m enterprise.desktop login || fail "請在互動式終端機中執行登入選單。"
 fi
