@@ -106,6 +106,7 @@ const assert = require("node:assert/strict");
     ) {
       await p.waitForTimeout(1000);
       await p.click("#refresh");
+      await p.locator("#refresh:enabled").waitFor();
     }
     await p
       .getByText(name + "　v2", { exact: true })

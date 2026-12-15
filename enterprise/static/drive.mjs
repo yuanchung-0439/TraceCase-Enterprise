@@ -137,17 +137,7 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
               : staff
                 ? "我的上傳"
                 : "入庫審核";
-    if (files && staff) {
-      $("#search")?.reset();
-      let first;
-      for (const row of document.querySelectorAll("#list .row")) {
-        row.hidden = k === "shared" && row.dataset.mine === "true";
-        if (!row.hidden && !first) first = row;
-      }
-      if (first) first.click();
-      else if (k === "shared")
-        $("#info").innerHTML = "<p>目前沒有其他人與您共用的文件。</p>";
-    }
+    if (files && staff) $("#search")?.reset();
     if (k === "inbox") inbox();
     if (k === "policy") policy();
   }

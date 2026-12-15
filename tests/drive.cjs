@@ -41,6 +41,24 @@ const assert = require("node:assert/strict");
     await p.fill(".sheet form input", "請確認清單");
     await p.click(".sheet form button");
     await p.locator(".sheet .post").filter({ hasText: "請確認清單" }).waitFor();
+    await p.click("[data-place=shared]");
+    await p.click("#refresh");
+    await p.locator("#refresh:enabled").waitFor();
+    await p.locator("h1").filter({ hasText: "與我共用" }).waitFor();
+    assert.equal(
+      await p.locator("#list .row[data-mine=true]:visible").count(),
+      0,
+    );
+    await p.fill("#search input:not([type=checkbox])", "研發中心");
+    await p.click("#search .primary");
+    await p.locator("#matches").filter({ hasText: "0 份符合條件" }).waitFor();
+    await p.click("#search [type=reset]");
+    assert.equal(
+      await p.locator("#list .row[data-mine=true]:visible").count(),
+      0,
+    );
+    await p.click("[data-place=home]");
+    await p.locator(".sheet pre").filter({ hasText: "第一階段" }).waitFor();
     await p.selectOption("#grade", "L5");
     await p.setInputFiles(
       "#file",

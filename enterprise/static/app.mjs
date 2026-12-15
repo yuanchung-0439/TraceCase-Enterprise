@@ -131,6 +131,8 @@ function clear() {
   $("#toolbox").replaceChildren();
   $("#toolMenu").replaceChildren();
   $("#toolMenu").onclick = null;
+  $("#rail").inert = false;
+  $("#refresh").disabled = false;
   $("#upload").disabled = false;
   $("#admission").replaceChildren();
   $("#driveNav").replaceChildren();
@@ -176,7 +178,6 @@ async function refresh() {
   }[role];
   catalog({
     api,
-    refresh,
     role,
     model: config.model,
     embedding: config.embedding,
@@ -595,7 +596,25 @@ async function init() {
       else message(err.message);
     }
   };
-  $("#refresh").onclick = refresh;
+  $("#refresh").onclick = async () => {
+    const start = epoch;
+    const place = $("#driveNav [aria-pressed=true]")?.dataset.place;
+    const section = $("#toolMenu [aria-pressed=true]")?.dataset.section;
+    $("#refresh").disabled = true;
+    $("#rail").inert = true;
+    try {
+      await refresh();
+      if (epoch !== start) return;
+      if (section) $('#toolMenu [data-section="' + section + '"]')?.click();
+      else if (place && place !== "home")
+        $('#driveNav [data-place="' + place + '"]')?.click();
+    } finally {
+      if (epoch === start) {
+        $("#rail").inert = false;
+        $("#refresh").disabled = false;
+      }
+    }
+  };
   $("#identity").hidden = !config.demo;
   $("#identity").onchange = () => {
     clear();

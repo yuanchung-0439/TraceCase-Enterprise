@@ -24,7 +24,7 @@ export function resetCatalog() {
   $("#catalog").replaceChildren();
 }
 
-export function catalog({ api, refresh, role, model, embedding }) {
+export function catalog({ api, role, model, embedding }) {
   resetCatalog();
   const box = $("#catalog");
   if (role === "analyst") {
@@ -58,6 +58,9 @@ export function catalog({ api, refresh, role, model, embedding }) {
   const search = $("#search"),
     matches = $("#matches");
   const scope = $("#scope");
+  const sharedOnly = () =>
+    Boolean($("#driveNav [data-place=shared][aria-pressed=true]"));
+  const initialHint = matches.textContent;
   scope.onchange = () => {
     $("#useModel").parentElement.hidden = scope.value !== "catalog";
     matches.textContent =
@@ -70,12 +73,18 @@ export function catalog({ api, refresh, role, model, embedding }) {
     e.preventDefault();
     const request = ++seq;
     matches.textContent = "查找中…";
-    const { filters, hits } = await api("search", {
+    const { filters, hits: results } = await api("search", {
       question: $("#search input").value.trim(),
       use_model: $("#useModel").checked,
       scope: scope.value,
     });
     if (request !== seq || !search.isConnected) return;
+    const hits = sharedOnly()
+      ? results.filter(
+          (hit) =>
+            $('#list [data-key="' + hit.id + '"]')?.dataset.mine === "false",
+        )
+      : results;
     matches.textContent = `${modes[filters.mode]}　·　${[filters.group, filters.ext, filters.level, filters.term].filter(Boolean).join(" / ")}　·　${hits.length} 份符合條件`;
     let picked;
     document.querySelectorAll(".hit").forEach((n) => n.remove());
@@ -105,7 +114,22 @@ export function catalog({ api, refresh, role, model, embedding }) {
   };
   search.onreset = () => {
     seq++;
-    refresh();
+    matches.textContent = initialHint;
+    $("#useModel").parentElement.hidden = false;
+    const shared = sharedOnly();
+    const rows = Array.from(document.querySelectorAll("#list .row"));
+    rows.sort((a, b) => Number(b.dataset.key) - Number(a.dataset.key));
+    for (const row of rows) {
+      row.querySelector(".hit")?.remove();
+      row.hidden = shared && row.dataset.mine === "true";
+      $("#list").append(row);
+    }
+    const first = rows.find((row) => !row.hidden);
+    if (first) first.click();
+    else
+      $("#info").innerHTML = shared
+        ? "<p>目前沒有其他人與您共用的文件。</p>"
+        : "<h2>文件資訊</h2><p>已入庫的文件會顯示在這裡。</p>";
   };
   const tasks = $("#tasks");
   async function load() {
