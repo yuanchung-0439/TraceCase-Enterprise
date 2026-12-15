@@ -347,3 +347,175 @@ body:has(.wf) {
     font-size: 14px;
   }
 }
+
+.wf .quick:not([hidden]) {
+  display: grid;
+  grid-template-columns: 226px minmax(0, 1fr) 285px;
+  grid-template-rows: auto 1fr;
+  flex: 1;
+  min-height: 0;
+}
+.wf .quick #design,
+.wf .quick .studio {
+  display: contents;
+}
+.wf .quick .bar {
+  grid-column: 1/-1;
+}
+.wf .quick .bar select {
+  max-width: min(240px, 100%);
+}
+.wf .quick #pipeline {
+  min-width: 0;
+  overflow: auto;
+  background: radial-gradient(#d6e2eb 0.8px, transparent 1px) 0 0/18px 18px;
+  padding: 32px clamp(15px, 3vw, 56px) 60px;
+}
+.wf .quick #pipeline > * {
+  max-width: 660px;
+  margin-inline: auto;
+}
+.wf .quick summary {
+  cursor: pointer;
+}
+.wf .quick #routing {
+  margin-left: 18px;
+  color: #536c81;
+  font-size: 13px;
+}
+.wf .quick .step input {
+  flex: 1;
+  min-width: 100px;
+}
+.wf .quick .step > input {
+  width: 100%;
+}
+.wf .quick .flow-card small {
+  display: block;
+}
+.wf .quick #runFlow {
+  border-top: none;
+  min-width: 0;
+}
+.wf #runFlow label {
+  display: block;
+  font-weight: 600;
+  margin: 20px 0;
+}
+.wf #runFlow label > * {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 7px;
+  font-weight: 400;
+}
+.wf #runFlow .line button {
+  flex: 1;
+}
+.wf .quick button:disabled {
+  cursor: default;
+}
+.wf .quick .palette button {
+  gap: 10px;
+}
+.wf .quick #flowState {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 960px) {
+  .wf .quick:not([hidden]) {
+    display: block;
+    flex: none;
+  }
+  .wf .quick .shelf {
+    height: auto;
+    padding: 14px 18px;
+  }
+  .wf .quick .palette {
+    grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .wf .quick .palette button:not(.react-flow__controls-button) {
+    padding: 5px;
+    gap: 5px;
+  }
+  .wf .quick #pipeline {
+    padding: 20px 12px;
+  }
+  .wf .quick .bar span {
+    display: none;
+  }
+  .wf .quick .bar > :is(select, input) {
+    flex: 1 0 135px;
+    min-width: 0;
+  }
+  .wf .quick .bar button {
+    flex: auto;
+  }
+  .wf .quick #routing {
+    display: block;
+    margin: 5px 0 0 18px;
+  }
+  .wf .tabs {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .wf .mast {
+    padding: 10px 12px;
+  }
+  .wf .tabs button:not(.react-flow__controls-button) {
+    padding: 6px 8px;
+  }
+}
+@media (max-width: 520px) {
+  .wf .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .wf .quick .bar > :is(select, input) {
+    width: 100%;
+    max-width: none;
+  }
+  .wf .quick .step .line input {
+    flex: 1 0 100%;
+  }
+  .wf .quick .step .line span {
+    display: none;
+  }
+  .wf .quick .step-actions button:not(.react-flow__controls-button) {
+    padding: 6px 8px;
+  }
+}
+.wf .quick details.source {
+  background: white;
+  border: 1px solid #cddce7;
+  border-left: 4px solid #b7791f;
+  border-radius: 10px;
+  padding: 8px 16px;
+}
+.wf .quick details.source[open] {
+  padding-bottom: 16px;
+}
+.wf .quick .inspector [hidden] {
+  display: none !important;
+}
+.wf .quick .inspector {
+  padding-block: 20px;
+}
+.wf .quick #tasks {
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+}
+.wf .quick #tasks small {
+  display: block;
+  margin: 6px 0;
+}
+.wf .quick #tasks button {
+  padding: 4px 8px;
+}
+.wf .quick #jobs .event {
+  font-size: 13px;
+  padding: 10px 0;
+}

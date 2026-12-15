@@ -100,6 +100,17 @@ def enqueue_next(db, job, version):
     params = job.params
     if params.get("remaining", 1) <= 1:
         return
+    state = "queued"
+    if params.get("policy") is not None:
+        from .policies import policy_route
+
+        try:
+            _, route = policy_route(db, job.actor, params["policy"], job.doc, version)
+        except Rejected:
+            record(db, job.actor, "edit.stopped", job.doc, version, reason="policy")
+            return
+        if route == "review":
+            state = "review"
     step = PERIOD[params["repeat"]]
     due = job.due + max(1, (int(time.time()) - job.due) // step + 1) * step
     params = {
@@ -114,11 +125,11 @@ def enqueue_next(db, job, version):
             doc=job.doc,
             version=version,
             due=due,
-            state="queued",
+            state=state,
             params=params,
         )
     ).inserted_primary_key[0]
-    record(db, job.actor, "edit.queued", job.doc, version, reason=str(key))
+    record(db, job.actor, "edit." + state, job.doc, version, reason=str(key))
 
 
 class Scheduler:
@@ -174,8 +185,6 @@ class Scheduler:
             raise Rejected("請設定 90 天內的排程", 422)
         if repeat == "once" and runs != 1:
             raise Rejected("單次排程只能執行一次", 422)
-        if repeat != "once" and (runs < 2 or "{{date}}" not in replacement):
-            raise Rejected("週期替換請設定至少兩次並在替換文字加入 {{date}}", 422)
         with self.ledger.write() as db:
             row = document(db, doc, editing=True)
             if row.owner != user:
@@ -195,10 +204,17 @@ class Scheduler:
                 Policy.model_validate(spec).inspect()
                 steps = spec.get("steps")
                 find, replacement = spec.get("find", ""), spec.get("replacement", "")
+                if repeat != "once" and steps:
+                    if len(steps) != 1 or steps[0]["op"] != "replace":
+                        raise Rejected("週期排程僅支援單一步驟文字替換", 422)
+                    find, replacement = steps[0]["find"], steps[0]["value"]
+                    steps = None
                 if route == "review":
                     state = "review"
             else:
                 check_edit(find, replacement)
+            if repeat != "once" and (runs < 2 or "{{date}}" not in replacement):
+                raise Rejected("週期替換請設定至少兩次並在替換文字加入 {{date}}", 422)
             if db.scalar(
                 select(jobs.c.id).where(
                     jobs.c.doc == doc,
@@ -344,7 +360,7 @@ class Scheduler:
                 return True
             with self.ledger.write() as db:
                 doc = document(db, row.doc, editing=True)
-                if doc.owner != row.actor or self.roles.get(row.actor) != "employee":
+                if doc.owner != row.actor or row.actor not in self.roles:
                     raise Rejected("編輯權限已撤回", 403)
                 if row.version != doc.version:
                     raise Rejected("版本已變更")
@@ -372,7 +388,7 @@ class Scheduler:
                 output = transform(source, find, replacement)
             if self.directory:
                 self.directory.sync()
-                if self.roles.get(row.actor) != "employee":
+                if row.actor not in self.roles:
                     raise Rejected("編輯權限已撤回", 403)
             self.ledger.publish(
                 row.actor,

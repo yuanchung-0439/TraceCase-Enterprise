@@ -65,6 +65,7 @@ export type Host = {
   workspace: {
     user: string;
     role: string;
+    duty?: string;
     documents: {
       id: number;
       version: number;
@@ -72,9 +73,14 @@ export type Host = {
       name: string;
       locked?: boolean;
       held?: boolean;
+      canRead?: boolean;
     }[];
   };
   close: () => void;
+  quick: (
+    box: HTMLDivElement,
+    convert: (graph: Graph, doc: number) => Promise<void>,
+  ) => Promise<void>;
 };
 export function layout(g: Graph) {
   const ranks = new Map<string, number>(),

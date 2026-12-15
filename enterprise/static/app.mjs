@@ -1,4 +1,5 @@
 import { shell, reading, formatSize, levelTag, icon } from "./drive.mjs";
+import { studio as quickEditor } from "./flows.mjs";
 import { toolbox } from "./toolbox.mjs";
 import { catalog, editor, resetCatalog } from "./catalog.mjs";
 import { operations, classification } from "./operations.mjs";
@@ -104,7 +105,8 @@ function save(name, blob) {
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
 const desk = operations({ api, save, labels });
-let unmountStudio;
+let unmountStudio,
+  dutyMode = false;
 $("#studio").onclick = async () => {
   const current = workspace;
   const { openStudio } = await import("./workbench/index.js");
@@ -112,6 +114,16 @@ $("#studio").onclick = async () => {
   unmountStudio = openStudio({
     api,
     workspace,
+    quick: (box, convert) =>
+      quickEditor(
+        box,
+        api,
+        current.documents.filter(
+          (d) => d.owner === current.user && !d.held && d.canRead,
+        ),
+        selection,
+        convert,
+      ),
     close: async () => {
       closeStudio();
       await refresh();
@@ -125,6 +137,9 @@ function closeStudio() {
 function clear() {
   closeStudio();
   desk.clear();
+  dutyMode = false;
+  $("#duty").hidden = true;
+  $("#duty").onclick = null;
   $("#changePass").hidden = true;
   $("#credentials").close();
   $("#updatePassword").reset();
@@ -152,8 +167,41 @@ function clear() {
 }
 async function refresh() {
   closeStudio();
-  const [state, drive] = await Promise.all([api("workspace"), api("drive")]);
-  workspace = state;
+  const scope = dutyMode ? "" : "?personal=true";
+  const [state, drive] = await Promise.all([
+    api("workspace" + scope),
+    api("drive" + scope),
+  ]);
+  workspace = {
+    ...state,
+    duty: state.role,
+    role: state.personal ? "employee" : state.role,
+  };
+  const duty = $("#duty");
+  duty.hidden = state.role === "employee";
+  duty.innerHTML =
+    icon(dutyMode ? "home" : "policy") +
+    (dutyMode
+      ? "我的文件"
+      : {
+          manager: "部門簽核與政策",
+          analyst: "資安管理中心",
+          reviewer: "稽核與放行",
+        }[state.role] || "");
+  duty.onclick = async () => {
+    const before = dutyMode;
+    duty.disabled = true;
+    dutyMode = !before;
+    selection = versionTarget = null;
+    try {
+      await refresh();
+    } catch (e) {
+      dutyMode = before;
+      throw e;
+    } finally {
+      duty.disabled = false;
+    }
+  };
   const { user, role, documents, requests } = workspace;
   const staff = role === "employee";
   $("#login").hidden = true;
@@ -183,7 +231,8 @@ async function refresh() {
     embedding: config.embedding,
   });
   toolbox({ api, workspace, refresh, message });
-  desk.show(role);
+  if (staff) desk.clear();
+  else desk.show(role);
   shell({ api, workspace, data: drive, refresh, save, message });
   if (role === "reviewer") return;
   const list = $("#list");
@@ -214,7 +263,7 @@ async function refresh() {
     if (staff) $("#browse").onclick = () => $("#upload").click();
     $("#info").innerHTML = staff
       ? "<h2>文件資訊</h2><p>通過檢測的文件會顯示在這裡。需審核的檔案可在「我的上傳」追蹤。</p>"
-      : "請由財務專員送出下載申請。";
+      : "目前沒有下載申請。";
     if (config.demo && staff) {
       $("#info").innerHTML += button("sample", "建立合成薪資範例", true);
       $("#sample").onclick = () =>
@@ -400,7 +449,11 @@ function details(d, r, staff) {
           if (token || config.session) await refresh();
         }
       };
-  } else if (r.status === "pending") {
+  } else if (
+    r.status === "pending" &&
+    r.owner !== workspace.user &&
+    d.owner !== workspace.user
+  ) {
     box.innerHTML +=
       '<div class="line">' +
       button("approve", "核准一次", true) +

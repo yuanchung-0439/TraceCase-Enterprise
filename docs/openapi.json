@@ -846,6 +846,18 @@
       "get": {
         "summary": "取得角色工作區",
         "operationId": "workspace",
+        "parameters": [
+          {
+            "name": "personal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Personal"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -867,6 +879,18 @@
                     "requests": {
                       "type": "array",
                       "items": {}
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "personal": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
                     }
                   }
                 }
@@ -876,6 +900,16 @@
               "X-Request-ID": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -922,16 +956,6 @@
           },
           "413": {
             "description": "長度錯誤",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "資料未通過驗證",
             "content": {
               "application/json": {
                 "schema": {
@@ -1072,7 +1096,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -1214,7 +1238,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -1347,7 +1371,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -1486,7 +1510,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -1637,7 +1661,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -1751,7 +1775,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -2077,7 +2101,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ],
         "requestBody": {
           "required": true,
@@ -2096,6 +2120,18 @@
       "get": {
         "summary": "可見收件紀錄與上傳政策",
         "operationId": "driveHome",
+        "parameters": [
+          {
+            "name": "personal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Personal"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2124,6 +2160,16 @@
               "X-Request-ID": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -2170,16 +2216,6 @@
           },
           "413": {
             "description": "長度錯誤",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "資料未通過驗證",
             "content": {
               "application/json": {
                 "schema": {
@@ -2715,7 +2751,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -2850,7 +2886,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       },
       "post": {
@@ -2993,7 +3029,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -3126,7 +3162,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -3253,7 +3289,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -3366,7 +3402,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -3600,7 +3636,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -4823,7 +4859,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -4941,7 +4977,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -5084,7 +5120,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -5204,7 +5240,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -5916,7 +5952,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -6053,7 +6089,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -6181,7 +6217,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -6806,7 +6842,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       },
       "post": {
@@ -6917,7 +6953,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -7072,7 +7108,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -7211,7 +7247,7 @@
           }
         },
         "tags": [
-          "employee"
+          "authenticated"
         ]
       }
     },
@@ -9911,6 +9947,23 @@
       },
       "Run": {
         "properties": {
+          "repeat": {
+            "type": "string",
+            "enum": [
+              "once",
+              "daily",
+              "weekly"
+            ],
+            "title": "Repeat",
+            "default": "once"
+          },
+          "runs": {
+            "type": "integer",
+            "maximum": 52.0,
+            "minimum": 1.0,
+            "title": "Runs",
+            "default": 1
+          },
           "due": {
             "anyOf": [
               {

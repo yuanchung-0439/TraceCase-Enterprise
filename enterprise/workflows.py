@@ -147,7 +147,7 @@ def queue(db, flow, actor, doc, version, due, automatic=False):
 def eligible(ledger, user, roles, owner, waiting):
     role = roles.get(user)
     return (
-        roles.get(owner) == "employee"
+        owner in roles
         and owner != user
         and role in waiting.get("roles", [])
         and (not waiting.get("assigned") or waiting["assigned"] == user)
@@ -361,7 +361,7 @@ class Studio:
             elif role == "employee":
                 query = query.where(jobs.c.actor == user).limit(100)
             else:
-                query = query.where(jobs.c.state == "review")
+                query = query.where((jobs.c.state == "review") | (jobs.c.actor == user))
             for row in db.execute(query).mappings():
                 review = row.state == "review" and eligible(
                     self.ledger, user, self.roles, row.actor, row.waiting
@@ -478,7 +478,7 @@ class Studio:
             flow = load(db, key)
             group = unit(self.ledger, user)
             require(
-                self.roles.get(user) == "employee" and usable(flow, user, group),
+                user in self.roles and usable(flow, user, group),
                 "不可執行此流程",
                 403,
             )
@@ -613,7 +613,7 @@ class Studio:
             if directory:
                 directory.sync()
             valid_votes(self.ledger, self.roles, row.actor, ctx["votes"])
-            require(self.roles.get(row.actor) == "employee", "執行權限已撤銷", 403)
+            require(row.actor in self.roles, "執行權限已撤銷", 403)
             with self.ledger.write() as db:
                 require(
                     governance.current(db, True)[0] == ctx["revision"],

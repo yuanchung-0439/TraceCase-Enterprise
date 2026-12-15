@@ -72,6 +72,8 @@ class Policy(BaseModel):
 
 
 class Run(BaseModel):
+    repeat: Literal["once", "daily", "weekly"] = "once"
+    runs: int = Field(default=1, ge=1, le=52)
     model_config = ConfigDict(extra="forbid")
     due: int | None = Field(default=None, ge=0)
 
@@ -159,7 +161,7 @@ def inbox(ledger, user, roles):
             ).mappings():
                 if job.params.get("workflow"):
                     continue
-                if units.get(job.actor) == unit and roles.get(job.actor) == "employee":
+                if units.get(job.actor) == unit and job.actor in roles:
                     reviews.append(
                         dict(
                             id=job.id,
@@ -191,7 +193,7 @@ def decide(ledger, user, roles, key, approve):
             or not job
             or job.params.get("workflow")
             or job.actor == user
-            or roles.get(job.actor) != "employee"
+            or job.actor not in roles
             or (ledger.units and ledger.units.get(job.actor) != unit)
         ):
             raise Rejected("無權覆核", 403)

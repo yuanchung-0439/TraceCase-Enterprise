@@ -1,6 +1,6 @@
 import { governance, evidence } from "./governance.mjs";
 import { securityPanel } from "./security.mjs";
-import { studio, summary } from "./flows.mjs";
+import { summary } from "./flows.mjs";
 import { esc } from "./canvas.mjs";
 const $ = (s) => document.querySelector(s);
 const choice = (value, label) =>
@@ -11,7 +11,6 @@ const sections = {
   graph: "文件關聯圖",
   library: "資料夾與回收桶",
   answers: "文件問答",
-  flows: "線性編輯範本",
   inbox: "編輯覆核",
   risk: "帳號風險與服務",
 };
@@ -20,7 +19,7 @@ export function toolbox({ api, workspace, refresh, message }) {
   const { role, documents, user } = workspace;
   const own = documents.filter((d) => d.owner === user && !d.held);
   const menu = {
-    employee: ["library", "answers", "flows", "inbox"],
+    employee: ["library", "answers", "inbox"],
     manager: ["inbox"],
     analyst: ["security", "governance", "graph", "risk"],
     reviewer: ["security", "governance"],
@@ -34,7 +33,6 @@ export function toolbox({ api, workspace, refresh, message }) {
   const actions = {
     library,
     answers,
-    flows: (box) => studio(box, api, own),
     inbox,
     risk,
     governance: (box) =>

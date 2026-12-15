@@ -79,18 +79,24 @@ const { once } = require("node:events");
     await page.click("#updatePassword .primary");
     await page.waitForSelector("#login");
     await login(password + "2");
-    await page.click("[data-section=flows]");
+    await page.click("#studio");
     await page.click("[data-add=append]");
     await page.setViewportSize({ width: 390, height: 840 });
     assert(
       await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
+        () =>
+          document.documentElement.scrollWidth <= innerWidth &&
+          document.querySelector(".wf").scrollWidth <= innerWidth,
       ),
     );
     if (process.env.SHOTS)
-      await page
-        .locator("#tools")
-        .screenshot({ path: "data/acceptance/mobile.png" });
+      await page.screenshot({ path: "data/acceptance/mobile.png" });
+    await page.locator("#runFlow .primary").scrollIntoViewIfNeeded();
+    assert(await page.locator("#runFlow .primary").isVisible());
+    if (process.env.SHOTS)
+      await page.screenshot({ path: "data/acceptance/mobile-bottom.png" });
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "工作區", exact: true }).click();
     await page.click("#logout");
     await page.reload();
     await page.waitForSelector("#login");

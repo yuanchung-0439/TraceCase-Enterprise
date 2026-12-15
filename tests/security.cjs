@@ -12,6 +12,13 @@ const assert = require("node:assert/strict");
   const select = async (user) => {
     await p.selectOption("#identity", user);
     await p.locator("#label").filter({ hasText: user }).waitFor();
+    if (!user.startsWith("FIN-")) {
+      await p.click("#duty");
+      await p
+        .locator("[data-place=inbox]")
+        .filter({ hasText: "入庫審核" })
+        .waitFor();
+    }
     await p.click("[data-section=security]");
     await p.waitForSelector(".guard-head");
   };

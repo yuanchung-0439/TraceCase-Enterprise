@@ -38,6 +38,7 @@ function Studio({
   api,
   workspace,
   close,
+  quick,
   useEditor,
 }: Host & { useEditor: ReturnType<typeof createEditor> }) {
   const { graph: g, version, edit, past, future, travel } = useEditor();
@@ -47,7 +48,9 @@ function Studio({
     bindings: [],
   });
   const [selected, select] = useState("n2"),
-    [tab, switchTo] = useState("設計"),
+    [tab, switchTo] = useState(
+      workspace.role === "employee" ? "快速編輯" : "執行與簽核",
+    ),
     [prompt, ask] = useState(""),
     [msg, note] = useState(""),
     [busy, lock] = useState(false);
@@ -56,6 +59,7 @@ function Studio({
     [targets, choose] = useState<number[]>([]),
     [due, schedule] = useState("");
   const importFile = useRef<HTMLInputElement>(null);
+  const quickBox = useRef<HTMLDivElement>(null);
   const { registry: defs, versions, bindings } = catalog;
   const v = versions.find((x) => x.id === version);
   const current =
@@ -63,7 +67,7 @@ function Studio({
   const url = "studio/versions/" + current?.id;
   const employee = workspace.role === "employee";
   const files = workspace.documents.filter(
-    (d) => d.owner === workspace.user && !d.held && !d.locked,
+    (d) => d.owner === workspace.user && !d.held && !d.locked && d.canRead,
   );
   const chosen = files
     .filter((d) => targets.includes(d.id))
@@ -88,6 +92,18 @@ function Studio({
   };
   useEffect(() => {
     task(refresh);
+    if (employee && quickBox.current) {
+      const box = quickBox.current;
+      quick(box, async (graph, doc) => {
+        const placed = layout(graph);
+        await api("studio/check", placed);
+        open(placed);
+        choose(doc ? [doc] : []);
+        note("已帶入步驟與分級規則，儲存版本後即可試跑。");
+      }).catch((e) => {
+        box.textContent = e.message;
+      });
+    }
   }, []);
   function change(graph: Graph, id?: number | null, t: Trace[] = []) {
     edit(graph, id);
@@ -142,8 +158,7 @@ function Studio({
   };
   const exit = () => {
     if (
-      !past.length ||
-      current ||
+      (!quickBox.current?.dataset.dirty && (!past.length || current)) ||
       confirm("尚未儲存的編輯將會遺失，確定離開？")
     )
       close();
@@ -160,28 +175,32 @@ function Studio({
           流程設計中心
         </b>
         <div className="tabs">
-          {["設計", ...(employee ? ["試跑與執行"] : []), "執行與簽核"].map(
-            (s) => (
-              <button
-                key={s}
-                aria-pressed={s === tab}
-                onClick={() => switchTo(s)}
-              >
-                {s}
-              </button>
-            ),
-          )}
+          {[
+            ...(employee ? ["快速編輯"] : []),
+            "設計",
+            ...(employee ? ["試跑與執行"] : []),
+            "執行與簽核",
+          ].map((s) => (
+            <button
+              key={s}
+              aria-pressed={s === tab}
+              onClick={() => switchTo(s)}
+            >
+              {s === "設計" ? "進階畫布" : s}
+            </button>
+          ))}
         </div>
-        <span>
-          {workspace.user} · {workspace.role}
-        </span>
+        <span>{workspace.user}</span>
       </div>
       {msg && (
         <div role="status" className="notice" onClick={() => note("")}>
           {msg}　×
         </div>
       )}
-      {Object.keys(defs).length > 0 && (
+      {employee && (
+        <div className="quick" ref={quickBox} hidden={tab !== "快速編輯"} />
+      )}
+      {tab !== "快速編輯" && Object.keys(defs).length > 0 && (
         <>
           {tab === "執行與簽核" ? (
             <Monitor

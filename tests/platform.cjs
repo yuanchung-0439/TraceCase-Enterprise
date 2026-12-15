@@ -11,6 +11,13 @@ const assert = require("node:assert/strict");
   const section = (id) => p.click("[data-section=" + id + "]");
   const role = async (id, title) => {
     await p.selectOption("#identity", id);
+    if (!id.startsWith("FIN-")) {
+      await p.click("#duty");
+      await p
+        .locator("[data-place=inbox]")
+        .filter({ hasText: "入庫審核" })
+        .waitFor();
+    }
     await p.getByRole("heading", { name: title }).waitFor();
   };
   try {
@@ -56,7 +63,9 @@ const assert = require("node:assert/strict");
       .filter({ hasText: "發票" })
       .first()
       .waitFor({ timeout: 90000 });
-    await section("flows");
+    await p.click("#studio");
+    await p.click("#pipeline summary");
+    await p.selectOption("#templates", "");
     await p.fill("#design [name=name]", "差旅規範更新");
     await p.selectOption("#design [name=level]", "L2");
     await p.selectOption("#design [name=otherwise]", "deny");
@@ -92,7 +101,15 @@ const assert = require("node:assert/strict");
     await p.click("#runFlow .primary");
     await p.getByText(/任務 #.*待主管覆核/).waitFor();
     if (process.env.SHOTS)
-      await p.locator("#toolbox").screenshot({ path: "docs/assets/flows.png" });
+      await p.screenshot({ path: "docs/assets/flows.png" });
+    await p.click("#convert");
+    await p.getByText(/已帶入步驟/).waitFor();
+    await p.waitForSelector(".react-flow__node .block");
+    assert.equal(await p.locator(".react-flow__node").count(), 8);
+    await p.getByRole("button", { name: "快速編輯", exact: true }).click();
+    assert.equal(await p.inputValue("#design [name=find]"), "財務部");
+    p.once("dialog", (d) => d.accept());
+    await p.getByRole("button", { name: "工作區", exact: true }).click();
     await role("MGR-02", "下載申請簽核");
     await section("inbox");
     await p.locator(".fileline").filter({ hasText: "追加一行" }).waitFor();

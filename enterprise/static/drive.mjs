@@ -64,7 +64,8 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
   const waiting = receipts.filter((r) =>
     staff ? r.state === "pending" : r.canReview,
   ).length;
-  $("#label").textContent = names[w.role] + "　/　" + w.user;
+  $("#label").textContent =
+    names[w.duty] + "　/　" + w.user + (w.unit ? " · " + w.unit : "");
   $("#upload").innerHTML = icon("upload") + "上傳文件";
   $("#refresh").innerHTML = icon("refresh") + "更新";
   $("#studio").innerHTML = icon("studio") + "流程設計中心";
@@ -317,7 +318,7 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
           )
           .join("") +
         '</details><div class="line controls"><button data-report>簽章收據</button>' +
-        (pending && staff
+        (pending && staff && r.owner === w.user
           ? '<button data-vote="cancel">撤回上傳</button>'
           : "") +
         (r.canReview

@@ -24,6 +24,7 @@ const assert = require("node:assert/strict");
     });
     await visible("studio-test.txt　v1");
     await p.click("#studio");
+    await click("進階畫布");
     await p.waitForSelector(".react-flow__node .block");
     await p.waitForTimeout(450);
     if (process.env.SHOTS)
@@ -54,7 +55,7 @@ const assert = require("node:assert/strict");
     await visible("等待 manager");
     await click("工作區");
     await p.selectOption("#identity", "MGR-02");
-    await visible("下載申請簽核");
+    await p.locator("#label").filter({ hasText: "MGR-02" }).waitFor();
     await p.click("#studio");
     await click("執行與簽核");
     await click("核准關卡");

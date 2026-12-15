@@ -1,14 +1,6 @@
 import { esc } from "./canvas.mjs";
 
 const $ = (s) => document.querySelector(s);
-const stages = {
-  review: "待主管覆核",
-  queued: "待執行",
-  running: "執行中",
-  completed: "已發布",
-  failed: "失敗",
-  cancelled: "已取消",
-};
 const modes = {
   keyword: "內文詞組",
   semantic: "語意相似度",
@@ -17,10 +9,8 @@ const modes = {
   offline: "模型離線，改用關鍵字",
   rejected: "無效條件，改用關鍵字",
 };
-let timer;
 
 export function resetCatalog() {
-  clearInterval(timer);
   $("#catalog").replaceChildren();
 }
 
@@ -53,8 +43,7 @@ export function catalog({ api, role, model, embedding }) {
   <select id="scope" aria-label="查找範圍"><option value="catalog">授權目錄</option><option value="keyword">我的內文</option>${embedding ? '<option value="semantic">語意查找</option>' : ""}</select>
   <label><input type="checkbox" id="useModel" ${model ? "checked" : "disabled"}> ${model ? "本機模型" : "關鍵字模式"}</label>
   <button class="primary">查找</button><button type="reset">清除</button></form>
-  <small id="matches">查找範圍包含檔名、標籤、格式與檢測類別，請勿輸入敏感內容。</small>
-  <details id="tasks"><summary>Langflow 編輯排程</summary><div id="jobs"></div></details></section>`;
+  <small id="matches">查找範圍包含檔名、標籤、格式與檢測類別，請勿輸入敏感內容。</small></section>`;
   const search = $("#search"),
     matches = $("#matches");
   const scope = $("#scope");
@@ -131,49 +120,6 @@ export function catalog({ api, role, model, embedding }) {
         ? "<p>目前沒有其他人與您共用的文件。</p>"
         : "<h2>文件資訊</h2><p>已入庫的文件會顯示在這裡。</p>";
   };
-  const tasks = $("#tasks");
-  async function load() {
-    const jobs = await api("edits");
-    if (!tasks.isConnected) return;
-    $("#jobs").innerHTML =
-      jobs
-        .map(
-          (j) =>
-            `<div class="event"><b>#${j.id}　DOC-${j.doc} v${j.version}　·　${stages[j.state]}</b> ${j.remaining > 1 ? (j.repeat === "daily" ? "每日" : "每週") + " · 剩 " + j.remaining + " 次" : ""}　${j.state === "cancelled" ? "" : esc(j.result)} ${["queued", "review"].includes(j.state) ? `<button data-cancel="${j.id}">取消</button>` : ""}<small>預定 ${new Date(j.due * 1000).toISOString()}${j.finished ? "　結束 " + new Date(j.finished * 1000).toISOString() : ""}</small></div>`,
-        )
-        .join("") || "<p>尚無排程。選擇自己的 TXT 或 CSV 建立編輯任務。</p>";
-    $("#jobs")
-      .querySelectorAll("button")
-      .forEach(
-        (b) =>
-          (b.onclick = async () => {
-            await api("edits/" + b.dataset.cancel + "/cancel", {});
-            await load();
-          }),
-      );
-    if (
-      jobs.some(
-        (j) =>
-          j.state === "completed" &&
-          document
-            .querySelector(`#list [data-key="${j.doc}"]`)
-            ?.innerText.includes("v" + j.version + "　"),
-      )
-    ) {
-      $("#jobs").insertAdjacentHTML(
-        "afterbegin",
-        "<p>已發布新版本，請按「重新整理」取得最新文件。</p>",
-      );
-    }
-  }
-  tasks.ontoggle = () => {
-    if (!tasks.isConnected) return;
-    clearInterval(timer);
-    if (tasks.open) {
-      load();
-      timer = setInterval(load, 3000);
-    }
-  };
 }
 
 export function editor(d, api, refresh, message, embedding) {
@@ -185,18 +131,7 @@ export function editor(d, api, refresh, message, embedding) {
   <h3>私人內文索引</h3><p>${d.index ? "已索引 · " + esc(d.index) : "尚未索引"}。僅本人可查找，升版後清除。語意索引會將規則遮罩後的內文送往本機嵌入模型。</p>
   <div class="line"><button data-index="keyword">建立詞組索引</button>${embedding ? '<button data-index="semantic">建立語意索引</button>' : ""}${d.index ? '<button data-index="remove">移除索引</button>' : ""}</div>
   <form id="tags" class="line"><input maxlength="100" placeholder="標籤，例如年度預算" value="${esc(d.tags)}"><button>儲存標籤</button></form>
-  ${
-    enabled
-      ? `<h3>Langflow 文字替換</h3>
-   <div class="steps"><span>讀取 v${d.version}</span> → <span>替換全文</span> → <span>檢測並升版</span></div>
-   <p>完全比對並替換所有相符文字。升版將使未使用的申請及當版分享失效。</p>
-   <form id="edit"><label>原文字<input required maxlength="100" name="find"></label><label>替換成<input name="replacement" maxlength="200" placeholder="留空表示刪除"></label>
-   <label>執行時間（本地時區，留空立即排入）<input type="datetime-local" name="when"></label>
-   <div class="line"><label>執行頻率<select name="repeat"><option value="once">單次</option><option value="daily">每日</option><option value="weekly">每週</option></select></label><label hidden>總次數<input name="runs" type="number" value="2" min="2" max="52"></label></div>
-   <p id="scheduleHelp" hidden>用 {{date}} 帶入預定日（台北時間）。例如將唯一的「更新日期待填」替換成「更新日 {{date}}」，後續會更新上次日期。</p>
-   <button class="primary">建立編輯排程</button></form>`
-      : "<p>文字替換支援 256 KiB 以內的 TXT 和 CSV。</p>"
-  }</details>`;
+${enabled ? '<button type="button" id="applyFlow">在流程設計中心編輯</button>' : ""}</details>`;
   box.append(section);
   section.querySelectorAll("[data-index]").forEach(
     (b) =>
@@ -215,40 +150,11 @@ export function editor(d, api, refresh, message, embedding) {
         }
       }),
   );
-  if (enabled) {
-    const form = $("#edit");
-    const frequency = form.elements.repeat;
-    const toggle = () => {
-      form.elements.runs.parentElement.hidden = frequency.value === "once";
-      $("#scheduleHelp").hidden = frequency.value === "once";
-      form.elements.runs.disabled = frequency.value === "once";
-    };
-    frequency.onchange = toggle;
-    form.onreset = () => queueMicrotask(toggle);
-    toggle();
-  }
+  if (enabled) $("#applyFlow").onclick = () => $("#studio").click();
   $("#tags").onsubmit = async (e) => {
     e.preventDefault();
     await api(path + "tags", { labels: $("#tags input").value });
     await refresh();
     message("已更新文件標籤。");
   };
-  if (enabled)
-    $("#edit").onsubmit = async (e) => {
-      e.preventDefault();
-      const form = e.target;
-      const { find, replacement, when, repeat, runs } = Object.fromEntries(
-        new FormData(form),
-      );
-      const job = await api(path + "edits", {
-        find,
-        replacement,
-        repeat,
-        runs: repeat === "once" ? 1 : Number(runs),
-        due: when ? Math.floor(new Date(when).getTime() / 1000) : null,
-      });
-      form.reset();
-      $("#tasks").open = true;
-      message("已建立排程 #" + job.id + "。請在 Langflow 編輯排程查看進度。");
-    };
 }

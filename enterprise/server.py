@@ -413,11 +413,20 @@ def make_app(
         return login_provider().logout(request)
 
     @app.get("/api/workspace")
-    def workspace(user=Depends(who)):
-        return ledger.view(user, roles[user])
+    def workspace(personal: bool = False, user=Depends(who)):
+        role = roles[user]
+        if not personal:
+            return ledger.view(user, role)
+        result = ledger.view(user, "employee")
+        return {
+            **result,
+            "role": role,
+            "unit": (ledger.units or {}).get(user, ""),
+            "personal": True,
+        }
 
     @app.post("/api/search")
-    def lookup(payload: Search, user=require("employee")):
+    def lookup(payload: Search, user=Depends(who)):
         question = security.question(payload.question)
         needs_model = payload.scope == "semantic" or (
             payload.scope == "catalog" and payload.use_model and model
@@ -428,9 +437,7 @@ def make_app(
             return search(ledger, user, question, model if payload.use_model else None)
 
     @app.post("/api/documents/{doc}/{version}/index")
-    def indexing(
-        doc: int, version: int, payload: IndexRequest, user=require("employee")
-    ):
+    def indexing(doc: int, version: int, payload: IndexRequest, user=Depends(who)):
         if payload.action == "semantic" and not embedding:
             raise Rejected("尚未設定本機嵌入模型", 503)
         with budget.use(user, payload.action == "semantic"):
@@ -444,19 +451,19 @@ def make_app(
             )
 
     @app.post("/api/documents/{doc}/{version}/tags")
-    def tag(doc: int, version: int, payload: Tags, user=require("employee")):
+    def tag(doc: int, version: int, payload: Tags, user=Depends(who)):
         return label(ledger, user, doc, version, payload.labels)
 
     @app.post("/api/documents/{doc}/{version}/edits", status_code=202)
-    def edit(doc: int, version: int, payload: Edit, user=require("employee")):
+    def edit(doc: int, version: int, payload: Edit, user=Depends(who)):
         return scheduler.schedule(user, doc, version, **payload.model_dump())
 
     @app.get("/api/edits")
-    def tasks(user=require("employee")):
+    def tasks(user=Depends(who)):
         return scheduler.list(user)
 
     @app.post("/api/edits/{key}/cancel")
-    def cancel(key: int, user=require("employee")):
+    def cancel(key: int, user=Depends(who)):
         return scheduler.cancel(user, key)
 
     @app.get("/api/audit")
@@ -470,7 +477,7 @@ def make_app(
         doc: int | None = None,
         base: int | None = None,
         grade: intake.Grade = "L1",
-        user=require("employee"),
+        user=Depends(who),
     ):
         size = int(request.headers["content-length"])
         await run_in_threadpool(drive.start, user, name, size, doc, base)
@@ -498,8 +505,8 @@ def make_app(
             )
 
     @app.get("/api/drive")
-    def driveHome(user=Depends(who)):
-        return drive.view(user)
+    def driveHome(personal: bool = False, user=Depends(who)):
+        return drive.view(user, personal)
 
     @app.post("/api/drive/rules")
     def driveRule(payload: intake.Rule, user=Depends(who)):
@@ -514,31 +521,29 @@ def make_app(
         return drive.signed(user, key)
 
     @app.get("/api/documents/{doc}/{version}/reader")
-    def reader(doc: int, version: int, page: int = 1, user=require("employee")):
+    def reader(doc: int, version: int, page: int = 1, user=Depends(who)):
         return drive.reader(user, doc, version, page)
 
     @app.get("/api/documents/{doc}/{version}/comments")
-    def comments(doc: int, version: int, user=require("employee")):
+    def comments(doc: int, version: int, user=Depends(who)):
         return drive.conversation(user, doc, version)
 
     @app.post("/api/documents/{doc}/{version}/comments")
-    def comment(
-        doc: int, version: int, payload: intake.Comment, user=require("employee")
-    ):
+    def comment(doc: int, version: int, payload: intake.Comment, user=Depends(who)):
         return drive.conversation(user, doc, version, payload.body)
 
     @app.post("/api/documents/{doc}/{version}/grant")
-    def grant(doc: int, version: int, payload: Grant, user=require("employee")):
-        if roles.get(payload.recipient) != "employee":
+    def grant(doc: int, version: int, payload: Grant, user=Depends(who)):
+        if payload.recipient not in roles:
             raise Rejected("請指定員工帳號", 422)
         return ledger.grant(user, doc, version, **payload.model_dump())
 
     @app.post("/api/documents/{doc}/{version}/preview")
-    def preview(doc: int, version: int, user=require("employee")):
+    def preview(doc: int, version: int, user=Depends(who)):
         return ledger.preview(user, doc, version)
 
     @app.post("/api/requests")
-    def apply(payload: Application, user=require("employee")):
+    def apply(payload: Application, user=Depends(who)):
         return ledger.request(user, **payload.model_dump())
 
     @app.post("/api/requests/{key}/decision")
@@ -546,7 +551,7 @@ def make_app(
         return ledger.decide(user, key, payload.approve)
 
     @app.post("/api/requests/{key}/transfer")
-    def download(key: int, user=require("employee")):
+    def download(key: int, user=Depends(who)):
         name, body = ledger.reserve(user, key)
         return Delivery(ledger, user, key, name, body)
 
@@ -596,19 +601,19 @@ def make_app(
         return docket.get(number, roles[user] == "reviewer", export=True)
 
     @app.post("/api/library")
-    def organize(payload: library.Batch, user=require("employee")):
+    def organize(payload: library.Batch, user=Depends(who)):
         return library.change(ledger, user, payload)
 
     @app.get("/api/trash")
-    def trash(user=require("employee")):
+    def trash(user=Depends(who)):
         return library.recycle(ledger, user)
 
     @app.get("/api/documents/{doc}/compare")
-    def compare(doc: int, left: int, right: int, user=require("employee")):
+    def compare(doc: int, left: int, right: int, user=Depends(who)):
         return library.compare(ledger, user, doc, left, right)
 
     @app.post("/api/answers")
-    def answer(payload: answers.Inquiry, user=require("employee")):
+    def answer(payload: answers.Inquiry, user=Depends(who)):
         payload.question = security.question(payload.question)
         with budget.use(user, model or (embedding and payload.mode == "ask")):
             return answers.answer(ledger, user, payload, model, embedding)
@@ -636,16 +641,16 @@ def make_app(
         return studio.review(user, key, payload.approve)
 
     @app.post("/api/studio/versions/{key}/binding")
-    def studioBinding(key: int, payload: Decision, user=require("employee")):
+    def studioBinding(key: int, payload: Decision, user=Depends(who)):
         return studio.bind(user, key, payload.approve)
 
     @app.post("/api/studio/versions/{key}/preview")
-    def studioPreview(key: int, payload: workflows.Target, user=require("employee")):
+    def studioPreview(key: int, payload: workflows.Target, user=Depends(who)):
         with budget.use(user, True):
             return studio.preview(user, key, payload)
 
     @app.post("/api/studio/versions/{key}/start")
-    def studioStart(key: int, payload: workflows.Start, user=require("employee")):
+    def studioStart(key: int, payload: workflows.Start, user=Depends(who)):
         return studio.launch(user, key, payload)
 
     @app.get("/api/studio/runs")
@@ -694,7 +699,7 @@ def make_app(
         )
 
     @app.post("/api/flows")
-    def design(payload: policies.Policy, user=require("employee")):
+    def design(payload: policies.Policy, user=Depends(who)):
         payload.inspect()
         with ledger.write() as db:
             key = db.execute(
@@ -705,7 +710,7 @@ def make_app(
         return {"id": key}
 
     @app.get("/api/flows")
-    def flows(user=require("employee")):
+    def flows(user=Depends(who)):
         table = policies.policies
         with ledger.engine.connect() as db:
             return [
@@ -723,14 +728,20 @@ def make_app(
         doc: int,
         version: int,
         payload: policies.Run | None = None,
-        user=require("employee"),
+        user=Depends(who),
     ):
         return scheduler.schedule(
-            user, doc, version, "", "", payload.due if payload else None, policy=key
+            user,
+            doc,
+            version,
+            "",
+            "",
+            **(payload or policies.Run()).model_dump(),
+            policy=key,
         )
 
     @app.post("/api/flows/{key}/{doc}/{version}/preview")
-    def previewFlow(key: int, doc: int, version: int, user=require("employee")):
+    def previewFlow(key: int, doc: int, version: int, user=Depends(who)):
         return scheduler.preview(user, key, doc, version)
 
     @app.get("/api/inbox")

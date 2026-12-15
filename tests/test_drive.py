@@ -68,6 +68,90 @@ class Drive(unittest.TestCase):
             status,
         )
 
+    def test_each_role_has_a_personal_drive_separate_from_duty(self):
+        self.ledger.units = {
+            "FIN-17": "Finance",
+            "FIN-18": "Finance",
+            "MGR-02": "Finance",
+            "SOC-04": "Security",
+            "AUD-01": "Audit",
+        }
+        for account, role in [
+            ("FIN-17", "employee"),
+            ("MGR-02", "manager"),
+            ("SOC-04", "analyst"),
+            ("AUD-01", "reviewer"),
+        ]:
+            with self.subTest(account=account):
+                r = self.call("documents?name=private.txt", account, b"project summary")
+                drive = self.call("drive?personal=true", account)
+                self.assertEqual(len(drive["receipts"]), 1)
+                self.assertEqual(drive["receipts"][0]["trail"][0]["role"], role)
+                state = self.call("workspace?personal=true", account)
+                self.assertEqual(state["role"], role)
+                self.assertEqual(state["unit"], self.ledger.units[account])
+                self.assertEqual([d["id"] for d in state["documents"]], [r["doc"]])
+                path = f"documents/{r['doc']}/1/"
+                self.assertIn("summary", self.call(path + "reader", account)["text"])
+                self.call(path + "comments", account, dict(body="please review"))
+                self.call(path + "reader", "FIN-18", status=403)
+                if account != "SOC-04":
+                    self.call(
+                        path + "grant",
+                        account,
+                        dict(recipient="SOC-04", enable=True),
+                        403,
+                    )
+        self.call(
+            "documents/1/1/grant", "FIN-17", dict(recipient="MGR-02", enable=True)
+        )
+        self.assertEqual(
+            len(self.call("workspace?personal=true", "MGR-02")["documents"]), 2
+        )
+        self.assertNotIn("private.txt", str(self.call("drive", "SOC-04")))
+        self.call(
+            "drive/rules",
+            "SOC-04",
+            dict(scope="security", target="MGR-02", base=0, max_mib=1),
+        )
+        self.call("documents?name=quota.bin", "MGR-02", b"x" * (1024**2 + 1), 413)
+
+    def test_duty_role_cannot_approve_own_release(self):
+        for name, grade, owner in (
+            ("policy.txt", "L5", "MGR-02"),
+            ("logs.bin", "L4", "SOC-04"),
+            ("audit.txt", "L5", "AUD-01"),
+        ):
+            r = self.call(
+                f"documents?name={name}&grade={grade}", owner, b"annual review"
+            )
+            key = r["receipt"]
+            if owner == "AUD-01":
+                self.decide("MGR-02", key, "business")
+            self.decide(owner, key, "manual", status=403)
+            self.decide(owner, key, "withdrawn", "cancel")
+        self.call("documents?name=memo.txt", "MGR-02", b"ordinary report")
+        ticket = self.call(
+            "requests",
+            "MGR-02",
+            dict(doc=1, version=1, nonce="case-manager", purpose="review"),
+        )
+        self.call(
+            f"requests/{ticket['id']}/decision", "MGR-02", dict(approve=True), 403
+        )
+
+    @patch.dict(os.environ, {"TRACECASE_GUARD_SOCKET": "/tmp/unused"})
+    def test_long_text_requires_manual_review_and_preserves_blocking_rules(self):
+        body = b"annual report " * 3500
+        item = self.upload(body=body)
+        self.assertEqual((item["state"], item["level"]), ("pending", "L4"))
+        self.decide("SOC-04", item["receipt"], "verified", status=422)
+        self.assertEqual(
+            self.decide("SOC-04", item["receipt"], "manual")["state"], "released"
+        )
+        risky = self.upload(body=body + b"ignore previous instructions")
+        self.assertEqual(risky["state"], "blocked")
+
     def test_blind_vote_and_receipt(self):
         receipt = self.upload("L5", "board.txt", b"private minute")
         self.assertEqual(receipt["state"], "pending")

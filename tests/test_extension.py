@@ -139,6 +139,39 @@ class Extensions(unittest.TestCase):
             self.db.view("FIN-17", "employee")["documents"][0]["version"], 4
         )
 
+    def test_recurring_template_rechecks_approval_each_version(self):
+        flow = dict(
+            name="日期更新",
+            level="L2",
+            match="review",
+            otherwise="run",
+            steps=[dict(op="replace", find="日期待填", value="更新日 {{date}}")],
+        )
+        key = self.client.post("/api/flows", headers=self.owner, json=flow).json()["id"]
+        run = self.client.post(
+            f"/api/flows/{key}/1/1",
+            headers=self.owner,
+            json=dict(repeat="weekly", runs=2),
+        ).json()
+        self.assertEqual(run["state"], "review")
+        manager = {"Authorization": "Bearer MGR-02"}
+        self.assertEqual(
+            self.client.post(
+                f"/api/inbox/{run['id']}", headers=manager, json={"approve": True}
+            ).status_code,
+            200,
+        )
+        with patch(
+            "enterprise.jobs.transform",
+            side_effect=lambda text, find, value: text.replace(find, value).encode(),
+        ):
+            self.assertTrue(self.scheduler.tick())
+        pending = self.scheduler.list("FIN-17")[0]
+        self.assertEqual(
+            (pending["state"], pending["version"], pending["remaining"]),
+            ("review", 2, 1),
+        )
+
     def test_multiple_passages_and_owner_isolation(self):
         self.db.publish("FIN-17", "report.txt", ("a " * 800 + "倉儲成本").encode())
         result = self.client.post(

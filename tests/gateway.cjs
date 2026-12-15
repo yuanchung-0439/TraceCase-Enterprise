@@ -14,6 +14,13 @@ const fs = require("node:fs");
     await p.goto("http://127.0.0.1:8094");
     const role = async (id, t) => {
       await p.selectOption("#identity", id);
+      if (!id.startsWith("FIN-")) {
+        await p.click("#duty");
+        await p
+          .locator("[data-place=inbox]")
+          .filter({ hasText: "入庫審核" })
+          .waitFor();
+      }
       await p.getByRole("heading", { name: t }).waitFor();
     };
     const apply = async (purpose) => {
@@ -184,13 +191,17 @@ const fs = require("node:fs");
     await p.waitForSelector("#log .event");
     await role("FIN-17", "我的文件");
     await p.click("#metadata summary");
-    await p.fill("#edit [name=find]", "revised");
-    await p.fill("#edit [name=replacement]", "updated");
+    await p.click("#applyFlow");
+    await p.click("#pipeline summary");
+    await p.selectOption("#design [name=level]", "L5");
+    await p.fill("#design [name=find]", "revised");
+    await p.fill("#design [name=replacement]", "updated");
+    await p.click("#design button.primary");
     await p.fill(
-      "#edit [name=when]",
+      "#runFlow [name=when]",
       new Date(Date.now() + 86400000).toISOString().slice(0, 16),
     );
-    await p.click("#edit button");
+    await p.click("#runFlow .primary");
     await p.click("[data-cancel]");
     await p
       .locator("#jobs")
@@ -198,28 +209,25 @@ const fs = require("node:fs");
       .first()
       .waitFor();
     if (process.env.FLOW_CHECK) {
-      await p.fill("#edit [name=find]", "revised");
-      await p.selectOption("#edit [name=repeat]", "weekly");
-      await p.fill("#edit [name=runs]", "3");
-      await p.fill("#edit [name=replacement]", "更新日期 {{date}}");
-      await p.click("#edit button");
+      await p.fill("#design [name=replacement]", "更新日期 {{date}}");
+      await p.click("#design button.primary");
+      await p.fill("#runFlow [name=when]", "");
+      await p.selectOption("#runFlow [name=repeat]", "weekly");
+      await p.fill("#runFlow [name=runs]", "3");
+      await p.click("#runFlow .primary");
       await p
         .locator("#jobs")
         .getByText(/已發布/)
         .first()
         .waitFor({ timeout: 80000 });
       await p.getByText(/每週 · 剩 2 次/).waitFor();
-      await p.click("#refresh");
-      await p.getByText("Payroll-demo.csv　v3").waitFor();
       await p.setViewportSize({ width: 1400, height: 1000 });
-      await p.click("#metadata summary");
-      await p.click("#tasks summary");
-      await p.waitForSelector("#jobs .event");
-      await p.selectOption("#edit [name=repeat]", "weekly");
       if (process.env.SHOTS)
-        await p.screenshot({ path: "docs/assets/catalog.png", fullPage: true });
+        await p.screenshot({ path: "docs/assets/catalog.png" });
       await p.click("[data-cancel]");
       await p.waitForSelector("[data-cancel]", { state: "detached" });
+      await p.getByRole("button", { name: "工作區", exact: true }).click();
+      await p.getByText("Payroll-demo.csv　v3").waitFor();
     }
     assert.deepEqual(errors, []);
     console.log("Document workflow passed");

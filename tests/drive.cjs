@@ -12,6 +12,13 @@ const assert = require("node:assert/strict");
   const role = async (name) => {
     await p.selectOption("#identity", name);
     await p.locator("#label").filter({ hasText: name }).waitFor();
+    if (!name.startsWith("FIN-")) {
+      await p.click("#duty");
+      await p
+        .locator("[data-place=inbox]")
+        .filter({ hasText: "入庫審核" })
+        .waitFor();
+    }
     await p.click("[data-place=inbox]");
   };
   const doc = (name, text) => ({
@@ -105,6 +112,22 @@ const assert = require("node:assert/strict");
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     );
+    await p.setViewportSize({ width: 1440, height: 900 });
+    for (const who of ["MGR-02", "SOC-04", "AUD-01"]) {
+      await p.selectOption("#identity", who);
+      await p.locator("#label").filter({ hasText: who }).waitFor();
+      await p.waitForSelector("#upload");
+      const name = who + "-手冊.txt";
+      await p.setInputFiles("#file", doc(name, "部門聯絡窗口與工作時間"));
+      await p.locator("#list .row").filter({ hasText: name }).waitFor();
+      await p.click("#duty");
+      await p
+        .locator("[data-place=inbox]")
+        .filter({ hasText: "入庫審核" })
+        .waitFor();
+      await p.click("#duty");
+      await p.locator("#list .row").filter({ hasText: name }).waitFor();
+    }
     assert.deepEqual(errors, []);
     console.log(
       "Drive batch, reader, comments, blind review, role visibility and mobile layout passed",
