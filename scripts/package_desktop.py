@@ -82,11 +82,21 @@ def package(manual=False):
             'href="drive.md"',
             'href="架構與資安手冊.html#part6"' if manual else 'href="docs/drive.md"',
         )
+        body = body.replace(
+            'href="protected-desktop.md"',
+            'href="架構與資安手冊.html#part7"'
+            if manual
+            else 'href="docs/protected-desktop.md"',
+        )
         page = PAGE.replace("REVISION", commit[:7]).replace("CONTENT", body)
         (dist / "TraceCase-Setup.html").write_text(
             page.replace("架構與資安手冊.html#part", "TraceCase-Architecture.html#part")
             .replace(
                 'href="docs/workflow-studio.md"', 'href="../docs/workflow-studio.md"'
+            )
+            .replace(
+                'href="docs/protected-desktop.md"',
+                'href="../docs/protected-desktop.md"',
             )
             .replace('href="docs/drive.md"', 'href="../docs/drive.md"'),
             encoding="utf-8",

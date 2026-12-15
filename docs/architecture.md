@@ -178,7 +178,7 @@ flowchart TB
   D -.-> S
 ```
 
-[畫布](../enterprise/static/flows.mjs)將有序模組清單存入 tc_policies，送出時複製到 tc_edits。執行器逐步核對大小，另外在子程序中建立 Text Input、Text Operations 與 Text Output，最終結果須與本機預期逐字一致。任務結束清除排程參數，原範本仍屬建立者。
+[快速編輯](../enterprise/static/flows.mjs)將有序模組清單存入 tc_policies，送出時複製到 tc_edits。執行器逐步核對大小，另外在子程序中建立 Text Input、Text Operations 與 Text Output，最終結果須與本機預期逐字一致。任務結束清除排程參數，原範本仍屬建立者。
 
 防護策略與員工編輯範本分開儲存。編輯範本無法變更資安門檻。複檢不變更原檔版本，命中隔離條件會撤銷分享並取消未完成的編輯。舊政策回復也要提交新提案。
 

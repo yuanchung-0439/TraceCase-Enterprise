@@ -16,6 +16,7 @@ names = [
     "API 契約",
     "流程設計中心",
     "文件協作與盲審",
+    "桌面防護驗收",
 ]
 page = """<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

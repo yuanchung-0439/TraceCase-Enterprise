@@ -1,5 +1,7 @@
 # TraceCase 文件中心負載測試
 
+[本機防毒、深度檢測、模型與盲審](../protected-desktop.md) · [實機數據](protected-drive.json) · [多部門驗收程式](../../benchmarks/protected_drive.py)
+
 [文件協作與入庫簽核](../drive.md#負載測試) · [原始數據](drive.json) · [測試程式](../../benchmarks/drive.py)
 
 [流程設計中心負載與模型驗證](../workflow-studio.md#效能與驗收數據) · [服務層樣本](studio.json) · [Ollama 整合結果](studio-models.json)

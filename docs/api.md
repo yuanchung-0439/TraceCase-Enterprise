@@ -17,9 +17,9 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 | GET /sso/start | 已設定 OIDC | 設定五分鐘的 HttpOnly 嘗試 Cookie，303 轉往已指定的授權端點 |
 | GET /sso/callback | 身分服務回呼 | 查詢參數 code、state 及同一次嘗試的 Cookie。驗證成功後設定 tc_session 並 303 轉回首頁 |
 | POST /sso/logout | 瀏覽器 | 刪除本機工作階段，回傳 ok。無法登出企業身分服務 |
-| GET /workspace | 全體 | user、role、documents、requests。員工可見自己及當版獲授權文件。簽核人按單位篩選，分析師不取得用途，覆核人的兩份清單皆空 |
-| POST /search | 員工 | question 1–160 字。scope 預設 catalog，此模式下 use_model 預設 true。keyword、semantic 僅對應已索引的本人文件。回傳 filters、hits |
-| POST /documents | 員工 | name 必填，grade 預設 L1，升版須另附 doc 及 base。回傳 receipt、state、doc、version、level、digest、held |
+| GET /workspace | 全體 | user、role、documents、requests。`personal=true` 使各角色取得本人及當版獲授權文件，並回傳原角色、unit 與 personal。未指定時依職務授權。簽核人按單位篩選，分析師不取得用途，覆核人的兩份清單皆空 |
+| POST /search | 已登入 | question 1–160 字。scope 預設 catalog，此模式下 use_model 預設 true。keyword、semantic 僅對應已索引的本人文件。回傳 filters、hits |
+| POST /documents | 已登入 | name 必填，grade 預設 L1，升版須另附 doc 及 base。回傳 receipt、state、doc、version、level、digest、held |
 | POST /documents/{doc}/{version}/index | 擁有者 | action 為 keyword、semantic 或 remove。回傳 parts、model。重建時會取代本版既有索引 |
 | POST /documents/{doc}/{version}/tags | 擁有者 | labels 最多 100 字，空字串清除。標籤跟隨文件，對有權查閱者可見 |
 | POST /documents/{doc}/{version}/grant | 擁有者 | recipient 為同單位員工代碼，enable 為布林值。撤回使先前待簽及未使用核准失效 |
@@ -29,7 +29,7 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 
 | 方法與相對路徑 | 權限 | 輸入及輸出 |
 | --- | --- | --- |
-| GET /drive | 已登入 | receipts 優先列全部待審單，其後依新到舊補至 100 筆。settings 是可見政策，people 為可管理對象 |
+| GET /drive | 已登入 | `personal=true` 僅回本人收件單與適用政策，people 為空。預設依職務篩選。receipts 優先列全部待審單，其後依新到舊補至 100 筆。settings 是可見政策，people 為可管理對象 |
 | POST /drive/rules | 主管、資安 | scope、target、base 及完整規則。傳回新版本 id、actor、created 及規則內容 |
 | POST /drive/receipts/{key} | 上傳者、當關審核人 | action、reason、fingerprint。回傳 state、doc、version |
 | GET /drive/receipts/{key}/report | 有權查看該收件單者 | Ed25519 簽章信封，payload.schema 為 tracecase-intake/1 |
@@ -58,7 +58,7 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 | 方法與相對路徑 | 權限 | 輸入及輸出 |
 | --- | --- | --- |
 | POST /documents/{doc}/{version}/edits | 擁有者 | find 為 1–100 字，replacement 最多 200 字。due 可省略，最遠 90 天。repeat 為 once、daily 或 weekly，runs 為總次數。回傳 id、due、state |
-| GET /edits | 員工 | 個人最近 100 筆，包含基底版本、預定與起訖時間、state 及 result。排隊及執行時另有 repeat 和 remaining。無替換參數 |
+| GET /edits | 已登入 | 個人最近 100 筆，包含基底版本、預定與起訖時間、state 及 result。排隊及執行時另有 repeat 和 remaining。無替換參數 |
 | POST /edits/{key}/cancel | 排程建立者 | queued 與 review 可取消，回傳 id |
 | POST /requests | 擁有者或受授權員工 | doc、version、purpose 2–160 字、nonce 8–80 字。相同人、相同內容與 nonce 重送回傳原 id，內容不同回 409 |
 | POST /requests/{key}/decision | 主管 | approve 必須為布林值，回傳 approved 或 denied。核准效期 900 秒 |
@@ -94,12 +94,14 @@ curl -fsS -H "$employee" --json '{"find":"日期待填","replacement":"更新日
 
 ## 編輯流程與代理
 
+快速編輯使用 `/flows` 儲存個人範本，`/edits` 查詢及取消排程。轉至進階畫布時，用戶端將範本轉成節點及連線，先呼叫 `POST /studio/check`，驗證通過才載入草稿。轉換不會儲存進階版本、送件或複製週期。每個操作依真實登入者、文件擁有者及版本重新授權。
+
 | 方法與相對路徑 | 身分 | 行為與回傳 |
 | --- | --- | --- |
-| POST /flows | 員工 | name 1–60 字、level 為 L1 至 L5、match 與 otherwise 分別指定 review、run 或 deny。steps 為 1–8 個有序模組。相容舊式 find、replacement，不能與 steps 混用。回傳 id |
-| GET /flows | 員工 | 依編號倒序取得本人的範本，每筆含 id、spec。另存範本會產生新編號 |
+| POST /flows | 已登入 | name 1–60 字、level 為 L1 至 L5、match 與 otherwise 分別指定 review、run 或 deny。steps 為 1–8 個有序模組。相容舊式 find、replacement，不能與 steps 混用。回傳 id |
+| GET /flows | 已登入 | 依編號倒序取得本人的範本，每筆含 id、spec。另存範本會產生新編號 |
 | POST /flows/{key}/{doc}/{version}/preview | 擁有者 | 試算不入列。回傳 route、changes、size（位元組）。不回傳原文。deny 回 403 |
-| POST /flows/{key}/{doc}/{version} | 擁有者 | 送出 `{}` 或指定 due，最遠 90 天。當版分級達門檻走 match，否則走 otherwise。deny 回 403，其餘回 200 與 id、due、state。相同版本已有待辦回 409 |
+| POST /flows/{key}/{doc}/{version} | 擁有者 | 送出 `{}` 或指定 due，最遠 90 天。repeat 預設 once，runs 預設 1。daily、weekly 限單步文字替換，指定 2–52 次並在替換內容加上 `{{date}}`。每版重新比對分流。當版分級達門檻走 match，否則走 otherwise。deny 回 403，其餘回 200 與 id、due、state。相同版本已有待辦回 409 |
 | GET /inbox | 已登入 | 回傳 reviews、delegations。主管或有效代理人可見同單位、非本人申請的待覆核模組和參數 |
 | POST /inbox/{key} | 主管或代理人 | key 是任務編號。`approve` 僅限布林值。通過回 queued，退回為 cancelled，重複決定回 409 |
 | POST /delegations | 主管 | `agent` 為同單位員工，`hours` 為 1–168 小時，0 撤銷。回傳 agent、expires。只適用編輯覆核，下載核准權限不變 |
@@ -247,7 +249,7 @@ curl -fsS -H "$employee" "$api/edits"
 | POST /check | 已登入 | 直接傳 Graph，取回 waves 與 digest。檢查結構與參數，不讀文件 |
 | POST /versions | 已登入 | `{"graph":Graph,"parent":null,"share":false}`。parent 可填有權使用的來源版本 ID。share 為 true 時新增待審版本。回傳 id、digest |
 | POST /versions/{id}/decision | 主管或稽核 | `{"approve":true}` 核准他人的待審版，false 退回。回傳 shared 或 rejected 狀態 |
-| POST /versions/{id}/binding | 員工 | `{"approve":true}` 啟用指定來源事件，false 解除。回傳 enabled。手動觸發器不可綁定 |
+| POST /versions/{id}/binding | 已登入 | `{"approve":true}` 啟用指定來源事件，false 解除。回傳 enabled。手動觸發器不可綁定 |
 | POST /versions/{id}/preview | 文件擁有者 | `{"doc":7,"version":2}`。回傳 timeline、terminal、size 和遮罩 excerpt。需要覆核的步驟標為 requires_review |
 | POST /versions/{id}/start | 文件擁有者 | `{"targets":[{"doc":7,"version":2}],"due":null}`。due 可傳 Unix 秒。回傳 jobs 陣列及 due |
 | GET /runs | 已登入 | 回傳本人最近 100 筆或符合本人審核資格的待辦。欄位含 job、flow、state、doc、version、revision、source、timeline、waiting、votes、canReview、delivery。待審者另取得 spec |

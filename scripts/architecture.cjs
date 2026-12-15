@@ -13,6 +13,7 @@ const docs = [
   "docs/api.md",
   "docs/workflow-studio.md",
   "docs/drive.md",
+  "docs/protected-desktop.md",
   "README.md",
 ];
 (async () => {
