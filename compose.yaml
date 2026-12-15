@@ -56,6 +56,7 @@ services:
     volumes: [keys:/srv/data]
   worker:
     image: tracecase-gateway:local
+    pull_policy: never
     entrypoint: ["python","-m","enterprise.worker"]
     depends_on:
       gateway:
