@@ -23,6 +23,7 @@ services:
     depends_on: [minio]
     environment: &storage
       TRACECASE_BUCKET: tracecase
+      TRACECASE_ZONE_BUCKETS: '1'
       TRACECASE_S3_ENDPOINT: http://minio:9000
       AWS_ACCESS_KEY_ID: tracecase
       AWS_SECRET_ACCESS_KEY: ${OBJECT_SECRET}

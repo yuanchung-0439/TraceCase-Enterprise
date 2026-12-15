@@ -1,0 +1,26 @@
+{
+  "Q": {
+    "endpoint": "https://q.vault.example.org",
+    "bucket": "tracecase-q"
+  },
+  "L1": {
+    "endpoint": "https://l1.vault.example.org",
+    "bucket": "tracecase-l1"
+  },
+  "L2": {
+    "endpoint": "https://l2.vault.example.org",
+    "bucket": "tracecase-l2"
+  },
+  "L3": {
+    "endpoint": "https://l3.vault.example.org",
+    "bucket": "tracecase-l3"
+  },
+  "L4": {
+    "endpoint": "https://l4.vault.example.org",
+    "bucket": "tracecase-l4"
+  },
+  "L5": {
+    "endpoint": "https://l5.vault.example.org",
+    "bucket": "tracecase-l5"
+  }
+}

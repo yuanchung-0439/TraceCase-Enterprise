@@ -243,7 +243,11 @@ def release(ledger, user, key, payload):
             raise Rejected("隔離已處理或版本已變更")
         if item.actor == user or row.owner == user:
             raise Rejected("不可自行解除隔離", 403)
-        _, reason = ledger.read_version(db, item.doc, item.version)
+        verified, reason = ledger.read_version(
+            db, item.doc, item.version, delivery=True
+        )
+        if hasattr(verified, "close"):
+            verified.close()
         if reason:
             note("containment", "block", "integrity", item.doc, item.version)
             raise Rejected("無法核對原檔，維持隔離")
@@ -288,6 +292,9 @@ def report(ledger, budget, analyst, action, request_id):
                 .order_by(holds.c.id.desc())
             ).mappings()
         ]
+        for item in pending:
+            if (item["scan"] or {}).get("level") == "L5":
+                item["scan"] = dict(level="L5", fields={}, method="盲審", rule="L5")
         resolved = [
             dict(r)
             for r in db.execute(

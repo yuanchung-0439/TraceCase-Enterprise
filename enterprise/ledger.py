@@ -1,13 +1,15 @@
 """Single-organization document operations. State changes and their evidence share a transaction."""
 
 import hashlib
+import logging
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Column,
     ForeignKey,
@@ -62,7 +64,7 @@ files = Table(
     Column("doc", ForeignKey(docs.c.id), primary_key=True),
     Column("version", Integer, primary_key=True),
     Column("digest", String, nullable=False),
-    Column("size", Integer, nullable=False),
+    Column("size", BigInteger, nullable=False),
     Column("body", LargeBinary, nullable=False),
 )
 scans = Table(
@@ -97,7 +99,7 @@ events = Table(
     Column("doc", Integer, nullable=False),
     Column("version", Integer, nullable=False),
     Column("ticket", Integer),
-    Column("bytes", Integer),
+    Column("bytes", BigInteger),
     Column("reason", String),
 )
 grants = Table(
@@ -234,6 +236,12 @@ def allowed(db, row, user, units):
         row.owner not in units or units[row.owner] != units.get(user)
     ):
         return False
+    from .intake import check_right
+
+    try:
+        check_right(db, row.id, row.version, "share")
+    except Rejected:
+        return False
     return bool(
         db.scalar(
             select(grants.c.doc).where(
@@ -289,7 +297,9 @@ class Ledger:
         )
         from .security import holds
 
-        assert holds.metadata is meta
+        from . import intake
+
+        assert holds.metadata is intake.issuance.metadata is meta
         meta.create_all(self.engine)
         from .deployment import production
 
@@ -301,6 +311,23 @@ class Ledger:
                 db.execute(environment.insert().values(name="production"))
             elif registered and not production():
                 raise ValueError("正式文件庫禁止本機模式存取")
+            if db.dialect.name == "postgresql":
+                # Existing desktop volumes used 32-bit byte counters.
+                for table, column in (("tc_versions", "size"), ("tc_events", "bytes")):
+                    legacy = db.scalar(
+                        text(
+                            "select 1 from information_schema.columns where table_schema=current_schema() and table_name=:t and column_name=:c and data_type='integer'"
+                        ),
+                        dict(t=table, c=column),
+                    )
+                    if legacy:
+                        if production():
+                            raise ValueError(
+                                "請先依企業部署手冊升級位元組欄位至 bigint"
+                            )
+                        db.exec_driver_sql(
+                            f"ALTER TABLE {table} ALTER COLUMN {column} TYPE bigint"
+                        )
 
     @contextmanager
     def write(self):
@@ -356,7 +383,14 @@ class Ledger:
             if row.version != version:
                 raise Rejected("只可複檢目前版本")
             revision, policy = governance.current(db)
-            body, error = self.read_version(db, doc, version)
+            prior = (
+                db.execute(
+                    select(scans).where(scans.c.doc == doc, scans.c.version == version)
+                )
+                .mappings()
+                .one()
+            )
+            body, error = self.read_version(db, doc, version, internal=True)
             if error:
                 raise Rejected("無法核對檔案")
         result = self.assess(row.name, body, revision, policy)
@@ -366,7 +400,24 @@ class Ledger:
                 or governance.current(db, True)[0] != revision
             ):
                 raise Rejected("策略或文件已變更")
+            result["level"] = max(result["level"], prior.result["level"])
+            pointer = prior.object_key
+            if self.bucket and (
+                prior.result["level"] != result["level"]
+                or not pointer
+                or pointer.startswith("versions/")
+            ):
+                pointer = self.bucket.put(body, result["level"])
+                if self.bucket.read(pointer, len(body)) != body:
+                    raise Rejected("重新分區驗證失敗", 503)
+                db.execute(
+                    update(files)
+                    .where(files.c.doc == doc, files.c.version == version)
+                    .values(body=b"")
+                )
             lines = result.pop("preview")
+            if result["level"] == "L5":
+                lines = []
             db.execute(
                 update(previews)
                 .where(previews.c.doc == doc, previews.c.version == version)
@@ -375,7 +426,7 @@ class Ledger:
             db.execute(
                 update(scans)
                 .where(scans.c.doc == doc, scans.c.version == version)
-                .values(result=result)
+                .values(result=result, object_key=pointer)
             )
             db.execute(delete(index).where(index.c.doc == doc))
             record(db, user, "security.rescanned", doc, version, reason=str(revision))
@@ -385,7 +436,16 @@ class Ledger:
             security.note(
                 "ingest", "flag" if held else "allow", "scanned", doc, version
             )
-            return dict(level=result["level"], held=held, revision=revision)
+        if prior.object_key and prior.object_key != pointer:
+            try:
+                self.bucket.remove(prior.object_key)
+            except (BotoCoreError, ClientError, OSError):
+                logging.error(
+                    "Previous storage cleanup failed for document %s version %s",
+                    doc,
+                    version,
+                )
+        return dict(level=result["level"], held=held, revision=revision)
 
     def publish(
         self,
@@ -397,24 +457,40 @@ class Ledger:
         job=None,
         claim=None,
         expected_revision=None,
+        admission=None,
+        transaction=None,
     ):
         from .security import contain, note
 
-        digest = hashlib.sha256(body).hexdigest()
-        from . import governance
+        from . import governance, vault, intake
 
-        with self.engine.connect() as reader:
+        streamed = hasattr(body, "read")
+        size = admission["size"] if streamed else len(body)
+        digest = admission["digest"] if streamed else hashlib.sha256(body).hexdigest()
+        if admission and (admission["digest"] != digest or admission["size"] != size):
+            raise Rejected("收件檔案已異動")
+        with (
+            nullcontext(transaction)
+            if transaction is not None
+            else self.engine.connect()
+        ) as reader:
             revision, policy = governance.current(reader)
         if expected_revision is not None and revision != expected_revision:
             raise Rejected("流程政策版本已過期")
-        result = self.assess(name, body, revision, policy)
-        suspect = result["level"] >= policy.hold
+        result = (
+            dict(admission["scan"])
+            if admission
+            else self.assess(name, body, revision, policy)
+        )
+        suspect = not admission and result["level"] >= policy.hold
         reason = (
             "instruction" if "疑似提示指令" in result["fields"] else "classification"
         )
         if job and suspect:
             raise Rejected("編輯結果須隔離，原版保留", 422)
-        with self.write() as db:
+        with (
+            nullcontext(transaction) if transaction is not None else self.write()
+        ) as db:
             if governance.current(db, True)[0] != revision:
                 raise Rejected("檢測期間策略已更新，請重新提交")
             if doc is None:
@@ -428,7 +504,20 @@ class Ledger:
                     raise Rejected("非文件擁有者", 403)
                 if base != row.version or row.name != name:
                     raise Rejected("版本已更新或檔名不符，請重新整理")
+                previous = db.scalar(
+                    select(scans.c.result).where(
+                        scans.c.doc == doc, scans.c.version == base
+                    )
+                )
+                if previous:
+                    result["level"] = max(result["level"], previous["level"])
                 if job is not None:
+                    intake.check_right(db, doc, base, "preview")
+                    route, _ = intake.routing(
+                        db, user, name, size, result["level"], False
+                    )
+                    if route:
+                        raise Rejected("輸出須重新上傳送審", 403)
                     current = (
                         db.execute(
                             select(jobs).where(jobs.c.id == job).with_for_update()
@@ -476,7 +565,14 @@ class Ledger:
                 )
             )
             try:
-                pointer = self.bucket.put(body) if self.bucket else None
+                if streamed:
+                    pointer = vault.write(
+                        db, self.bucket, body, result["level"], digest
+                    )
+                else:
+                    pointer = (
+                        self.bucket.put(body, result["level"]) if self.bucket else None
+                    )
             except (BotoCoreError, ClientError) as exc:
                 raise Rejected("文件儲存失敗", 503) from exc
             db.execute(
@@ -490,10 +586,10 @@ class Ledger:
                     version=version,
                     digest=digest,
                     body=b"" if pointer else body,
-                    size=len(body),
+                    size=size,
                 )
             )
-            record(db, user, "version.published", doc, version, size=len(body))
+            record(db, user, "version.published", doc, version, size=size)
             if job is not None:
                 from .jobs import enqueue_next
 
@@ -526,7 +622,12 @@ class Ledger:
             )
             if suspect:
                 contain(db, "system", doc, version, reason)
-            if not suspect and job is None:
+            if (
+                not suspect
+                and job is None
+                and result["level"] != "L5"
+                and not result.get("opaque")
+            ):
                 from .workflows import trigger
 
                 trigger(db, user, doc, version, "upload" if version == 1 else "update")
@@ -545,7 +646,18 @@ class Ledger:
                 raise Rejected("僅能授權同單位其他員工", 403)
             if row.version != version:
                 raise Rejected("版本已更新")
-            if allowed(db, row, recipient, self.units) == enable:
+            if enable:
+                from .intake import check_right
+
+                check_right(db, doc, version, "share")
+            granted = db.scalar(
+                select(grants.c.doc).where(
+                    grants.c.doc == doc,
+                    grants.c.version == version,
+                    grants.c.recipient == recipient,
+                )
+            )
+            if bool(granted) == enable:
                 raise Rejected("授權狀態已更新")
             if enable:
                 db.execute(
@@ -605,6 +717,9 @@ class Ledger:
                 raise Rejected("無權預覽", 403)
             if row.version != version:
                 raise Rejected("版本已更新")
+            from .intake import check_right
+
+            check_right(db, doc, version, "preview")
             lines = db.scalar(
                 select(previews.c.lines).where(
                     previews.c.doc == doc, previews.c.version == version
@@ -693,7 +808,11 @@ class Ledger:
                     record(db, user, "exception.requested", r.doc, r.version, key)
             return {"status": status}
 
-    def read_version(self, db, doc, version):
+    def read_version(self, db, doc, version, *, internal=False, delivery=False):
+        from . import intake, vault
+
+        if not internal and not delivery:
+            intake.check_right(db, doc, version, "preview")
         reason = None
         data = (
             db.execute(
@@ -708,6 +827,15 @@ class Ledger:
             )
         )
         body = data.body
+        if pointer and pointer.startswith("blocks:"):
+            if not delivery:
+                return None, "stream_only"
+            try:
+                return vault.open_verified(
+                    db, self.bucket, pointer, data.size, data.digest
+                ), None
+            except Rejected:
+                return None, "integrity_error"
         if pointer:
             try:
                 if not self.bucket:
@@ -743,13 +871,18 @@ class Ledger:
             )
         )
         from .deployment import production
+        from .intake import level_rule
 
         return (
             not scan
+            or level_rule(db, scan["level"])["admission"] == "deny"
             or scan.get("revision", 0) != rev
             or (
                 production()
-                and (scan.get("antivirus") != "clean" or scan.get("rule") != "dlp-3")
+                and (
+                    scan.get("antivirus") != "clean"
+                    or scan.get("rule") not in ("dlp-3", "manual-1")
+                )
             )
         )
 
@@ -780,7 +913,7 @@ class Ledger:
                     .values(status="expired")
                 )
             else:
-                body, reason = self.read_version(db, r.doc, r.version)
+                body, reason = self.read_version(db, r.doc, r.version, delivery=True)
                 if not reason:
                     db.execute(
                         update(requests)
@@ -909,9 +1042,42 @@ class Ledger:
                     value = indexed.get(d["id"])
                     if value and value[0] == d["version"]:
                         d["index"] = value[1] or "keyword"
+            from .intake import level_rule
+
+            policies = {
+                lvl: level_rule(db, lvl)
+                for lvl in {d["scan"]["level"] for d in documents if d["scan"]}
+            }
             for d in documents:
+                level = (d["scan"] or {}).get("level")
+                rule = policies.get(level, {})
+                d["canRead"] = bool(
+                    level
+                    and level != "L5"
+                    and rule.get("preview")
+                    and rule.get("admission") != "deny"
+                    and not d["held"]
+                    and not d["scan"].get("opaque")
+                )
+                d["canShare"] = bool(
+                    level
+                    and level != "L5"
+                    and rule.get("share")
+                    and rule.get("admission") != "deny"
+                    and not d["held"]
+                )
+                if level == "L5" and user != d["owner"]:
+                    d.update(
+                        name="極機密文件 #" + str(d["id"]),
+                        tags=None,
+                        scan=dict(level="L5", fields={}, method="盲審", rule="L5"),
+                    )
                 if user != d["owner"]:
                     d.pop("folder", None)
+            if role == "employee":
+                documents = [
+                    d for d in documents if d["owner"] == user or d["canShare"]
+                ]
             if catalog_only:
                 return {"documents": documents}
             if role == "employee":
@@ -929,6 +1095,10 @@ class Ledger:
                 del item["nonce"]
                 if role == "analyst":
                     del item["purpose"]
+                if role != "employee" and (item["scan"] or {}).get("level") == "L5":
+                    item["scan"] = dict(level="L5", fields={}, method="盲審", rule="L5")
+                    if role == "manager":
+                        item["purpose"] = "極機密文件 · 限本人取回"
                 if item["status"] == "approved" and item["expires"] <= time.time():
                     item["status"] = "expired"
                 applications.append(item)

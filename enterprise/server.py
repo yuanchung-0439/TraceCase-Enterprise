@@ -1,6 +1,8 @@
 """Single-gateway document application. Use one worker so pending transfers can be reconciled on restart."""
 
 import argparse
+import hashlib
+import tempfile
 import os
 import secrets
 import time
@@ -30,7 +32,7 @@ from . import (
     policies,
     security,
 )
-from . import workflows, workflow_graph, seal
+from . import workflows, workflow_graph, seal, intake
 from .assistant import suggest
 from .cases import Docket
 from .catalog import label, log_request, recent, search
@@ -52,7 +54,6 @@ ROLES = {
     "SOC-04": "analyst",
     "AUD-01": "reviewer",
 }
-MAX = 5 * 1024 * 1024
 
 
 class IndexRequest(BaseModel):
@@ -112,14 +113,19 @@ class Change(BaseModel):
 class Delivery(Response):
     def __init__(self, ledger, user, key, name, data):
         self.ledger, self.user, self.key = ledger, user, key
+        self.stream = data if hasattr(data, "read") else None
         super().__init__(
-            data,
+            b"" if self.stream else data,
             media_type="application/octet-stream",
             headers={
                 "Content-Disposition": "attachment; filename*=UTF-8''"
                 + quote(name, safe="")
             },
         )
+
+        if self.stream:
+            self.headers["Content-Length"] = str(self.stream.seek(0, 2))
+            self.stream.seek(0)
 
     async def __call__(self, scope, receive, send):
         sent = 0
@@ -132,8 +138,14 @@ class Delivery(Response):
                     "headers": self.raw_headers,
                 }
             )
-            for start in range(0, len(self.body), 65536):
-                chunk = self.body[start : start + 65536]
+            while True:
+                chunk = (
+                    await run_in_threadpool(self.stream.read, 65536)
+                    if self.stream
+                    else self.body[sent : sent + 65536]
+                )
+                if not chunk:
+                    break
                 await send(
                     {"type": "http.response.body", "body": chunk, "more_body": True}
                 )
@@ -141,6 +153,8 @@ class Delivery(Response):
             await send({"type": "http.response.body", "body": b"", "more_body": False})
             state = "completed"
         finally:
+            if self.stream:
+                self.stream.close()
             await run_in_threadpool(
                 self.ledger.finish, self.user, self.key, state, sent
             )
@@ -172,10 +186,10 @@ class OriginBoundary:
             size = request.headers.get("content-length", "")
             if (
                 not size.isdecimal()
-                or len(size) > 9
+                or len(size) > 19
                 or int(size)
                 > (
-                    MAX
+                    2**63 - 1
                     if request.url.path == "/api/documents"
                     else 131072
                     if request.url.path.startswith("/api/studio/")
@@ -243,6 +257,7 @@ def make_app(
         directory.bind(ledger)
         deployment.validate_roles(directory)
     docket = Docket(ledger, key or Ed25519PrivateKey.generate())
+    drive = intake.Admissions(ledger, roles, docket.key)
     ledger.recover()
     scheduler = Scheduler(ledger, roles, directory)
     scheduler.model = model or scheduler.model
@@ -454,20 +469,63 @@ def make_app(
         name: str,
         doc: int | None = None,
         base: int | None = None,
+        grade: intake.Grade = "L1",
         user=require("employee"),
     ):
-        if (
-            not name.strip()
-            or len(name) > 120
-            or any(c in name for c in "/\\")
-            or not name.isprintable()
-            or not name.lower().endswith((".txt", ".csv", ".pdf", ".xlsx"))
-        ):
-            raise HTTPException(400, "限 TXT、CSV、PDF、XLSX，檔名不可含路徑")
-        data = await request.body()
-        if not 0 < len(data) <= MAX:
-            raise HTTPException(400, "文件須為 1 byte 至 5 MiB")
-        return await run_in_threadpool(ledger.publish, user, name, data, doc, base)
+        size = int(request.headers["content-length"])
+        await run_in_threadpool(drive.start, user, name, size, doc, base)
+        with tempfile.TemporaryFile() as stream:
+            checksum = hashlib.sha256()
+            received = 0
+            async for chunk in request.stream():
+                received += len(chunk)
+                if received > size:
+                    raise HTTPException(413, "檔案長度不符")
+                checksum.update(chunk)
+                await run_in_threadpool(stream.write, chunk)
+            if received != size:
+                raise HTTPException(400, "上傳未完成")
+            return await run_in_threadpool(
+                drive.receive,
+                user,
+                name,
+                stream,
+                size,
+                checksum.hexdigest(),
+                grade,
+                doc,
+                base,
+            )
+
+    @app.get("/api/drive")
+    def driveHome(user=Depends(who)):
+        return drive.view(user)
+
+    @app.post("/api/drive/rules")
+    def driveRule(payload: intake.Rule, user=Depends(who)):
+        return drive.policy(user, payload)
+
+    @app.post("/api/drive/receipts/{key}")
+    def driveVote(key: int, payload: intake.Vote, user=Depends(who)):
+        return drive.vote(user, key, payload)
+
+    @app.get("/api/drive/receipts/{key}/report")
+    def driveReport(key: int, user=Depends(who)):
+        return drive.signed(user, key)
+
+    @app.get("/api/documents/{doc}/{version}/reader")
+    def reader(doc: int, version: int, page: int = 1, user=require("employee")):
+        return drive.reader(user, doc, version, page)
+
+    @app.get("/api/documents/{doc}/{version}/comments")
+    def comments(doc: int, version: int, user=require("employee")):
+        return drive.conversation(user, doc, version)
+
+    @app.post("/api/documents/{doc}/{version}/comments")
+    def comment(
+        doc: int, version: int, payload: intake.Comment, user=require("employee")
+    ):
+        return drive.conversation(user, doc, version, payload.body)
 
     @app.post("/api/documents/{doc}/{version}/grant")
     def grant(doc: int, version: int, payload: Grant, user=require("employee")):
@@ -607,7 +665,8 @@ def make_app(
 
     @app.get("/api/studio/events")
     def studioEvents(request: Request, user=Depends(who)):
-        import asyncio, json
+        import asyncio
+        import json
         from fastapi.responses import StreamingResponse
 
         async def stream():
@@ -781,7 +840,11 @@ def main():
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--model")
     parser.add_argument("--embedding")
-    parser.add_argument("--port", type=int, default=8093)
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8093 if os.getenv("TRACECASE_CONTAINER") == "1" else 8095,
+    )
     args = parser.parse_args()
     if deployment.production() and args.demo:
         parser.error("正式模式禁止演練")

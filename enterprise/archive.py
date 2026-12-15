@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from sqlalchemy import create_engine, select, text, update
 
-from . import catalog, policies, security
+from . import catalog, policies, security, vault, intake
 from .backup import backup, restore
 from .ledger import (
     workflows,
@@ -58,28 +58,48 @@ def copy_data(source, target, *, read=None, write=None):
                 .mappings()
             ):
                 row = dict(raw)
-                if table is scans:
+                if table is scans and not (row["object_key"] or "").startswith(
+                    "blocks:"
+                ):
                     row["object_key"] = None
-                if table is files:
-                    ref = row["doc"], row["version"]
-                    if read:
-                        pointer = src.scalar(
-                            select(scans.c.object_key).where(
-                                scans.c.doc == ref[0], scans.c.version == ref[1]
+                if table is files or table is vault.blocks:
+                    if table is files:
+                        ref = row["doc"], row["version"]
+                        scan = (
+                            src.execute(
+                                select(scans).where(
+                                    scans.c.doc == ref[0], scans.c.version == ref[1]
+                                )
                             )
+                            .mappings()
+                            .one()
                         )
-                        if pointer:
-                            row["body"] = read.read(pointer, row["size"])
+                        pointer, zone = scan.object_key, scan.result["level"]
+                        if (pointer or "").startswith("blocks:"):
+                            if row["body"]:
+                                raise ValueError("重複的版本內容")
+                            dst.execute(table.insert().values(**row))
+                            continue
+                    else:
+                        pointer, zone = row["pointer"], row["zone"]
+                        row["pointer"] = None
+                    if pointer:
+                        if not read:
+                            raise ValueError("缺少物件儲存連線")
+                        row["body"] = read.read(pointer, row["size"])
                     if (
                         len(row["body"]) != row["size"]
                         or hashlib.sha256(row["body"]).hexdigest() != row["digest"]
                     ):
                         raise ValueError("文件摘要不符")
                     if write:
-                        pointer = write.put(row["body"])
+                        pointer = write.put(row["body"], zone)
                         if write.read(pointer, row["size"]) != row["body"]:
                             raise ValueError("復原物件驗證失敗")
-                        objects[ref] = pointer
+                        if table is files:
+                            objects[ref] = pointer
+                        else:
+                            row["pointer"] = pointer
                         row["body"] = b""
                 dst.execute(table.insert().values(**row))
             if (
@@ -115,17 +135,27 @@ def export(source, bucket, destination, key):
 
 
 def recover(source, engine, bucket, public):
-    if bucket and bucket.client.list_objects_v2(Bucket=bucket.name, MaxKeys=1).get(
-        "KeyCount"
-    ):
-        raise ValueError("目標儲存桶必須為空")
+    if bucket:
+        for client, name in {(bucket.client, bucket.name), *bucket.routes.values()}:
+            if client.list_objects_v2(Bucket=name, MaxKeys=1).get("KeyCount"):
+                raise ValueError("目標儲存桶必須為空")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "verified.db"
         restore(source, path, public)
         stage = create_engine("sqlite:///" + str(path))
         try:
             # Signed snapshots from the key-based desktop release lack this table.
-            for table in (accounts, workflows, runs, deliveries, bindings_flow):
+            for table in (
+                accounts,
+                workflows,
+                runs,
+                deliveries,
+                bindings_flow,
+                vault.blocks,
+                intake.rules,
+                intake.notes,
+                intake.issuance,
+            ):
                 table.create(stage, checkfirst=True)
             return copy_data(stage, engine, write=bucket)
         finally:

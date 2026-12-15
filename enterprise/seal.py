@@ -62,6 +62,9 @@ def main():
             json.loads(args.report.read_bytes()),
             Ed25519PublicKey.from_public_bytes(args.public.read_bytes()),
         )
+        if payload["schema"] == "tracecase-intake/1":
+            print("收件簽章有效", payload["id"], payload["state"], payload["sha256"])
+            return
         if payload["schema"] == "tracecase-workflow/1":
             if payload["state"] not in ("completed", "failed", "cancelled"):
                 raise ValueError()

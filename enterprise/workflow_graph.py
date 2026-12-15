@@ -276,7 +276,7 @@ def validate_node(node):
         "keywords": (1, 50),
         "delay": (1, 86400),
         "split": (100, 4000),
-        "large": (1, 5242880),
+        "large": (1, 9999999999),
         "context": (1, 20),
         "subflow": (1, 2147483647),
     }

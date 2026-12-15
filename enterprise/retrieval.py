@@ -124,9 +124,19 @@ def retrieve(ledger, user, question, mode, model):
         .join(docs, (docs.c.id == index.c.doc) & (docs.c.version == index.c.version))
         .where(docs.c.owner == user)
     )
-    hits = {}
+    from .intake import check_right
+    hits, access = {}, {}
     with ledger.engine.connect() as db:
         for row in db.execute(statement).mappings():
+            if row.doc not in access:
+                try:
+                    check_right(db, row.doc, row.version, "preview")
+                except Rejected:
+                    access[row.doc] = False
+                else:
+                    access[row.doc] = True
+            if not access[row.doc]:
+                continue
             overlap = len(query.intersection(row.terms)) / len(query)
             if vector is not None:
                 if row.model != model or len(row.vector) != len(raw):

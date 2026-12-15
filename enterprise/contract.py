@@ -121,7 +121,46 @@ ENDPOINTS = {
         "查詢操作紀錄",
         "[id:int at:str actor:str method:str route:str target:str status:int ms:int]",
     ),
-    "publish": ("employee", "發布檔案版本", "doc:int version:int digest:str held:bool"),
+    "publish": (
+        "employee",
+        "串流接收、隔離檢測與文件入庫",
+        "receipt:int state:str doc:int? version:int? level:str digest:str held:bool",
+    ),
+    "driveHome": (
+        "authenticated",
+        "可見收件紀錄與上傳政策",
+        "receipts:list settings:list people:list",
+    ),
+    "driveRule": (
+        "manager,analyst",
+        "設定上傳限制及分級管控",
+        "id:int scope:str target:str",
+    ),
+    "driveVote": (
+        "authenticated",
+        "依關卡核准、退回或撤銷上傳",
+        "state:str doc:int? version:int?",
+    ),
+    "driveReport": (
+        "authenticated",
+        "匯出簽章收件與放行軌跡",
+        "payload:dict signature:str",
+    ),
+    "reader": (
+        "employee",
+        "按頁讀取遮罩文字",
+        "text:str page:int pages:int watermark:str",
+    ),
+    "comments": (
+        "employee",
+        "本人或共用版本的討論串",
+        "[id:int actor:str created:str body:str]",
+    ),
+    "comment": (
+        "employee",
+        "新增文件版本留言",
+        "[id:int actor:str created:str body:str]",
+    ),
     "grant": ("employee", "開放或撤回同單位申請", "granted:bool"),
     "preview": ("employee", "取得遮罩預覽", "lines:list watermark:str"),
     "apply": ("employee", "申請下載", "id:int"),

@@ -15,8 +15,12 @@ def antivirus(body):
         conn.settimeout(12)
         conn.connect(path)
         conn.sendall(b"zINSTREAM\0")
-        for start in range(0, len(body), 65536):
-            chunk = body[start : start + 65536]
+        chunks = (
+            iter(lambda: body.read(65536), b"")
+            if hasattr(body, "read")
+            else (body[i : i + 65536] for i in range(0, len(body), 65536))
+        )
+        for chunk in chunks:
             conn.sendall(struct.pack("!I", len(chunk)) + chunk)
         conn.sendall(b"\0" * 4)
         data = b""
@@ -54,7 +58,7 @@ def identify(body, ext):
         .decode()
         .strip()
     )
-    if ext in ("csv", "txt"):
+    if ext in ("csv", "txt", "md"):
         if not (
             mime.startswith("text/")
             or mime in ("application/json", "application/xml")
@@ -64,9 +68,10 @@ def identify(body, ext):
     elif ext == "pdf":
         if mime != "application/pdf" or not body.startswith(b"%PDF-"):
             raise ValueError()
-    elif ext == "xlsx":
+    elif ext in ("docx", "xlsx"):
         if mime not in (
             "application/zip",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ) or not body.startswith(b"PK\x03\x04"):
             raise ValueError()

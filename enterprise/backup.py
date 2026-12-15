@@ -31,16 +31,46 @@ def check(path, public):
         if db.execute("pragma integrity_check").fetchone() != ("ok",):
             raise ValueError("資料庫檢查失敗")
         if db.execute(
-            "select 1 from tc_inspections where object_key is not null limit 1"
+            "select 1 from tc_inspections where object_key is not null and object_key not like 'blocks:%' limit 1"
         ).fetchone():
             raise ValueError("外部物件須另行備份，拒絕產生不完整快照")
+
+        def verify_blocks(batch, size, checksum, *, quarantine):
+            h = hashlib.sha256()
+            count = 0
+            for i, (part, chunk, length, sha, pointer, zone) in enumerate(
+                db.execute(
+                    "select part,body,size,digest,pointer,zone from tc_vault_blocks where batch=? order by part",
+                    (batch,),
+                )
+            ):
+                if (
+                    i != part
+                    or pointer
+                    or length != len(chunk)
+                    or hashlib.sha256(chunk).hexdigest() != sha
+                    or (zone == "Q") != quarantine
+                ):
+                    raise ValueError("分段內容不符")
+                count += length
+                h.update(chunk)
+            if not count or count != size or h.hexdigest() != checksum:
+                raise ValueError("分段版本摘要不符")
+
         versions = 0
-        for body, checksum, size in db.execute(
-            "select body,digest,size from tc_versions"
+        for body, checksum, size, pointer in db.execute(
+            "select body,digest,size,object_key from tc_versions left join tc_inspections using(doc,version)"
         ):
-            if len(body) != size or hashlib.sha256(body).hexdigest() != checksum:
+            if pointer:
+                verify_blocks(pointer, size, checksum, quarantine=False)
+            elif len(body) != size or hashlib.sha256(body).hexdigest() != checksum:
                 raise ValueError("版本內容不符")
             versions += 1
+        if db.execute("select 1 from sqlite_master where name='tc_intakes'").fetchone():
+            for batch, size, checksum in db.execute(
+                "select source,size,digest from tc_intakes where state='pending'"
+            ):
+                verify_blocks(batch, size, checksum, quarantine=True)
         for number, case in db.execute("select id,envelope from tc_reviews"):
             if verify(json.loads(case), public)["case"] != number:
                 raise ValueError("案件簽章不符")
@@ -114,6 +144,26 @@ def restore(source, destination, public):
                 (int(at.timestamp()),),
             )
             db.execute("delete from tc_grants")
+            if db.execute(
+                "select 1 from sqlite_master where name='tc_intakes'"
+            ).fetchone():
+                for key, trail in db.execute(
+                    "select id,trail from tc_intakes where state='pending'"
+                ).fetchall():
+                    cancelled = json.loads(trail) + [
+                        dict(
+                            actor="system",
+                            role="gateway",
+                            action="cancel",
+                            reason="restore",
+                            at=at.isoformat(),
+                        )
+                    ]
+                    db.execute(
+                        "update tc_intakes set state='cancelled',source=null,trail=? where id=?",
+                        (json.dumps(cancelled), key),
+                    )
+                db.execute("delete from tc_vault_blocks where zone='Q'")
             if db.execute(
                 "select 1 from sqlite_master where name='tc_workflow_delivery'"
             ).fetchone():

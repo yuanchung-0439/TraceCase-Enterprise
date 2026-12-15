@@ -98,6 +98,7 @@ def answer(ledger, user, query, model, embedding):
     candidates = []
     with ledger.engine.connect() as db:
         from .ledger import docs
+        from .intake import check_right
 
         q = (
             select(index.c.doc, index.c.version, index.c.part, index.c.terms)
@@ -148,6 +149,7 @@ def answer(ledger, user, query, model, embedding):
     with ledger.write() as db:
         for doc, (v, part) in sorted(chosen.items()):
             owner(db, user, doc, v)
+            check_right(db, doc, v, "preview")
             if not db.scalar(
                 select(index.c.doc).where(
                     index.c.doc == doc, index.c.version == v, index.c.part == part

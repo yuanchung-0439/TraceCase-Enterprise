@@ -98,6 +98,8 @@ class Docket:
                 scans.c.doc == req.doc, scans.c.version == req.version
             )
         )
+        if scan and scan.get("level") == "L5":
+            scan = dict(level="L5", fields={}, method="盲審", rule="L5")
         return dict(
             schema="tracecase/1",
             case=trigger.id,

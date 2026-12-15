@@ -13,11 +13,31 @@ from .screen import PATTERNS, instruction, normalize
 
 
 def pages(payload, ext):
-    if ext in ("txt", "csv"):
+    if ext in ("txt", "csv", "md"):
         text = payload.decode("utf-8-sig")
         if "\0" in text:
             raise ValueError()
         yield "UTF-8", text
+    elif ext == "docx":
+        from defusedxml import ElementTree
+        from zipfile import BadZipFile
+
+        with ZipFile(io.BytesIO(payload)) as archive:
+            names = archive.namelist()
+            if (
+                len(names) > 512
+                or sum(i.file_size for i in archive.infolist()) > 16 * 1024**2
+                or "word/document.xml" not in names
+                or any(n.lower().endswith(".bin") for n in names)
+            ):
+                raise BadZipFile()
+            for name in names:
+                if name.startswith("word/") and name.endswith(".xml"):
+                    root = ElementTree.fromstring(archive.read(name))
+                    for para in root.iter(
+                        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
+                    ):
+                        yield "DOCX", "".join(para.itertext())
     elif ext == "xlsx":
         import openpyxl
 
@@ -104,7 +124,7 @@ def classify(payload, ext):
     previous = ""
     for method, text in pages(payload, ext):
         length += len(text) + 1
-        if length > 6 * 1024**2:
+        if length > 8 * 1024**2 + 1:
             raise ValueError()
         lines.append(text)
         methods.add(method)
