@@ -1,0 +1,22 @@
+{
+  "model": "qwen3:4b-instruct",
+  "embedding": "bge-m3:latest",
+  "draft": [
+    "manual",
+    "mask",
+    "manager",
+    "report"
+  ],
+  "draft_s": 2.504,
+  "question": {
+    "mode": "ollama",
+    "citations": [
+      1
+    ]
+  },
+  "question_s": 0.518,
+  "semantic": {
+    "parts": 1
+  },
+  "semantic_s": 1.634
+}

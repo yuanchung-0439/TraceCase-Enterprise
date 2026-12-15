@@ -72,8 +72,21 @@ def package(manual=False):
                 raise ValueError("Windows launcher requires CRLF")
         guide = source.getinfo(PREFIX + "docs/deploy.md")
         body = markdown(source.read(guide).decode(), extensions=["tables"])
+        body = body.replace(
+            'href="workflow-studio.md"',
+            'href="架構與資安手冊.html#part5"'
+            if manual
+            else 'href="docs/workflow-studio.md"',
+        )
         page = PAGE.replace("REVISION", commit[:7]).replace("CONTENT", body)
-        (dist / "TraceCase-Setup.html").write_text(page, encoding="utf-8")
+        (dist / "TraceCase-Setup.html").write_text(
+            page.replace(
+                "架構與資安手冊.html#part5", "TraceCase-Architecture.html#part5"
+            ).replace(
+                'href="docs/workflow-studio.md"', 'href="../docs/workflow-studio.md"'
+            ),
+            encoding="utf-8",
+        )
         out = dist / "TraceCase-Desktop.zip"
         out.write_bytes(archive)
         with ZipFile(out, "a", compression=ZIP_DEFLATED) as target:
@@ -82,7 +95,7 @@ def package(manual=False):
             target.writestr(info, page.encode(), compress_type=ZIP_DEFLATED)
             if manual:
                 html = (dist / "TraceCase-Architecture.html").read_bytes()
-                if b"<script" in html.lower() or html.count(b"<figure>") < 13:
+                if b"<script" in html.lower() or html.count(b"<figure>") < 19:
                     raise ValueError("Invalid offline manual")
                 info = ZipInfo(PREFIX + "架構與資安手冊.html", guide.date_time)
                 info.external_attr = 0o100644 << 16

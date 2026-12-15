@@ -11,6 +11,7 @@ const docs = [
   "docs/production.md",
   "docs/performance/security-release.md",
   "docs/api.md",
+  "docs/workflow-studio.md",
   "README.md",
 ];
 (async () => {
@@ -71,7 +72,7 @@ const docs = [
     const file = path.resolve("dist/TraceCase-Architecture.html");
     await page.goto(require("node:url").pathToFileURL(file).href);
     const count = await page.locator("figure > svg").count();
-    if (count < 13) throw Error("Incomplete manual");
+    if (count < 19) throw Error("Incomplete manual");
     for (const width of [1360, 390]) {
       await page.setViewportSize({ width, height: 950 });
       if (

@@ -4,7 +4,7 @@
 
 本機基址為 `http://127.0.0.1:8093/api`，Compose 使用 8095。預設使用 JWT Cookie。所有帳密 POST（含登入）與 Cookie 寫入請求必須帶 `X-TraceCase: 1`。外部目錄模式支援 RS256 Bearer 或 OIDC 工作階段。下方以身分代碼作 Bearer 的範例限 `--demo`。時間欄位 `at` 為 UTC ISO 8601，`due`、`started`、`finished` 和 `expires` 使用 Unix 秒。
 
-POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。POST /flows 限 16 KiB，其他 POST 限 4096 bytes，採 UTF-8 JSON。無參數操作傳 `{}`。下載回應為二進位檔，OIDC 登入與回呼使用 303 重新導向，其他操作回傳 JSON。成功預設 200，建立編輯排程為 202。
+POST 需 Content-Length。上傳使用原始位元組，最多 5 MiB。POST /flows 限 16 KiB，POST /studio/* 限 128 KiB，其他 POST 限 4096 bytes，採 UTF-8 JSON。無參數操作傳 `{}`。下載回應為二進位檔，OIDC 登入與回呼使用 303 重新導向，GET /studio/events 使用事件串流，其餘操作回傳 JSON。成功預設 200，建立編輯排程為 202。
 
 ## 身分與目錄
 
@@ -205,3 +205,58 @@ curl -fsS -H "$employee" "$api/edits"
 機密詞最多 30 個，每個 2–40 字。受限單位最多 20 個，使用目錄代碼。分類門檻為 0.50–0.99，隔離門檻可設 L3、L4、L5。十分鐘交付告警門檻為 2–50 次。公開前綴至多 25 字，預設停用。L1 標籤仍需同單位授權與主管簽核。
 
 回應 409 時重新讀取版本、隔離或覆核狀態。422 代表提交內容、格式或檢測未通過。依賴服務異常回 503，請保存 X-Request-ID。已登記的防護服務失敗時，不會改走未檢測發布。
+
+## 流程設計中心
+
+[資料模型、節點與控制流程](workflow-studio.md) · [可匯入的圖形定義](../examples/expense-workflow.json)
+
+下表路徑相對於 `/api/studio`。流程編號與工作編號各自獨立。`version` 指文件版本，`flow` 指保存的流程 ID。以 JWT Cookie 呼叫時仍須遵守同源及寫入標記要求。
+
+| 方法及路徑 | 使用者 | 參數及結果 |
+| --- | --- | --- |
+| GET /catalog | 已登入 | registry 以代碼索引 label、category、family、fields。versions 含 spec、parent、digest、owner、unit、state、canReview，bindings 為本人已綁定的流程 ID |
+| POST /plan | 已登入 | `{"question":"遮罩後主管核准"}`。回傳 mode 為 ollama 或 rules，graph 是未保存草稿 |
+| POST /check | 已登入 | 直接傳 Graph，取回 waves 與 digest。檢查結構與參數，不讀文件 |
+| POST /versions | 已登入 | `{"graph":Graph,"parent":null,"share":false}`。parent 可填有權使用的來源版本 ID。share 為 true 時新增待審版本。回傳 id、digest |
+| POST /versions/{id}/decision | 主管或稽核 | `{"approve":true}` 核准他人的待審版，false 退回。回傳 shared 或 rejected 狀態 |
+| POST /versions/{id}/binding | 員工 | `{"approve":true}` 啟用指定來源事件，false 解除。回傳 enabled。手動觸發器不可綁定 |
+| POST /versions/{id}/preview | 文件擁有者 | `{"doc":7,"version":2}`。回傳 timeline、terminal、size 和遮罩 excerpt。需要覆核的步驟標為 requires_review |
+| POST /versions/{id}/start | 文件擁有者 | `{"targets":[{"doc":7,"version":2}],"due":null}`。due 可傳 Unix 秒。回傳 jobs 陣列及 due |
+| GET /runs | 已登入 | 回傳本人最近 100 筆或符合本人審核資格的待辦。欄位含 job、flow、state、doc、version、revision、source、timeline、waiting、votes、canReview、delivery。待審者另取得 spec |
+| POST /runs/{job}/action | 建立者或關卡審核人 | action 可為 pause、resume、cancel、approve、reject。最後兩者須附 waiting 中的 node 及 fingerprint。回傳新 state |
+| GET /runs/{job}/report | 建立者、資安或稽核 | 限 completed、failed 或 cancelled。回傳 `payload` 及 Base64 編碼的 `signature`，格式為 `tracecase-workflow/1` |
+| GET /events | 已登入 | `text/event-stream`。每 1.5 秒重驗身分，內容變更才推送版本雜湊。約 30 秒後需重連。前端再取 /runs，同步失敗時改用輪詢 |
+
+### 以演練帳號驗證合計門檻
+
+下列命令在專案根目錄執行，需安裝 jq 並啟動獨立的 `--demo` 服務。建立的文件、工作及事件都會留在該演練資料庫。
+
+```sh
+base=http://127.0.0.1:8093/api
+employee='Authorization: Bearer FIN-17'
+manager='Authorization: Bearer MGR-02'
+analyst='Authorization: Bearer SOC-04'
+doc=$(printf 'item,amount\nhotel,9800\ntaxi,500\n' | curl -fsS -H "$employee" --data-binary @- "$base/documents?name=expenses.csv" | jq -er .doc)
+curl -fsS -H "$employee" --json @examples/expense-workflow.json "$base/studio/check"
+flow=$(jq '{graph:.,share:false}' examples/expense-workflow.json | curl -fsS -H "$employee" --json @- "$base/studio/versions" | jq -er .id)
+target=$(jq -nc --argjson doc "$doc" '{doc:$doc,version:1}')
+curl -fsS -H "$employee" --json "$target" "$base/studio/versions/$flow/preview"
+job=$(jq -nc --argjson t "$target" '{targets:[$t]}' | curl -fsS -H "$employee" --json @- "$base/studio/versions/$flow/start" | jq -er '.jobs[0]')
+curl -fsS -H "$manager" "$base/studio/runs" | jq --argjson j "$job" '.[] | select(.job==$j)'
+```
+
+等目標工作進入 `review`，檢視當前路徑後，由相應帳號逐次簽核。下列操作以主管為例，第二次請等 Worker 重算並確認資安待辦後，把 `who` 改成 `"$analyst"`。每次都從該身分的最新待辦取得關卡指紋。
+
+```sh
+who="$manager"
+vote=$(curl -fsS -H "$who" "$base/studio/runs" | jq -ce --argjson j "$job" '.[] | select(.job==$j and .canReview) | .waiting | {action:"approve",node,fingerprint}')
+test -n "$vote" && curl -fsS -H "$who" --json "$vote" "$base/studio/runs/$job/action"
+```
+
+確認終態後下載。非演練環境可使用部署主機保管的簽章公鑰驗證報告。演練站若未指定持久金鑰，重啟後金鑰會改變。
+
+```sh
+curl -fsS -H "$employee" "$base/studio/runs/$job/report" -o "workflow-$job.json"
+```
+
+拒絕存取回 403，找不到版本回 404，文件過期、重複工作或失效指紋回 409，請求過大回 413，無效圖形或欄位回 422，模型預算不足回 429，必要服務無法使用可回 503。已入列工作的錯誤請從 `state`、`result` 或 `timeline` 取得。不可自行把上一次核准內容套到另一項工作。

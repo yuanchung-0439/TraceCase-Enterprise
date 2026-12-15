@@ -1,0 +1,128 @@
+{
+  "at": "2026-12-15T05:46:10.076359+00:00",
+  "python": "3.11.9",
+  "system": "Darwin",
+  "machine": "arm64",
+  "storage": "SQLite",
+  "document_bytes": 1290,
+  "completed": 20,
+  "phases": {
+    "catalog": {
+      "n": 40,
+      "workers": 4,
+      "p50_ms": 1.095,
+      "p95_ms": 1.937,
+      "ops_s": 3114.41,
+      "cpu_s": 0.018,
+      "peak_rss_mib": 115.1
+    },
+    "compile100": {
+      "n": 100,
+      "workers": 4,
+      "p50_ms": 0.448,
+      "p95_ms": 5.871,
+      "ops_s": 1444.72,
+      "cpu_s": 0.069,
+      "peak_rss_mib": 116.3
+    },
+    "versions": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 0.458,
+      "p95_ms": 24.133,
+      "ops_s": 749.54,
+      "cpu_s": 0.01,
+      "peak_rss_mib": 116.4
+    },
+    "permissions": {
+      "n": 40,
+      "workers": 4,
+      "p50_ms": 0.771,
+      "p95_ms": 1.213,
+      "ops_s": 4606.77,
+      "cpu_s": 0.01,
+      "peak_rss_mib": 116.4
+    },
+    "transform": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 0.908,
+      "p95_ms": 28.148,
+      "ops_s": 391.63,
+      "cpu_s": 0.02,
+      "peak_rss_mib": 116.5
+    },
+    "lfx": {
+      "n": 4,
+      "workers": 2,
+      "p50_ms": 5318.423,
+      "p95_ms": 5605.219,
+      "ops_s": 0.38,
+      "cpu_s": 0.013,
+      "peak_rss_mib": 116.5
+    },
+    "extractive": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 4.507,
+      "p95_ms": 25.288,
+      "ops_s": 461.63,
+      "cpu_s": 0.038,
+      "peak_rss_mib": 116.8
+    },
+    "enqueue": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 0.925,
+      "p95_ms": 51.112,
+      "ops_s": 246.0,
+      "cpu_s": 0.02,
+      "peak_rss_mib": 116.8
+    },
+    "worker_gate": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 2.575,
+      "p95_ms": 52.438,
+      "ops_s": 186.15,
+      "cpu_s": 0.052,
+      "peak_rss_mib": 117.0
+    },
+    "approve": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 0.891,
+      "p95_ms": 28.021,
+      "ops_s": 389.86,
+      "cpu_s": 0.018,
+      "peak_rss_mib": 117.0
+    },
+    "worker_finish": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 2.66,
+      "p95_ms": 80.054,
+      "ops_s": 169.14,
+      "cpu_s": 0.051,
+      "peak_rss_mib": 117.2
+    },
+    "draft": {
+      "n": 40,
+      "workers": 4,
+      "p50_ms": 0.078,
+      "p95_ms": 0.119,
+      "ops_s": 10136.74,
+      "cpu_s": 0.004,
+      "peak_rss_mib": 117.2
+    },
+    "sign": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 1.644,
+      "p95_ms": 3.247,
+      "ops_s": 1972.08,
+      "cpu_s": 0.012,
+      "peak_rss_mib": 119.1
+    }
+  }
+}

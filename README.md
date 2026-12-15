@@ -12,7 +12,17 @@
 
 [Mac 與 Windows 一鍵部署](docs/deploy.md) · [Python 啟動](#啟動服務) · [差旅規範改版](#差旅規範改版) · [文件查找與排程](#文件查找與排程) · [工作節點與復原](#工作節點與復原) · [技術架構](#技術架構與程式位置) · [操作演練](#操作演練) · [告警與覆核](#告警與覆核) · [容器環境](#本機容器環境) · [資料模型](#資料模型) · [調查畫布](#調查畫布)
 
-**設計與驗收**　[全平台架構圖](docs/architecture.md) · [資安技術與控制流程](docs/security.md) · [API 手冊](docs/api.md) · [OpenAPI](docs/openapi.json) · [企業部署](docs/production.md) · [資安 P1–P8 評測](docs/performance/security-release.md) · [歷次壓測](docs/performance/README.md)
+**設計與驗收**　[流程設計中心](docs/workflow-studio.md) · [全平台架構圖](docs/architecture.md) · [資安技術與控制流程](docs/security.md) · [API 手冊](docs/api.md) · [OpenAPI](docs/openapi.json) · [企業部署](docs/production.md) · [資安 P1–P8 評測](docs/performance/security-release.md) · [歷次壓測](docs/performance/README.md)
+
+## 流程設計中心
+
+在工作區選「流程設計中心」，從範本開始或拖入模組自行連線。員工可以批次選取自有文件、試跑、預約，或綁定上傳及移動事件。主管、資安與稽核人員在「執行與簽核」處理各自的關卡，結案後可由建立者下載簽章報告。
+
+![流程設計中心中的機敏文件分級覆核](docs/assets/studio.png)
+
+[費用核銷會簽範例](examples/expense-workflow.json)可直接匯入。上傳含 `amount` 欄的 CSV 後，流程按合計金額選擇主管或雙人會簽，兩條路徑匯合後平行檢查提示注入及計算雜湊。流程以稽核報告結束，原文件維持原版。
+
+[操作步驟與 96 個模組](docs/workflow-studio.md) · [流程 API](docs/api.md#流程設計中心) · [壓測及模型驗證](docs/workflow-studio.md#效能與驗收數據)
 
 ## 平台架構
 
@@ -40,6 +50,11 @@ flowchart TB
   Q <-->|遮罩文字| L["BGE-M3 / Qwen"]
   G --> R["Redis 工作編號"]
   R --> W["Worker · Langflow lfx"]
+  U & S --> ST["流程設計中心 · React Flow"]
+  ST --> TLS
+  G --> DAG["流程契約 · NetworkX"]
+  DAG --> DB
+  W --> DAG
   W -->|新版重檢| F
   G & W --> DB[("PostgreSQL · 版本、政策、任務與事件")]
   G & W --> B[("MinIO / S3 · 原始位元組")]
@@ -59,7 +74,7 @@ flowchart TB
 
 ## 一鍵部署
 
-先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 14 張技術圖、API 與評測結果。瀏覽器開啟後回到終端機，輸入 `1` 為 FIN-17 設定密碼，再用帳號與密碼登入[文件中心](http://127.0.0.1:8095)。已有密碼可直接登入。
+先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 19 張技術圖、API 與評測結果。瀏覽器開啟後回到終端機，輸入 `1` 為 FIN-17 設定密碼，再用帳號與密碼登入[文件中心](http://127.0.0.1:8095)。已有密碼可直接登入。
 
 | 系統 | 啟動 | 停止並保留資料 |
 | --- | --- | --- |
@@ -150,7 +165,7 @@ flowchart TB
 
 1. 以 **FIN-17** 上傳 UTF-8 文字檔，內文為「差旅交通費核銷需附發票。主管審核後交財務部。」在「資料夾與回收桶」勾選文件並移至 `財務/差旅`。
 2. 在文件右側展開「文件標籤與編輯」建立詞組或語意索引。開啟「文件問答」輸入「差旅核銷要附什麼？」核對「發票」所在的文件、版本與段落。
-3. 在「流程畫布」把「去除首尾空白」拖到文字替換之前，設定「財務部」改為「會計部」，再拖入「追加一行」填入「內部文件」。設定 L2 以上送主管覆核，其餘停止。命名並儲存流程，選取文件按「試算」，核對變更後按「立即執行」。
+3. 在「線性編輯範本」把「去除首尾空白」拖到文字替換之前，設定「財務部」改為「會計部」，再拖入「追加一行」填入「內部文件」。設定 L2 以上送主管覆核，其餘停止。命名並儲存流程，選取文件按「試算」，核對變更後按「立即執行」。
 4. 切換為 **MGR-02**，在「編輯覆核」核對版本與替換內容，再按「同意編輯」。也可委派同單位 **FIN-18** 覆核，期限 1–168 小時。申請者不能自批。
 5. 回到 **FIN-17**，在「Langflow 編輯排程」查看結果。完成後重新整理，在「資料夾與回收桶」比較上一版。若要查詢新內容，請為新版重建索引。
 
@@ -282,7 +297,7 @@ sequenceDiagram
   U->>G: 查詢排程與結果
 ```
 
-[流程畫布](enterprise/static/flows.mjs)按儲存的順序建立 Langflow `lfx.Graph`。可從文字替換、去除首尾空白、追加一行、轉成大寫、轉成小寫選 1–8 步，允許重複使用。拖曳把手或點箭頭改變執行順序。文件來源與發布檢查固定，不能拖除。試算只回傳分流、各步是否改變內容與最終大小。可立即送件或指定最遠 90 天內的單次排程。
+[線性編輯範本](enterprise/static/flows.mjs)按儲存的順序建立 Langflow `lfx.Graph`。可從文字替換、去除首尾空白、追加一行、轉成大寫、轉成小寫選 1–8 步，允許重複使用。拖曳把手或點箭頭改變執行順序。文件來源與發布檢查固定，不能拖除。試算只回傳分流、各步是否改變內容與最終大小。可立即送件或指定最遠 90 天內的單次排程。
 
 支援 256 KiB 以內的 UTF-8 TXT、CSV，按字面替換所有符合文字，包含 CSV 欄名。請先用合成檔案確認替換範圍。「文件標籤與編輯」中的單一文字替換另支援每日或每週執行。待執行時可取消，執行中的任務在服務重啟後標記失敗，已到期的待執行任務會繼續處理。替換參數在排隊期間保存在資料庫，進入終態即清除。若 lfx 安裝於另一個 Python 環境，請設定 `TRACECASE_LFX_PYTHON` 的絕對路徑。
 
@@ -313,6 +328,7 @@ stateDiagram-v2
 | 原檔保管 | Boto3、S3 相容 MinIO、SHA-256 | 隨機物件鍵、後端取件、交付前驗長度與摘要。預設使用資料庫 BLOB | [storage.py](enterprise/storage.py) |
 | 內容處理 | openpyxl、pypdfium2、Pillow、Tesseract、正規表示式 | 子程序解析試算表、PDF 與文字，命中統計、分級及遮罩 | [inspection.py](enterprise/inspection.py) |
 | 模型與目錄 | HTTPX、Ollama、JSON Schema | 問題轉目錄條件、事件查詢草稿與補查問題。由程式計數、校驗及判斷降級 | [catalog.py](enterprise/catalog.py) · [query.py](enterprise/query.py) · [assistant.py](enterprise/assistant.py) |
+| 流程編排 | React Flow、Zustand、TypeScript、Pydantic、NetworkX | 圖形編輯、拓撲分層、分支合併、跨角色會簽及證據 | [畫布](studio/) · [執行服務](enterprise/workflows.py) |
 | 排程 | SQL 任務表、Python Thread、Langflow lfx | 本機模式由單一執行緒領取任務，以獨立程序執行圖，逾時 60 秒，禁止使用者上傳可執行圖 | [jobs.py](enterprise/jobs.py) · [flow_worker.py](enterprise/flow_worker.py) |
 | 入庫防護 | ClamAV、libmagic、DLP、Aho-Corasick、detect-secrets | 格式、防毒、企業詞庫、個資 | [fileguard](enterprise/fileguard.py) · [dlp](enterprise/dlp.py) |
 | 模型防護 | Presidio、中文 spaCy、PyTorch、Ollama | 主機端遮罩與分類器覆核 | [獨立模型程序](guard/service.py) · [判定規則](guard/fusion.py) |

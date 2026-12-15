@@ -43,6 +43,7 @@ jobs:
       - run: python -m benchmarks.release
       - run: python -m benchmarks.protection
       - run: python -m benchmarks.governance
+      - run: python -m benchmarks.studio
       - uses: actions/upload-artifact@v6
         with:
           name: gateway-load
@@ -52,7 +53,8 @@ jobs:
             docs/performance/release-core.json
             docs/performance/protection.json
             docs/performance/governance.json
-      - run: npm ci --ignore-scripts && npm test
+            docs/performance/studio.json
+      - run: npm ci --ignore-scripts && npm run build:studio && npm test
       - run: google-chrome --version
       - name: Verify JWT sign-in and password rotation
         run: BROWSER_CHANNEL=chrome node tests/password.cjs
@@ -76,6 +78,7 @@ jobs:
           BROWSER_CHANNEL=chrome node tests/platform.cjs
           BROWSER_CHANNEL=chrome node tests/security.cjs
           BROWSER_CHANNEL=chrome node tests/governance.cjs
+          BROWSER_CHANNEL=chrome node tests/studio.cjs
       - name: Build desktop launchers and offline deployment guide
         run: |
           python -m pip install Markdown==3.10.2
