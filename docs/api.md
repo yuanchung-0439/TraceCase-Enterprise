@@ -25,7 +25,7 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 | POST /sso/logout | 瀏覽器 | 刪除本機工作階段，回傳 ok。無法登出企業身分服務 |
 | GET /workspace | 全體 | user、role、documents、requests。`personal=true` 使各角色取得本人及當版獲授權文件，並回傳原角色、unit 與 personal。未指定時依職務授權。簽核人按單位篩選，分析師不取得用途，覆核人的兩份清單皆空 |
 | POST /search | 已登入 | question 1–160 字。scope 預設 catalog，此模式下 use_model 預設 true。keyword、semantic 僅對應已索引的本人文件。回傳 filters、hits |
-| POST /documents | 已登入 | name 必填，grade 預設 L1，升版須另附 doc 及 base。回傳 receipt、state、doc、version、level、digest、held |
+| POST /documents | 已登入 | name 必填，grade 可為 auto 或 L1 至 L5，預設 auto，升版須另附 doc 及 base。回傳 receipt、state、doc、version、level、digest、held |
 | POST /documents/{doc}/{version}/index | 擁有者 | action 為 keyword、semantic 或 remove。回傳 parts、model。重建時會取代本版既有索引 |
 | POST /documents/{doc}/{version}/tags | 擁有者 | labels 最多 100 字，空字串清除。標籤跟隨文件，對有權查閱者可見 |
 | POST /documents/{doc}/{version}/grant | 擁有者 | recipient 為同部門帳號，enable 為布林值。另傳 `review=true` 可一併交辦。撤回使先前待簽及未使用核准失效 |
@@ -38,7 +38,8 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 
 | 方法與相對路徑 | 權限 | 輸入及輸出 |
 | --- | --- | --- |
-| GET /drive | 已登入 | `personal=true` 僅回本人收件單與適用政策，people 為空。預設依職務篩選。receipts 優先列全部待審單，其後依新到舊補至 100 筆。settings 是可見政策，people 為可管理對象 |
+| GET /drive | 已登入 | `personal=true` 僅回本人收件單與適用政策，另附調級候選人 approvers、分級規則 levels、公開檔名前綴 publicPrefix。預設依職務篩選。receipts 優先列全部待審單，其後依新到舊補至 100 筆。settings 是可見政策，people 為可管理對象 |
+| POST /documents/{doc}/{version}/protection | 當版擁有者 | current、target、assignee。回傳 receipt、state、route。不可低於檢測下限，版本或待審狀態衝突回 409 |
 | POST /drive/rules | 主管、資安 | scope、target、base 及完整規則。傳回新版本 id、actor、created 及規則內容 |
 | POST /drive/receipts/{key} | 上傳者、當關審核人 | action、reason、fingerprint。回傳 state、doc、version |
 | POST /drive/receipts/{key}/recheck | 擁有者 | 限 canRecheck 為真的舊格式收件單。提交 fingerprint，通過後產生新 receipt、doc 與 version。失敗保留原收件單 |
@@ -48,6 +49,16 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 | POST /documents/{doc}/{version}/comments | 同上 | body 1 至 1,000 字，通過 DLP 後回傳更新清單 |
 
 `POST /documents?name=guide.txt&grade=L5` 接收原始檔案。請對檔名做 URL 編碼。grade 是最低保密等級。released 才能使用文件編號與版本。pending 與 blocked 都回傳 held=true 且 doc、version 為 null。請以 receipt 查詢進度，避免重複送件。rejected 與 cancelled 為退回及撤回。長度無效或超過配額回 413，權限或格式政策不符回 403，檔案解析、防毒拒絕或內容不符回 422，檢測服務異常回 503。
+
+### 指派調級審核人
+
+對 `POST /documents/18/2/protection` 提交下列資料，請求將第 2 版從 L3 調至 L2。assignee 取自 `GET /drive?personal=true` 的 approvers。收據上的 change 包含原等級、目標與指定帳號，chosen 為上傳時選擇的分級。簽核採用既有 `POST /drive/receipts/{key}`，每關重讀 fingerprint。若 state 為 released，讀取 `GET /workspace?personal=true` 的 scan.level 確認當前等級，原先的上傳收據保留原始結果。
+
+```json
+{"current":"L3","target":"L2","assignee":"MGR-02"}
+```
+
+### 個人上傳政策
 
 主管設定同部門個人上限時提交下列 JSON。base 應取自最新設定的 id，初次設定為 0。容量留空傳 null，副檔名不限傳空陣列。更新會取代該範圍的完整設定。公司及其他角色所設的個人限制繼續有效。
 

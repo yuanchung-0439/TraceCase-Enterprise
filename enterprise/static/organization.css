@@ -193,3 +193,47 @@
     flex-basis: 100%;
   }
 }
+#gradeHint {
+  background: #e8f3f8;
+  color: #2d5165;
+  padding: 10px 14px;
+  margin: -6px 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+#desk:has(#toolbox:not([hidden]) #organization) #gradeHint {
+  display: none;
+}
+#info .protection {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.protection summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.protection summary span:last-child {
+  margin-left: 5px;
+}
+#info #regrade {
+  margin: 12px 0;
+  padding: 12px;
+  background: var(--page);
+  display: grid;
+  gap: 10px;
+  border-radius: 9px;
+}
+#regrade label {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+}
+#regrade select {
+  min-width: 0;
+  width: 100%;
+  font-size: 13px;
+}
+#regrade small {
+  color: #4d647b;
+  line-height: 1.6;
+}

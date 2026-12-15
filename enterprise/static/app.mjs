@@ -1,5 +1,12 @@
 import { collaborate } from "./organization.mjs";
-import { shell, reading, formatSize, levelTag, icon } from "./drive.mjs";
+import {
+  protection,
+  shell,
+  reading,
+  formatSize,
+  levelTag,
+  icon,
+} from "./drive.mjs";
 import { studio as quickEditor } from "./flows.mjs";
 import { toolbox } from "./toolbox.mjs";
 import { catalog, editor, resetCatalog } from "./catalog.mjs";
@@ -28,6 +35,8 @@ const labels = {
   "security.held": "已隔離",
   "security.released": "已解除隔離",
   "tags.changed": "更新標籤",
+  "protection.requested": "申請調級",
+  "protection.changed": "防禦等級已調整",
   "peer.assigned": "交辦審閱",
   "peer.approved": "審閱同意",
   "peer.returned": "審閱退回",
@@ -155,7 +164,10 @@ function clear() {
   $("#upload").disabled = false;
   $("#admission").replaceChildren();
   $("#driveNav").replaceChildren();
-  $("#grade").value = "L1";
+  $("#grade").value = "auto";
+  $("#grade").disabled = false;
+  $("#grade").onchange = null;
+  $("#gradeHint").hidden = true;
   $("#uploadProgress").hidden = true;
   $("#stats").replaceChildren();
   resetCatalog();
@@ -248,7 +260,7 @@ async function refresh() {
       "</b> 份文件　·　<b>" +
       documents.filter((x) => x.owner !== user).length +
       '</b> 份共用</div><button id="pendingLink">' +
-      (count ? count + " 份隔離待審" : "上傳紀錄") +
+      (count ? count + " 筆待審" : "上傳紀錄") +
       "　›</button>"
     : "<b>" +
       requests.filter((r) => r.status === "pending").length +
@@ -331,14 +343,14 @@ async function refresh() {
         .querySelectorAll(".row")
         .forEach((b) => b.setAttribute("aria-pressed", b === el));
       if (role === "analyst") investigate(r);
-      else details(d, r, staff);
+      else details(d, r, staff, drive);
     };
     list.append(el);
   }
   const picked = items.find((x) => x.id === selection) || items[0];
   list.querySelector('[data-key="' + picked.id + '"]').click();
 }
-function details(d, r, staff) {
+function details(d, r, staff, drive) {
   const box = $("#info");
   box.innerHTML =
     "<h2>" +
@@ -415,6 +427,8 @@ function details(d, r, staff) {
           "afterend",
           "<small>僅供閱讀及共用，已停用內文索引與自動化處理。</small>",
         );
+    if (d.owner === workspace.user && d.scan)
+      protection(box, d, drive, path, api, refresh, message);
     collaborate(box, d, workspace.user, path, api, refresh, message);
     $("#preview").onclick = async () => {
       const output = $("#masked");
@@ -550,6 +564,7 @@ async function uploadMany(files) {
   if (!progress.hidden) throw Error("已有一批文件正在上傳");
   progress.hidden = false;
   $("#upload").disabled = true;
+  $("#grade").disabled = true;
   try {
     for (const [i, file] of files.entries()) {
       if (epoch !== start) return;
@@ -582,7 +597,7 @@ async function uploadMany(files) {
       }
     }
     if (epoch !== start) return;
-    $("#grade").value = "L1";
+    $("#grade").value = "auto";
     selection = accepted.at(-1);
     await refresh();
     if (!accepted.length && pending.length) $("[data-place=inbox]").click();
@@ -597,6 +612,7 @@ async function uploadMany(files) {
   } finally {
     if (epoch === start) {
       progress.hidden = true;
+      $("#grade").disabled = false;
       $("#upload").disabled = false;
     }
   }

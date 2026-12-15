@@ -25,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from . import (
     analytics,
     organization,
+    regrade,
     dlp,
     answers,
     deployment,
@@ -522,7 +523,7 @@ def make_app(
         name: str,
         doc: int | None = None,
         base: int | None = None,
-        grade: intake.Grade = "L1",
+        grade: intake.Grade | Literal["auto"] = "auto",
         user=Depends(who),
     ):
         size = int(request.headers["content-length"])
@@ -549,6 +550,12 @@ def make_app(
                 doc,
                 base,
             )
+
+    @app.post("/api/documents/{doc}/{version}/protection")
+    def changeProtection(
+        doc: int, version: int, payload: regrade.Proposal, user=Depends(who)
+    ):
+        return regrade.submit(drive, user, doc, version, payload)
 
     @app.get("/api/drive")
     def driveHome(personal: bool = False, user=Depends(who)):

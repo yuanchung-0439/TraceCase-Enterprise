@@ -115,9 +115,14 @@
           <button id="refresh">重新整理</button>
           <div class="line" id="upOptions">
             <label
-              >上傳分級
-              <select id="grade" aria-label="上傳分級">
-                <option value="L1">自動判定</option>
+              >防禦等級
+              <select
+                id="grade"
+                aria-label="上傳前選擇防禦等級"
+                aria-describedby="gradeHint"
+              >
+                <option value="auto">自動判定</option>
+                <option value="L1">L1 公開</option>
                 <option value="L2">L2 內部</option>
                 <option value="L3">L3 敏感</option>
                 <option value="L4">L4 機密</option>
@@ -127,6 +132,7 @@
             ><input id="file" type="file" multiple hidden />
           </div>
         </div>
+        <div id="gradeHint" role="status" hidden></div>
         <div id="uploadProgress" role="status" hidden></div>
         <section id="admission" hidden></section>
         <section id="toolbox"></section>

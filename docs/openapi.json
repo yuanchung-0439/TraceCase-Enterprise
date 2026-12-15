@@ -2863,15 +2863,23 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": [
-                "L1",
-                "L2",
-                "L3",
-                "L4",
-                "L5"
+              "anyOf": [
+                {
+                  "enum": [
+                    "L1",
+                    "L2",
+                    "L3",
+                    "L4",
+                    "L5"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "auto",
+                  "type": "string"
+                }
               ],
-              "type": "string",
-              "default": "L1",
+              "default": "auto",
               "title": "Grade"
             }
           }
@@ -3010,6 +3018,146 @@
         }
       }
     },
+    "/api/documents/{doc}/{version}/protection": {
+      "post": {
+        "summary": "交由指定人員覆核防禦等級變更",
+        "operationId": "changeProtection",
+        "parameters": [
+          {
+            "name": "doc",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Doc"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/enterprise__regrade__Proposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receipt": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "route": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "資料未通過驗證",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登入",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "拒絕存取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "資源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本或狀態衝突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "長度錯誤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "儲存或安全檢測服務無法使用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "authenticated"
+        ]
+      }
+    },
     "/api/drive": {
       "get": {
         "summary": "可見收件紀錄與上傳政策",
@@ -3045,6 +3193,25 @@
                     "people": {
                       "type": "array",
                       "items": {}
+                    },
+                    "approvers": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {}
+                    },
+                    "levels": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "publicPrefix": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   }
                 }
@@ -8771,7 +8938,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Proposal"
+                "$ref": "#/components/schemas/enterprise__governance__Proposal"
               }
             }
           },
@@ -10900,25 +11067,6 @@
         ],
         "title": "Policy"
       },
-      "Proposal": {
-        "properties": {
-          "base": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Base"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/Rules"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "base",
-          "spec"
-        ],
-        "title": "Proposal"
-      },
       "Query": {
         "properties": {
           "group": {
@@ -11413,6 +11561,65 @@
           "reason"
         ],
         "title": "Vote"
+      },
+      "enterprise__governance__Proposal": {
+        "properties": {
+          "base": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Base"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/Rules"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base",
+          "spec"
+        ],
+        "title": "Proposal"
+      },
+      "enterprise__regrade__Proposal": {
+        "properties": {
+          "current": {
+            "type": "string",
+            "enum": [
+              "L1",
+              "L2",
+              "L3",
+              "L4",
+              "L5"
+            ],
+            "title": "Current"
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "L1",
+              "L2",
+              "L3",
+              "L4",
+              "L5"
+            ],
+            "title": "Target"
+          },
+          "assignee": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Assignee"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current",
+          "target",
+          "assignee"
+        ],
+        "title": "Proposal"
       },
       "Error": {
         "type": "object",

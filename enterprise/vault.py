@@ -23,7 +23,7 @@ blocks = Table(
 )
 
 
-def write(db, bucket, stream, zone, expected):
+def write(db, bucket, stream, zone, expected, *, created=None):
     key = "blocks:" + uuid4().hex
     stream.seek(0)
     digest = hashlib.sha256()
@@ -31,6 +31,8 @@ def write(db, bucket, stream, zone, expected):
     while chunk := stream.read(PART):
         digest.update(chunk)
         pointer = bucket.put(chunk, zone) if bucket else None
+        if pointer and created is not None:
+            created.append(pointer)
         db.execute(
             blocks.insert().values(
                 batch=key,

@@ -1,0 +1,71 @@
+{
+  "upload_load": {
+    "concurrency": 2,
+    "samples_ms": [
+      690,
+      428,
+      511,
+      486,
+      482,
+      486,
+      488,
+      495,
+      494,
+      483
+    ],
+    "p50_ms": 487.0,
+    "p95_ms": 690,
+    "uploads_per_second": 3.79
+  },
+  "completed_utc": "2026-12-15T16:22:45+00:00",
+  "services": {
+    "production": false,
+    "clamd": true,
+    "presidio": true,
+    "judge": true,
+    "zh": true,
+    "deberta": true
+  },
+  "model": "qwen3:4b-instruct",
+  "embedding": "bge-m3",
+  "actors": 5,
+  "units": 4,
+  "pii": {
+    "scores": {
+      "zh": 0.9736362099647522,
+      "deberta": 0.059854935854673386
+    },
+    "reviewed": true
+  },
+  "semantic_score": 0.8971,
+  "citation_count": 1,
+  "blind_trail": [
+    "employee",
+    "manager",
+    "reviewer",
+    "gateway"
+  ],
+  "checks_ms": {
+    "upload_finance_employee": 1962,
+    "upload_hr_employee": 503,
+    "upload_finance_manager": 398,
+    "upload_security_analyst": 405,
+    "upload_audit_reviewer": 388,
+    "index": 2419,
+    "search": 448,
+    "answers": 2126,
+    "pii": 1587,
+    "instruction": 147,
+    "antivirus": 21,
+    "submit_l4": 700,
+    "approve_l4": 19,
+    "submit_l5": 1009,
+    "manager_l5": 6,
+    "auditor_l5": 14,
+    "transfer": 9,
+    "large": 434,
+    "large_release": 127,
+    "lfx_to_publication": 5130
+  },
+  "quarantine_objects": 0
+}

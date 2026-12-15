@@ -23,6 +23,7 @@ const actions = {
 };
 const reasons = {
   recheck: "擁有者重新送檢",
+  regrade: "申請變更防禦等級",
   manual: "已查核外部檢測紀錄",
   verified: "檢測結果已核對",
   business: "業務需求已核對",
@@ -74,6 +75,16 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
   $("#refresh").innerHTML = icon("refresh") + "更新";
   $("#studio").innerHTML = icon("studio") + "流程設計中心";
   $("#upOptions").hidden = !staff;
+  const choice = $("#grade"),
+    hint = $("#gradeHint");
+  choice.onchange = () => {
+    const l = choice.value;
+    hint.hidden = !staff || l === "auto";
+    hint.textContent = hint.hidden
+      ? ""
+      : describe(data, l) + "　實際等級依檢測與前版下限調整。";
+  };
+  choice.onchange();
   const caps = data.settings.map((x) => x.max_mib).filter(Boolean);
   const formats = data.settings
     .filter((x) => x.extensions.length)
@@ -282,11 +293,16 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
       const pending = r.state === "pending";
       card.innerHTML =
         '<div class="line">' +
+        (r.change ? "調級 " + levelTag(r.change.current) + " → " : "") +
         levelTag(r.level) +
         "<b>" +
         esc(r.name || "收件單 #" + r.id) +
         "</b><strong>" +
-        actions[r.state] +
+        (r.change && pending
+          ? "調級待審"
+          : r.change && r.state === "released"
+            ? "已調級"
+            : actions[r.state]) +
         "</strong></div><small>#" +
         r.id +
         " · " +
@@ -297,6 +313,11 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
         new Date(r.created).toLocaleString() +
         (r.version ? " · DOC-" + r.doc + " v" + r.version : "") +
         "</small><p>" +
+        (r.change
+          ? "指定 " + esc(r.change.assignee) + "　"
+          : r.chosen && r.chosen !== "auto"
+            ? "選擇 " + esc(r.chosen) + "　"
+            : "") +
         esc(r.inspection) +
         "　防毒 " +
         (r.antivirus === "clean" ? "通過" : "未啟用") +
@@ -326,11 +347,17 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
           ? '<button class="primary" data-recheck>重新送檢</button>'
           : "") +
         (pending && staff && r.owner === w.user
-          ? '<button data-vote="cancel">撤回上傳</button>'
+          ? '<button data-vote="cancel">' +
+            (r.change ? "撤回調級" : "撤回上傳") +
+            "</button>"
           : "") +
         (r.canReview
           ? '<button data-vote="reject">退回</button><button class="primary" data-vote="approve">' +
-            (r.opaque ? "已另行查核，核准" : "核准入庫關卡") +
+            (r.opaque
+              ? "已另行查核，核准"
+              : r.change
+                ? "核准調級"
+                : "核准入庫關卡") +
             "</button>"
           : "") +
         "</div>";
@@ -375,6 +402,7 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
               "收件單 #" +
                 r.id +
                 " · " +
+                (r.change ? r.change.current + " → " : "") +
                 r.level +
                 " · " +
                 r.owner +
@@ -404,7 +432,14 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
             });
             await refresh();
             $("[data-place=inbox]")?.click();
-            message("收件單 #" + r.id + " · " + actions[result.state]);
+            message(
+              "收件單 #" +
+                r.id +
+                " · " +
+                (r.change && result.state === "released"
+                  ? "防禦等級已調整"
+                  : actions[result.state]),
+            );
           } finally {
             btn.disabled = false;
           }
@@ -486,4 +521,112 @@ export function reading(box, path, api) {
   panel.querySelector("#readDoc").onclick = () => show();
   panel.querySelector("#discuss").onclick = () => show(true);
   show();
+}
+
+function describe(data, level) {
+  const rule = data.levels[level];
+  const gate = {
+    auto: "檢測通過即入庫",
+    security: "需資安審核",
+    dual: "主管及獨立稽核雙人覆核",
+    deny: "目前暫停入庫",
+  };
+  if (rule.admission === "deny") return gate.deny;
+  const content = [
+    gate[rule.admission],
+    rule.preview ? "可閱讀" : "不可閱讀",
+    rule.share ? "可共用" : "不可共用",
+  ];
+  if (level === "L1")
+    content.unshift(
+      data.publicPrefix
+        ? "公開檔名須以「" + data.publicPrefix + "」開頭"
+        : "尚未設定公開前綴，最低為 L2",
+    );
+  return content.join(" · ");
+}
+
+export function protection(box, d, data, path, api, refresh, message) {
+  const current = d.scan.level;
+  const pending = data.receipts.find(
+    (r) =>
+      r.doc === d.id &&
+      r.base === d.version &&
+      r.change &&
+      r.state === "pending",
+  );
+  const panel = document.createElement("div");
+  panel.className = "protection";
+  box.querySelector("h2").after(panel);
+  if (pending) {
+    panel.innerHTML = `<div class="line">${levelTag(current)} → ${levelTag(pending.level)}<button>查看調級申請</button></div>`;
+    panel.querySelector("button").onclick = () => {
+      $("[data-place=inbox]").click();
+      document
+        .querySelector('[data-receipt="' + pending.id + '"]')
+        ?.scrollIntoView({ block: "center" });
+    };
+    return;
+  }
+  const floor = d.scan.detected || current;
+  const options = Object.keys(grades).filter(
+    (l) => l !== current && l >= floor && data.levels[l].admission !== "deny",
+  );
+  panel.innerHTML = `<details><summary>${levelTag(current)} <span>申請調整防禦等級</span></summary>
+ <form id="regrade">
+ <small>檢測下限 ${esc(floor)}。核准前維持原等級，核准後撤銷原共用、下載授權、索引與未完成的工作。</small>
+ <label>調整為<select name="target" required><option value="">選擇等級</option>${options.map((l) => `<option value="${l}">${l} ${grades[l]}</option>`).join("")}</select></label>
+ <label>交由<select name="assignee" required><option value="">選擇主管或資安人員</option></select></label>
+ <small role="status"></small>
+ <button class="primary" disabled>送交審核</button>
+ </form></details>`;
+  const form = panel.querySelector("form"),
+    { target, assignee } = form.elements;
+  const info = form.querySelector("[role=status]"),
+    submit = form.querySelector("button");
+  const update = () => {
+    const blind = target.value === "L5" || current === "L5";
+    const candidates = data.approvers.filter(
+      (p) => !blind || p.role === "manager",
+    );
+    assignee.innerHTML =
+      '<option value="">選擇審核人</option>' +
+      candidates
+        .map(
+          (p) =>
+            `<option value="${esc(p.name)}">${esc(p.label)} · ${names[p.role]}${p.label === p.name ? "" : " (" + esc(p.name) + ")"}</option>`,
+        )
+        .join("");
+    if (candidates.length === 1) assignee.value = candidates[0].name;
+    info.textContent = !options.length
+      ? "沒有可調整的等級，請洽資安人員複檢。"
+      : !candidates.length
+        ? "請管理員指派符合資格的審核人員。"
+        : blind
+          ? "涉及 L5 須由同部門主管與獨立稽核依序盲審。"
+          : "指定人員只取得審核資料。依政策可能需要其他關卡。";
+    submit.disabled = !options.length || !candidates.length;
+  };
+  update();
+  target.onchange = update;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    try {
+      const result = await api(path + "protection", {
+        current,
+        target: target.value,
+        assignee: assignee.value,
+      });
+      await refresh();
+      message(
+        "調級申請 #" +
+          result.receipt +
+          " · " +
+          result.route.map((k) => names[k]).join(" → "),
+      );
+    } finally {
+      submit.disabled = false;
+    }
+  };
 }

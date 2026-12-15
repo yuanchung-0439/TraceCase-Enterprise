@@ -156,6 +156,10 @@ def recover(source, engine, bucket, public):
                 intake.rules,
                 intake.notes,
                 intake.issuance,
+                organization.departments,
+                organization.profiles,
+                organization.audit,
+                organization.reviews,
             ):
                 table.create(stage, checkfirst=True)
             return copy_data(stage, engine, write=bucket)

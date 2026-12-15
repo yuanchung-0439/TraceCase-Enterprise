@@ -191,13 +191,7 @@ def active(db, doc):
     )
 
 
-def contain(db, actor, doc, version, reason):
-    # Caller already holds the document row lock. Do not revive old permissions on release.
-    key = db.execute(
-        holds.insert().values(
-            doc=doc, version=version, reason=reason, at=now(), actor=actor
-        )
-    ).inserted_primary_key[0]
+def invalidate(db, actor, doc, cause):
     for table in (index, grants):
         db.execute(delete(table).where(table.c.doc == doc))
     tickets = db.execute(
@@ -207,19 +201,30 @@ def contain(db, actor, doc, version, reason):
         .returning(requests.c.id, requests.c.version)
     ).all()
     for ticket, v in tickets:
-        record(
-            db, actor, "approval.invalidated", doc, v, ticket, reason="security_hold"
-        )
+        record(db, actor, "approval.invalidated", doc, v, ticket, reason=cause)
     tasks = db.execute(
         update(jobs)
         .where(jobs.c.doc == doc, jobs.c.state.in_(["review", "queued", "running"]))
         .values(
-            state="cancelled", params={}, result="資安隔離", finished=int(time.time())
+            state="cancelled",
+            params={},
+            result="資安隔離" if cause == "security_hold" else "防禦等級已變更",
+            finished=int(time.time()),
         )
         .returning(jobs.c.id, jobs.c.version)
     ).all()
     for task, v in tasks:
         record(db, actor, "edit.cancelled", doc, v, reason=str(task))
+
+
+def contain(db, actor, doc, version, reason):
+    # Caller already holds the document row lock. Do not revive old permissions on release.
+    key = db.execute(
+        holds.insert().values(
+            doc=doc, version=version, reason=reason, at=now(), actor=actor
+        )
+    ).inserted_primary_key[0]
+    invalidate(db, actor, doc, "security_hold")
     record(db, actor, "security.held", doc, version, reason=str(key))
     note("containment", "flag", reason, doc, version)
     return {"id": key, "state": "held"}

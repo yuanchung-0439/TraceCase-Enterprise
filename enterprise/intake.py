@@ -1,6 +1,7 @@
 """Document admission. Quarantined objects never appear in the document catalog."""
 
 import hashlib
+from contextlib import contextmanager
 import logging
 import re
 from datetime import datetime, timezone
@@ -267,6 +268,8 @@ def brief(row):
         inspection=row.scan.get("method"),
         opaque=row.scan.get("opaque", False),
         fingerprint=fingerprint(row),
+        change=row.scan.get("change"),
+        chosen=row.scan.get("chosen"),
     )
 
 
@@ -285,6 +288,12 @@ class Admissions:
             and owner in self.roles
             and (role != "manager" or self.same(user, owner))
         )
+
+    def can_vote(self, user, row, waiting):
+        change = row.scan.get("change")
+        if change and len(row.trail) == 1 and change["assignee"] != user:
+            return False
+        return bool(waiting and self.eligible(user, row.owner, waiting))
 
     @staticmethod
     def step_payload(row, prior, change):
@@ -473,10 +482,34 @@ class Admissions:
                 )
                 entry.update(
                     waiting=waiting,
-                    canReview=bool(waiting and self.eligible(user, row.owner, waiting)),
+                    canReview=self.can_vote(user, row, waiting),
                 )
                 rows.append(entry)
-            return dict(receipts=rows, settings=settings, people=people)
+            response = dict(receipts=rows, settings=settings, people=people)
+            if personal:
+                from .organization import profiles
+
+                names = dict(db.execute(select(profiles)).tuples().all())
+                response["approvers"] = [
+                    dict(name=k, label=names.get(k, k), role=v)
+                    for k, v in sorted(
+                        self.roles.copy().items(),
+                        key=lambda pair: (pair[1] != "manager", pair[0]),
+                    )
+                    if v in ("manager", "analyst") and self.eligible(k, user, v)
+                ]
+                response["levels"] = {
+                    level: {
+                        k: v
+                        for k, v in level_rule(db, level).items()
+                        if k in ("admission", "share", "preview")
+                    }
+                    for level in LEVELS
+                }
+                response["publicPrefix"] = governance.current(db)[
+                    1
+                ].public_prefix.strip()
+            return response
 
     def signed(self, user, key):
         with self.ledger.engine.connect() as db:
@@ -572,6 +605,9 @@ class Admissions:
             scan = self.ledger.assess(
                 name, stream.read(), revision, policy, allow_manual=True
             )
+        scan["chosen"] = grade
+        if grade == "auto":
+            grade = "L1"
         detected = scan["level"]
         blocked = not opaque and (
             detected >= policy.hold
@@ -677,15 +713,7 @@ class Admissions:
                 security.note(
                     "ingest", "block" if blocked else "flag", "intake_" + state
                 )
-            receipt = db.execute(
-                issuance.insert().values(**entry, trail=trail)
-            ).inserted_primary_key[0]
-            signed = []
-            for step in trail:
-                signed.append(self.attest(dict(entry, id=receipt), signed, step))
-            db.execute(
-                update(issuance).where(issuance.c.id == receipt).values(trail=signed)
-            )
+            receipt = self.issue(db, entry, trail)
         if retry is not None:
             self.cleanup(garbage, retry.id)
         return dict(
@@ -697,6 +725,18 @@ class Admissions:
             digest=checksum,
             held=state != "released",
         )
+
+    def issue(self, db, entry, trail):
+        receipt = db.execute(
+            issuance.insert().values(**entry, trail=trail)
+        ).inserted_primary_key[0]
+        signed = []
+        for step in trail:
+            signed.append(self.attest(dict(entry, id=receipt), signed, step))
+        db.execute(
+            update(issuance).where(issuance.c.id == receipt).values(trail=signed)
+        )
+        return receipt
 
     def commit(self, db, row, stream):
         stream.seek(0)
@@ -712,9 +752,22 @@ class Admissions:
             transaction=db,
         )
 
+    @contextmanager
+    def decision_transaction(self, key):
+        # A failed move must not leave an unreferenced copy in a lower zone.
+        created = []
+        try:
+            with self.ledger.write() as db:
+                yield db, created
+        except BaseException:
+            self.cleanup(created, key)
+            raise
+
     def vote(self, user, key, data):
+        from . import regrade
+
         garbage = []
-        with self.ledger.write() as db:
+        with self.decision_transaction(key) as (db, created):
             revision, policy = governance.current(db, True)
             row = (
                 db.execute(
@@ -730,6 +783,7 @@ class Admissions:
                 409,
             )
             self.verify_trail(row)
+            change = row.scan.get("change")
             trail = list(row.trail)
             role = self.roles[user]
             if data.action == "cancel":
@@ -738,7 +792,7 @@ class Admissions:
                 )
             else:
                 check(
-                    self.eligible(user, row.owner, row.route[len(trail) - 1]),
+                    self.can_vote(user, row, row.route[len(trail) - 1]),
                     "無權處理此關卡",
                 )
             if data.action == "approve":
@@ -749,14 +803,17 @@ class Admissions:
                     422,
                 )
                 check(row.revision == revision, "安全政策已變更，請撤回後重新上傳", 409)
-                path, rule_hash = routing(
-                    db,
-                    row.owner,
-                    row.name,
-                    row.size,
-                    row.zone,
-                    row.scan.get("opaque", False) or row.zone >= policy.hold,
-                )
+                if change:
+                    path, rule_hash = regrade.verify(db, self, row, revision, policy)
+                else:
+                    path, rule_hash = routing(
+                        db,
+                        row.owner,
+                        row.name,
+                        row.size,
+                        row.zone,
+                        row.scan.get("opaque", False) or row.zone >= policy.hold,
+                    )
                 check(
                     row.rules == rule_hash and path == row.route,
                     "上傳政策已變更，請重新上傳",
@@ -780,10 +837,14 @@ class Admissions:
                 trail=trail,
             )
             if data.action == "approve" and len(trail) - 1 == len(row.route):
-                with vault.open_verified(
-                    db, self.ledger.bucket, row.source, row.size, row.digest
-                ) as stream:
-                    result = self.commit(db, row, stream)
+                if change:
+                    garbage = regrade.apply(db, self, row, user, created)
+                    result = dict(doc=row.doc, version=row.base)
+                else:
+                    with vault.open_verified(
+                        db, self.ledger.bucket, row.source, row.size, row.digest
+                    ) as stream:
+                        result = self.commit(db, row, stream)
                 values.update(
                     state="released", doc=result["doc"], version=result["version"]
                 )
@@ -794,7 +855,7 @@ class Admissions:
                         event("system", "gateway", "released", "approved"),
                     )
                 )
-            if values["state"] != "pending":
+            if values["state"] != "pending" and not change:
                 garbage = vault.discard(db, row.source)
                 values["source"] = None
             db.execute(update(issuance).where(issuance.c.id == key).values(**values))
@@ -808,7 +869,7 @@ class Admissions:
             try:
                 self.ledger.bucket.remove(pointer)
             except (BotoCoreError, ClientError, OSError):
-                logging.error("Quarantine cleanup failed for receipt %s", key)
+                logging.error("Storage cleanup failed for receipt %s", key)
 
     def conversation(self, user, doc, version, body=None):
         with self.ledger.write() as db:

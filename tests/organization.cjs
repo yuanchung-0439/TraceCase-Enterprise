@@ -108,6 +108,8 @@ const { once } = require("node:events");
     await page.click("#logout");
     await login("member");
     assert.equal(await page.locator("[data-section=organization]").count(), 0);
+    await page.selectOption("#grade", "L3");
+    await page.waitForSelector("#gradeHint");
     await page.setInputFiles("#file", {
       name: "roadmap.txt",
       mimeType: "text/plain",
@@ -115,6 +117,8 @@ const { once } = require("node:events");
     });
     await page.waitForSelector(".sheet pre");
     assert.match(await page.textContent(".sheet"), /週二/);
+    assert.equal(await page.inputValue("#grade"), "auto");
+    assert.match(await page.textContent(".protection summary"), /L3/);
     await page.selectOption("#share select", "leader");
     await page.click("#share [value=review]");
     await page.waitForSelector("[data-revoke=leader]");
@@ -128,8 +132,30 @@ const { once } = require("node:events");
     await login("member");
     await page.waitForSelector(".sharedPerson");
     assert.match(await page.textContent(".sharedPerson"), /已同意/);
-    await page.click("[data-revoke=leader]");
-    await page.waitForSelector("[data-revoke=leader]", { state: "detached" });
+    await page.click(".protection summary");
+    await page.selectOption("#regrade [name=target]", "L2");
+    await page.selectOption("#regrade [name=assignee]", "leader");
+    await shoot("grade");
+    await page.click("#regrade button");
+    await page.waitForSelector(".protection button");
+    await page.click("#logout");
+    await login("leader");
+    await page.click("#duty");
+    await page
+      .locator("[data-place=inbox]")
+      .filter({ hasText: "入庫審核" })
+      .click();
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "核准調級" }).click();
+    await page
+      .locator("[data-receipt]")
+      .filter({ hasText: "已調級" })
+      .waitFor();
+    await page.click("#logout");
+    await login("member");
+    await page.waitForSelector(".sheet pre");
+    assert.match(await page.textContent(".protection summary"), /L2/);
+    assert.equal(await page.locator("[data-revoke=leader]").count(), 0);
     await page.setInputFiles("#file", {
       name: "cloud.gif",
       mimeType: "image/gif",

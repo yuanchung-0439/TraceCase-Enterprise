@@ -40,9 +40,9 @@ def run():
             )
             pending = phase(lambda i: file(i, "L5")["state"] == "pending", 20, 4)
 
-            def review(who, expected):
+            def review(who, expected, count=20):
                 inbox = [r for r in api("drive", who)["receipts"] if r["canReview"]]
-                assert len(inbox) == 20
+                assert len(inbox) == count
 
                 def approve(i):
                     r = inbox[i]
@@ -71,6 +71,30 @@ def run():
                 40,
                 4,
             )
+
+            def regrade(current, target, assignee):
+                requested = phase(
+                    lambda i: (
+                        api(
+                            f"documents/{i + 1}/1/protection",
+                            json=dict(
+                                current=current, target=target, assignee=assignee
+                            ),
+                        )["state"]
+                        == "pending"
+                    ),
+                    24,
+                    4,
+                )
+                approved = review(assignee, "released", 24)
+                changed = [d for d in api("workspace")["documents"] if d["id"] <= 24]
+                assert len(changed) == 24 and all(
+                    d["scan"]["level"] == target and d["version"] == 1 for d in changed
+                )
+                return requested, approved
+
+            promote, manager_change = regrade("L2", "L3", "MGR-02")
+            lower, security_change = regrade("L3", "L2", "SOC-04")
             data = b"X" * (9 * 1024**2)
             large = phase(
                 lambda i: (
@@ -98,6 +122,10 @@ def run():
             reviewer=second,
             receipt=archive,
             large_9MiB=large,
+            request_higher=promote,
+            approve_manager=manager_change,
+            request_lower=lower,
+            approve_security=security_change,
         ),
     )
 

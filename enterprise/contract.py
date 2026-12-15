@@ -145,10 +145,15 @@ ENDPOINTS = {
         "串流接收、隔離檢測與文件入庫",
         "receipt:int state:str doc:int? version:int? level:str digest:str held:bool",
     ),
+    "changeProtection": (
+        "authenticated",
+        "交由指定人員覆核防禦等級變更",
+        "receipt:int state:str route:list",
+    ),
     "driveHome": (
         "authenticated",
         "可見收件紀錄與上傳政策",
-        "receipts:list settings:list people:list",
+        "receipts:list settings:list people:list approvers:list? levels:dict? publicPrefix:str?",
     ),
     "driveRule": (
         "manager,analyst",

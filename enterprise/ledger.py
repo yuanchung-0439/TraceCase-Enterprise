@@ -405,6 +405,16 @@ class Ledger:
                 or governance.current(db, True)[0] != revision
             ):
                 raise Rejected("策略或文件已變更")
+            if (
+                db.scalar(
+                    select(scans.c.result).where(
+                        scans.c.doc == doc, scans.c.version == version
+                    )
+                )
+                != prior.result
+            ):
+                raise Rejected("檢測或防禦等級已變更", 409)
+            result["detected"] = result["level"]
             result["level"] = max(result["level"], prior.result["level"])
             pointer = prior.object_key
             if self.bucket and (
