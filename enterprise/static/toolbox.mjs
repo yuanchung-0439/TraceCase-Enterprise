@@ -45,7 +45,7 @@ export function toolbox({ api, workspace, refresh, message }) {
   };
   async function show(id) {
     active = id;
-    root
+    document
       .querySelectorAll("[data-section]")
       .forEach((b) => b.setAttribute("aria-pressed", id === b.dataset.section));
     panel.hidden = !id;
@@ -58,12 +58,14 @@ export function toolbox({ api, workspace, refresh, message }) {
   }
   for (const b of root.querySelectorAll("[data-section]"))
     b.onclick = () =>
-      show(active === b.dataset.section ? "" : b.dataset.section);
+      show(
+        !panel.hidden && active === b.dataset.section ? "" : b.dataset.section,
+      );
   const apply = async (action, ids, folder = "") => {
     if (!ids.length) throw Error("請選擇文件");
     await api("library", { action, ids, folder });
     await refresh();
-    $("#toolbox [data-section=library]").click();
+    $("[data-section=library]").click();
     message("已更新 " + ids.length + " 份文件。");
   };
   async function library(box) {

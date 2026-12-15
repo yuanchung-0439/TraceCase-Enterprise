@@ -39,6 +39,7 @@ const assert = require("node:assert/strict");
     await p.click("[data-op=unlock]");
     await row.filter({ hasText: "已鎖定" }).waitFor({ state: "hidden" });
     await row.waitFor();
+    await p.click("[data-place=home]");
     await p.click("#metadata summary");
     await p.click('[data-index="keyword"]');
     await p.getByText(/索引已建立/).waitFor();

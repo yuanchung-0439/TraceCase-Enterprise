@@ -1,0 +1,73 @@
+{
+  "at": "2026-12-15T06:29:40.788458+00:00",
+  "python": "3.11.9",
+  "os": "Darwin",
+  "database": "SQLite",
+  "transport": "TestClient",
+  "external_services": false,
+  "phases": {
+    "upload": {
+      "n": 24,
+      "workers": 4,
+      "p50_ms": 65.59,
+      "p95_ms": 96.77,
+      "ops_s": 54.57,
+      "cpu_s": 0.264,
+      "peak_rss_mib": 123.0
+    },
+    "reader": {
+      "n": 80,
+      "workers": 4,
+      "p50_ms": 4.021,
+      "p95_ms": 68.517,
+      "ops_s": 250.92,
+      "cpu_s": 0.299,
+      "peak_rss_mib": 123.3
+    },
+    "quarantine": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 60.25,
+      "p95_ms": 101.702,
+      "ops_s": 56.66,
+      "cpu_s": 0.188,
+      "peak_rss_mib": 123.8
+    },
+    "manager": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 2.862,
+      "p95_ms": 67.202,
+      "ops_s": 212.34,
+      "cpu_s": 0.052,
+      "peak_rss_mib": 124.1
+    },
+    "reviewer": {
+      "n": 20,
+      "workers": 4,
+      "p50_ms": 7.1,
+      "p95_ms": 64.333,
+      "ops_s": 146.64,
+      "cpu_s": 0.091,
+      "peak_rss_mib": 124.2
+    },
+    "receipt": {
+      "n": 40,
+      "workers": 4,
+      "p50_ms": 5.034,
+      "p95_ms": 29.947,
+      "ops_s": 350.11,
+      "cpu_s": 0.09,
+      "peak_rss_mib": 124.3
+    },
+    "large_9MiB": {
+      "n": 6,
+      "workers": 2,
+      "p50_ms": 65.202,
+      "p95_ms": 100.829,
+      "ops_s": 27.32,
+      "cpu_s": 0.164,
+      "peak_rss_mib": 211.2
+    }
+  }
+}

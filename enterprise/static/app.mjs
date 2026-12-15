@@ -1,3 +1,4 @@
+import { shell, reading, formatSize, levelTag, icon } from "./drive.mjs";
 import { toolbox } from "./toolbox.mjs";
 import { catalog, editor, resetCatalog } from "./catalog.mjs";
 import { operations, classification } from "./operations.mjs";
@@ -128,6 +129,14 @@ function clear() {
   $("#credentials").close();
   $("#updatePassword").reset();
   $("#toolbox").replaceChildren();
+  $("#toolMenu").replaceChildren();
+  $("#toolMenu").onclick = null;
+  $("#upload").disabled = false;
+  $("#admission").replaceChildren();
+  $("#driveNav").replaceChildren();
+  $("#grade").value = "L1";
+  $("#uploadProgress").hidden = true;
+  $("#stats").replaceChildren();
   resetCatalog();
   token = "";
   epoch++;
@@ -141,7 +150,8 @@ function clear() {
 }
 async function refresh() {
   closeStudio();
-  workspace = await api("workspace");
+  const [state, drive] = await Promise.all([api("workspace"), api("drive")]);
+  workspace = state;
   const { user, role, documents, requests } = workspace;
   const staff = role === "employee";
   $("#login").hidden = true;
@@ -149,6 +159,7 @@ async function refresh() {
   $("#changePass").hidden = !config.password;
   $("#workspace").hidden = false;
   $("#upload").hidden = !staff;
+  $("#upload").disabled = false;
   $("#label").textContent = "受限文件　/　" + user;
   $("h1").textContent = {
     employee: "我的文件",
@@ -157,8 +168,7 @@ async function refresh() {
     reviewer: "案件覆核",
   }[role];
   $("#tip").textContent = {
-    employee:
-      "上傳後提出申請。每份核准綁定目前版本，有效 15 分鐘，只能下載一次。",
+    employee: "",
     manager: "核對申請用途與文件版本。核准後仍須由申請人完成下載。",
     reviewer:
       "核對封存事件、引用及調查意見。退回需附原因，結案後可下載簽章報告。",
@@ -173,24 +183,36 @@ async function refresh() {
   });
   toolbox({ api, workspace, refresh, message });
   desk.show(role);
+  shell({ api, workspace, data: drive, refresh, save, message });
   if (role === "reviewer") return;
-  $("#stats").innerHTML = [
-    ["受管文件", documents.length],
-    ["待簽核", requests.filter((r) => r.status === "pending").length],
-    ["回應完成", requests.filter((r) => r.status === "completed").length],
-  ]
-    .map(
-      ([name, n]) =>
-        "<article>" + name + "<strong>" + n + "</strong></article>",
-    )
-    .join("");
   const list = $("#list");
-  list.innerHTML = "<h2>" + (staff ? "文件與最新版本" : "申請紀錄") + "</h2>";
   const items = staff ? documents : requests;
+  const count = drive.receipts.filter((x) => x.state === "pending").length;
+  $("#stats").innerHTML = staff
+    ? "<div><b>" +
+      documents.length +
+      "</b> 份文件　·　<b>" +
+      documents.filter((x) => x.owner !== user).length +
+      '</b> 份共用</div><button id="pendingLink">' +
+      (count ? count + " 份隔離待審" : "上傳紀錄") +
+      "　›</button>"
+    : "<b>" +
+      requests.filter((r) => r.status === "pending").length +
+      " 筆待簽核</b>";
+  if (staff)
+    $("#pendingLink").onclick = () => $('[data-place="inbox"]').click();
+  list.innerHTML = staff
+    ? '<div class="fileHead"><b>文件名稱</b><b>機密等級</b><b>狀態</b></div>'
+    : "<h2>申請紀錄</h2>";
   if (!items.length) {
-    list.innerHTML += "<p>尚無紀錄。</p>";
+    list.innerHTML += staff
+      ? '<div class="empty">' +
+        icon("home") +
+        '<h2>將文件拖到這裡</h2><p>或選擇上方「上傳文件」，一次新增多份檔案。</p><button id="browse">選擇文件</button></div>'
+      : "<p>尚無紀錄。</p>";
+    if (staff) $("#browse").onclick = () => $("#upload").click();
     $("#info").innerHTML = staff
-      ? "<h2>開始操作</h2><p>上傳一份 TXT、PDF、CSV 或 XLSX，最大 5 MiB。文件名稱與內容會保存在本機。</p>"
+      ? "<h2>文件資訊</h2><p>通過檢測的文件會顯示在這裡。需審核的檔案可在「我的上傳」追蹤。</p>"
       : "請由財務專員送出下載申請。";
     if (config.demo && staff) {
       $("#info").innerHTML += button("sample", "建立合成薪資範例", true);
@@ -212,18 +234,39 @@ async function refresh() {
     const el = document.createElement("button");
     el.className = "row";
     el.dataset.key = row.id;
+    el.dataset.mine = String(d.owner === user);
+    const ext = d.name.split(".").pop().toUpperCase().slice(0, 5);
     el.innerHTML =
-      "<div><b>" +
+      '<div class="fileCell"><i data-ext="' +
+      esc(ext) +
+      '">' +
+      icon("doc") +
+      "</i><div><b>" +
       esc(d.name) +
       "</b><small>DOC-" +
       d.id +
       " · v" +
       row.version +
       "　" +
-      (r?.owner ?? d.owner) +
+      esc(r?.owner ?? d.owner) +
       (r ? "　/　申請 #" + r.id : "") +
-      "</small></div><span>" +
-      (d.held ? "資安隔離" : r ? states[r.status] : "尚未申請") +
+      (staff
+        ? "　·　" +
+          formatSize(d.size) +
+          (d.folder ? "　·　" + esc(d.folder) : "")
+        : "") +
+      "</small></div></div>" +
+      (staff ? levelTag(d.scan?.level) : "") +
+      "<span>" +
+      (d.held
+        ? "資安隔離"
+        : r
+          ? states[r.status]
+          : d.locked
+            ? "已鎖定"
+            : d.owner === user
+              ? "已入庫"
+              : "共用中") +
       "</span>";
     el.onclick = () => {
       selection = row.id;
@@ -248,7 +291,7 @@ function details(d, r, staff) {
     (r?.version ?? d.version) +
     "</h2>" +
     (staff
-      ? "<small>" +
+      ? "<details class=proof><summary>版本摘要與檢測紀錄</summary><small>" +
         d.size +
         " bytes · SHA-256</small><code>" +
         d.digest +
@@ -259,6 +302,7 @@ function details(d, r, staff) {
         d.version +
         "</small>") +
     classification(staff ? d.scan : r.scan) +
+    (staff ? "</details>" : "") +
     (r
       ? "<h3>申請 #" +
         r.id +
@@ -287,10 +331,15 @@ function details(d, r, staff) {
     const path = `documents/${d.id}/${d.version}/`;
     box.innerHTML += `<div class="line">${button("preview", "遮罩預覽")}${d.owner === workspace.user ? button("replace", "上傳同名新版本") : ""}</div><div id="masked"></div>`;
     if (d.owner === workspace.user) {
-      box.innerHTML += `<h3>開放同單位申請</h3><p>僅適用目前版本。下載仍須主管簽核，撤回會使未使用的授權失效。</p>
+      box.innerHTML += `<h3>開放同單位申請</h3><p>對方可閱讀遮罩內容及留言。限目前版本，下載另須主管簽核。</p>
         <form id="share" class="line"><input placeholder="員工帳號，例如 FIN-18" required maxlength="64"><button>開放申請</button></form>
         ${d.recipients.map((id) => `<div class="line">${esc(id)}<button data-revoke="${esc(id)}">撤回</button></div>`).join("")}`;
-      editor(d, api, refresh, message, config.embedding);
+      if (!d.canShare) {
+        $("#share").previousElementSibling.previousElementSibling.remove();
+        $("#share").previousElementSibling.remove();
+        $("#share").remove();
+      }
+      if (d.canRead) editor(d, api, refresh, message, config.embedding);
       $("#replace").onclick = () => {
         versionTarget = d;
         $("#file").click();
@@ -299,13 +348,28 @@ function details(d, r, staff) {
         await api(path + "grant", { recipient, enable });
         await refresh();
       }
-      $("#share").onsubmit = (e) => {
-        e.preventDefault();
-        grant($("#share input").value.trim(), true);
-      };
+      if (d.canShare)
+        $("#share").onsubmit = (e) => {
+          e.preventDefault();
+          grant($("#share input").value.trim(), true);
+        };
       box
         .querySelectorAll("[data-revoke]")
         .forEach((b) => (b.onclick = () => grant(b.dataset.revoke, false)));
+    }
+    if (d.canRead) reading(box, path, api);
+    else {
+      $("#preview").hidden = true;
+      box
+        .querySelector("h2")
+        .insertAdjacentHTML(
+          "afterend",
+          '<div class="note">' +
+            (d.scan?.level === "L5"
+              ? "極機密文件 · 禁止線上閱讀、分享與模型處理。"
+              : "此版本依分級或檔案格式限制線上閱讀。") +
+            " 可申請單次下載。</div>",
+        );
     }
     $("#preview").onclick = async () => {
       const output = $("#masked");
@@ -421,15 +485,70 @@ async function investigate(r) {
   };
 }
 async function publish(file) {
-  const extra = versionTarget
-    ? "&doc=" + versionTarget.id + "&base=" + versionTarget.version
-    : "";
-  const result = await api(
-    "documents?name=" + encodeURIComponent(file.name) + extra,
-    file,
-  );
-  selection = result.doc;
-  await refresh();
+  return uploadMany([file]);
+}
+async function uploadMany(files) {
+  if (!files.length || workspace?.role !== "employee") return;
+  const start = epoch,
+    progress = $("#uploadProgress"),
+    grade = $("#grade").value;
+  const failures = [],
+    accepted = [],
+    pending = [];
+  const target = versionTarget;
+  versionTarget = null;
+  if (target && files.length !== 1) throw Error("升版請選擇單一同名文件");
+  if (!progress.hidden) throw Error("已有一批文件正在上傳");
+  progress.hidden = false;
+  $("#upload").disabled = true;
+  try {
+    for (const [i, file] of files.entries()) {
+      if (epoch !== start) return;
+      progress.textContent =
+        "隔離送檢中　" +
+        (i + 1) +
+        " / " +
+        files.length +
+        "　" +
+        file.name +
+        " · " +
+        formatSize(file.size);
+      try {
+        const extra = target
+          ? "&doc=" + target.id + "&base=" + target.version
+          : "";
+        const result = await api(
+          "documents?name=" +
+            encodeURIComponent(file.name) +
+            "&grade=" +
+            grade +
+            extra,
+          file,
+        );
+        if (result.state === "released") accepted.push(result.doc);
+        else pending.push(result);
+      } catch (err) {
+        if (epoch !== start) return;
+        failures.push(file.name + " · " + err.message);
+      }
+    }
+    selection = accepted.at(-1);
+    await refresh();
+    if (pending.length) $("[data-place=inbox]").click();
+    message(
+      [
+        accepted.length + " 份已入庫",
+        pending.filter((x) => x.state === "pending").length + " 份隔離待審",
+        pending.filter((x) => x.state === "blocked").length + " 份安全攔截",
+        ...failures,
+      ].join("　"),
+    );
+  } finally {
+    if (epoch === start) {
+      progress.hidden = true;
+      $("#upload").disabled = false;
+    }
+  }
 }
 async function init() {
   config = await fetch("/api/config").then((r) => r.json());
@@ -518,10 +637,27 @@ async function init() {
     versionTarget = null;
     $("#file").click();
   };
+  const drop = $("#fileView");
+  drop.ondragover = (e) => {
+    if (
+      e.dataTransfer.types.includes("Files") &&
+      workspace?.role === "employee"
+    ) {
+      e.preventDefault();
+      drop.classList.add("over");
+    }
+  };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    versionTarget = null;
+    uploadMany([...e.dataTransfer.files]);
+  };
   $("#file").onchange = (e) => {
-    const f = e.target.files[0];
+    const f = [...e.target.files];
     e.target.value = "";
-    if (f) publish(f);
+    uploadMany(f);
   };
   clear();
   if (config.demo) $("#identity").onchange();

@@ -2,9 +2,10 @@
 <html lang="zh-Hant">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>TraceCase Enterprise · 受管文件中心</title>
+  <title>TraceCase Enterprise · 企業文件雲</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="workbench/index.css" />
+  <link rel="stylesheet" href="drive.css" />
   <header>
     <div class="wrap line">
       <svg
@@ -93,36 +94,61 @@
     </dialog>
     <div id="message" role="status" hidden></div>
     <section id="workspace" hidden>
-      <div class="line intro">
-        <div>
-          <small id="label"></small>
-          <h1></h1>
-        </div>
+      <aside id="rail">
+        <div class="rail-title">工作空間</div>
+        <div id="driveNav"></div>
+        <div class="rail-title">工具與流程</div>
+        <div id="toolMenu"></div>
         <button id="studio">流程設計中心</button>
-        <button id="refresh">重新整理</button
-        ><button id="upload" class="primary">＋ 上傳文件</button
-        ><input id="file" type="file" accept=".pdf,.txt,.xlsx,.csv" hidden />
-      </div>
-      <div id="tip"></div>
-      <section id="toolbox"></section>
-      <section id="catalog"></section>
-      <nav class="line" hidden>
-        <button id="activity">交付紀錄</button
-        ><button id="alerts">告警與案件</button><small id="sync"></small>
-      </nav>
-      <section id="operations" hidden></section>
-      <div id="regular">
-        <div id="stats"></div>
-        <div class="grid">
-          <div class="panel" id="list"></div>
-          <div class="panel" id="info"></div>
+        <div class="account">
+          <small>目前身分</small><strong id="label"></strong>
+        </div>
+      </aside>
+      <div id="desk">
+        <div class="line intro">
+          <div>
+            <small class="kicker">TraceCase　/　文件中心</small>
+            <h1></h1>
+          </div>
+
+          <button id="refresh">重新整理</button>
+          <div class="line" id="upOptions">
+            <label
+              >上傳分級
+              <select id="grade" aria-label="上傳分級">
+                <option value="L1">自動判定</option>
+                <option value="L2">L2 內部</option>
+                <option value="L3">L3 敏感</option>
+                <option value="L4">L4 機密</option>
+                <option value="L5">L5 極機密</option>
+              </select></label
+            ><button id="upload" class="primary">＋ 上傳文件</button
+            ><input id="file" type="file" multiple hidden />
+          </div>
+        </div>
+        <div id="uploadProgress" role="status" hidden></div>
+        <section id="admission" hidden></section>
+        <section id="toolbox"></section>
+        <div id="fileView">
+          <div id="tip"></div>
+          <section id="catalog"></section>
+          <nav class="line" hidden>
+            <button id="activity">交付紀錄</button
+            ><button id="alerts">告警與案件</button><small id="sync"></small>
+          </nav>
+          <section id="operations" hidden></section>
+          <div id="regular">
+            <div id="stats"></div>
+            <div class="grid">
+              <div class="panel" id="list"></div>
+              <div class="panel" id="info"></div>
+            </div>
+          </div>
+          <div id="quota"></div>
         </div>
       </div>
     </section>
-    <footer>
-      本機工作區　·　事件時間
-      UTC　·　只使用可信任的測試文件，敏感欄位比對無法取代病毒掃描。
-    </footer>
+    <footer>TraceCase Enterprise　·　受管文件工作空間</footer>
   </main>
   <script type="module" src="app.mjs"></script>
 </html>
