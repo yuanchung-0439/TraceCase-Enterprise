@@ -1,0 +1,63 @@
+{
+  "at": "2026-12-15T00:41:38.242279+00:00",
+  "checks": [
+    "production mode",
+    "no demo login",
+    "OIDC / PKCE / replay / owner",
+    "OIDC / PKCE / replay / reader",
+    "OIDC / PKCE / replay / manager",
+    "OIDC / PKCE / replay / analyst",
+    "OIDC / PKCE / replay / reviewer",
+    "cookie CSRF",
+    "role isolation",
+    "SQL and Redis",
+    "guard services",
+    "ClamAV signature",
+    "fail closed / av.sock",
+    "fail closed / guard.sock",
+    "ClamAV and secret rejection",
+    "unsafe input blocked",
+    "indirect injection containment",
+    "independent release and source recheck",
+    "Presidio and dual classification",
+    "Judge review",
+    "Chinese OCR",
+    "ordinary upload",
+    "masked preview",
+    "BGE-M3 semantic index",
+    "Ollama citation",
+    "shared preview cannot query owner index",
+    "one-time MinIO delivery",
+    "replay rejection and evidence",
+    "rejected edit preserves original",
+    "Langflow job",
+    "Langflow version publication",
+    "policy review and L5 rescan",
+    "behavior telemetry",
+    "session revocation"
+  ],
+  "issues": [
+    {
+      "scenario": "ordinary department rename in contact paragraph",
+      "outcome": "publication refused",
+      "classifier": {
+        "scores": {
+          "zh": 0.8206557035446167,
+          "deberta": 0.9088825583457947
+        },
+        "reviewed": false
+      }
+    }
+  ],
+  "services": {
+    "production": true,
+    "clamd": true,
+    "presidio": true,
+    "judge": true,
+    "zh": true,
+    "deberta": true
+  },
+  "model": "qwen3:4b-instruct",
+  "embedding": "bge-m3",
+  "elapsed_s": 23.97
+}

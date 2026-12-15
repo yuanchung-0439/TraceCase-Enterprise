@@ -41,7 +41,7 @@
 | Chromium 瀏覽器 | 試算、送審、核准、複檢、隔離、圖譜節點篩選通過 | [Playwright](../../tests/governance.cjs)，合成帳號 |
 | ClamAV | 正常字串 clean，自訂測試簽章 infected | 無網路 Linux 容器與 clamd，僅驗證通訊及處置 |
 | 繁中 OCR | 圖像 PDF 的「員工薪資明細」被辨識為「員工新資明細」，初次 L2，補上 OCR 語境規則後同檔 L4 | 一份合成影像，未估計一般中文辨識率 |
-| 企業環境 | 啟動條件、HTTPS 回呼與 Secure Cookie 有測試 | 仍需實際 IdP、憑證、正式病毒碼與還原演習 |
+| 企業環境 | [本機企業模式驗收](secure-acceptance.md)涵蓋 Dex、HTTPS 回呼、Secure Cookie、兩個 Worker 與本機模型 | 仍需公司 IdP、正式憑證、病毒碼更新與還原演習 |
 | 例外與撤權 | 主管核准後仍需覆核、舊版本失效、重複兌換拒絕 | [權限測試](../../tests/test_governance.py) |
 
 ## 重現

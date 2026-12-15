@@ -844,6 +844,8 @@ flowchart TB
 
 ## 測試與限制
 
+macOS 可用 [TraceCase-Verify.command](TraceCase-Verify.command) 建立隔離的企業驗收環境。它以五個 Dex 帳號登入，執行文件防護、授權交付、模型問答、Langflow 改版及政策複檢。執行前請依[環境需求和實測報告](docs/performance/secure-acceptance.md)配置本機模型。測試結束會關閉專用服務，保留檢查結果與品質警示。
+
 [壓力測試數據報告](docs/performance/README.md) 涵蓋 P1–P23。P20 兩輪以 512 份與 4,096 份合成文件執行 9,160 次操作，均通過斷言。六個用戶端混合查詢的 P95 由 139.45 ms 上升至 637.33 ms。另一組容器驗收中，兩個節點中斷後完成八筆任務，四次聯合復原均通過回讀核對。
 
 ### 07　交付驗證

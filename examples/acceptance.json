@@ -1,0 +1,8 @@
+{
+  "guard_python": ".venv-guard/bin/python",
+  "zh": "/srv/models/zh-injection-mmbert",
+  "deberta": "/srv/models/deberta-v3-base-prompt-injection-v2",
+  "judge": "qwen3:4b-instruct",
+  "embedding": "bge-m3",
+  "tessdata": "data/acceptance/tessdata"
+}
