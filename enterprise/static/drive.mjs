@@ -43,6 +43,12 @@ export const formatSize = (n) =>
 export const levelTag = (l) =>
   '<span class="grade ' + l + '">' + esc(l) + " " + esc(grades[l]) + "</span>";
 const icons = {
+  expand: "M9 4H4v5 M15 4h5v5 M4 15v5h5 M20 15v5h-5",
+  close: "M6 6l12 12 M18 6 6 18",
+  previous: "M15 5l-7 7 7 7",
+  next: "M9 5l7 7-7 7",
+  plus: "M5 12h14 M12 5v14",
+  minus: "M5 12h14",
   organization:
     "M12 3l4 2v5H8V5z M12 10v4 M5 17v-3h14v3 M2 17h6v5H2z M16 17h6v5h-6z",
   home: "M3 7h7l2 2h9v11H3z M3 7V4h7l2 3h8v2",
@@ -448,81 +454,6 @@ export function shell({ api, workspace: w, data, refresh, save, message }) {
     }
   }
 }
-export function reading(box, path, api) {
-  const panel = document.createElement("div");
-  panel.className = "reader";
-  panel.innerHTML =
-    '<div class="line"><button id="readDoc" aria-pressed="true">安全閱讀</button><button id="discuss">版本討論</button></div><div class="sheet"></div>';
-  box.querySelector("h2").after(panel);
-  let seq = 0;
-  const show = async (discuss = false, page = 1) => {
-    const current = ++seq,
-      out = panel.querySelector(".sheet");
-    panel.querySelector("#readDoc").setAttribute("aria-pressed", !discuss);
-    panel.querySelector("#discuss").setAttribute("aria-pressed", discuss);
-    out.textContent = "載入中…";
-    try {
-      const data = await api(
-        path + (discuss ? "comments" : "reader?page=" + page),
-      );
-      if (current !== seq || !panel.isConnected) return;
-      if (discuss) {
-        out.innerHTML =
-          '<form><input name="body" required maxlength="1000" placeholder="新增版本留言" aria-label="新增版本留言"><button>留言</button></form>' +
-          data
-            .map(
-              (x) =>
-                '<div class="post"><small>' +
-                esc(x.actor) +
-                " · " +
-                new Date(x.created).toLocaleString() +
-                "</small>" +
-                esc(x.body) +
-                "</div>",
-            )
-            .join("");
-        out.querySelector("form").onsubmit = async (e) => {
-          e.preventDefault();
-          await api(path + "comments", {
-            body: new FormData(e.target).get("body"),
-          });
-          show(true);
-        };
-      } else {
-        out.innerHTML =
-          "<pre>" +
-          esc(data.text) +
-          "</pre><small>敏感欄位已遮罩 · " +
-          data.page +
-          " / " +
-          data.pages +
-          "</small><small>" +
-          esc(data.watermark) +
-          "</small>";
-        if (data.image?.startsWith("data:image/webp;base64,")) {
-          const img = new Image();
-          img.alt = "文件圖片預覽";
-          img.src = data.image;
-          out.querySelector("pre").replaceWith(img);
-        }
-        if (page > 1 || page < data.pages)
-          for (const d of [-1, 1]) {
-            if (page + d < 1 || page + d > data.pages) continue;
-            const b = document.createElement("button");
-            b.textContent = d === -1 ? "上一頁" : "下一頁";
-            b.onclick = () => show(false, page + d);
-            out.append(b);
-          }
-      }
-    } catch (e) {
-      out.textContent = e.message;
-    }
-  };
-  panel.querySelector("#readDoc").onclick = () => show();
-  panel.querySelector("#discuss").onclick = () => show(true);
-  show();
-}
-
 function describe(data, level) {
   const rule = data.levels[level];
   const gate = {

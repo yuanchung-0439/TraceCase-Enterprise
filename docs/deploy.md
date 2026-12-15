@@ -18,6 +18,8 @@
 3. **雙擊啟動檔。** Mac 使用 `TraceCase.command`，Windows 使用 `TraceCase.cmd`。建置期間不要關閉終端機。若系統要求確認來源，先核對檔案與專案來源，請勿停用系統防護。
 4. **等到就緒。** 終端機應顯示 `Gateway / PostgreSQL / Redis / MinIO OK`，接著確認兩個工作節點正在執行。瀏覽器會開啟文件中心。若沒有自動開啟，請點上方登入網址。
 
+桌面版會一併建立 `tracecase-preview:local`。主機無須另裝 Microsoft Office 或 LibreOffice。正常啟動時可見 `LibreOffice preview OK`。轉檔服務使用內部 socket，不需要開放新連接埠。採用預建映像時，先在專案根目錄執行 `docker build -f ops/Preview -t tracecase-preview:local .`，再更新閘道與工作節點。未設定 `TRACECASE_PREVIEW_SOCKET` 的 Python 版保留 PDF 版面、圖片、表格和新版 Office 文字模式，舊版 Office、OpenDocument 與 RTF 依未解析文件處理。
+
 ## 02　登入與驗收
 
 1. 首次啟動空白文件庫，直接在瀏覽器設定管理帳號與 12 至 128 字的密碼，按「建立並登入」。此入口隨即關閉。既有文件庫直接登入。

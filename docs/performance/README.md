@@ -1,5 +1,23 @@
 # TraceCase 文件中心負載測試
 
+## 文件預覽
+
+2026-12-16 在 Docker Desktop 的獨立資料庫及儲存區，使用 ClamAV、Presidio、本機分類器及隔離的 LibreOffice。五份合成文件均以 L2 入庫，另一部門讀取五份文件均回 403。單次請求從用戶端送出到收到完整 HTTP 回應計時，未計瀏覽器繪製。詳見[原始數據](preview.json)。
+
+| 格式 | 上傳與檢測 ms | 首頁 ms | 顯示方式 |
+| --- | ---: | ---: | --- |
+| DOCX | 2,750 | 2,845 | 版面 |
+| PPTX | 1,884 | 1,985 | 版面 |
+| XLSX | 1,534 | 1,828 | 版面 |
+| TXT | 967 | 627 | 文字 |
+| CSV | 1,171 | 635 | 表格 |
+
+三路並行讀取上述文件，含 Word 和簡報第二頁，兩輪共 14 次。每秒完成 1.30 次，P50 為 2,142 ms，P95 為 3,496 ms。未快取 PDF 或頁面影像。這組數值適合追蹤小檔案回歸，大型簡報與長時間負載須另外評估。
+
+另用 [19 種合成檔案](preview-formats.json) 驗證預覽與權限。DOCX、PPTX、XLSX 均有版面輸出，PDF、DOC、ODT 第二頁需遮罩時保留原頁碼。XLS 與 ODP 樣本為 L3，僅顯示安全文字。其他部門讀取全部回 403，同部門主管獲分享後可讀，撤回後再讀回 403。首輪另有三份內容簡短的 TXT、XML、TSV 樣本遭分類器攔截，改用不同內容後可讀。格式支援與內容檢測分別判斷，模型可能誤判。
+
+執行 `python -m benchmarks.preview --output results.json` 可重測。需要執行中的本機防護服務、桌面映像及測試端的 python-docx 1.2.0、python-pptx 1.0.2、openpyxl。腳本建立暫時的 Compose 專案，結束後清除測試資料卷。
+
 ## 防禦等級調整
 
 [選級與指定審核人](../drive.md#上傳前選級與入庫後調級) · [四路並行調級壓測](../drive.md#負載測試) · [8095 實機驗收](protection-change.json) · [防護鏈路回歸](protection-change-load.json)

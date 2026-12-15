@@ -44,6 +44,17 @@ const assert = require("node:assert/strict");
       await p.locator("#message").evaluate((x) => (x.hidden = true));
       await p.screenshot({ path: "docs/assets/drive.png" });
     }
+    await p.click(".expandDoc");
+    await p
+      .locator("dialog[open] .sheet pre")
+      .filter({ hasText: "第一階段" })
+      .waitFor();
+    await p.click('[data-action="plus"]');
+    assert.equal(await p.textContent(".resetZoom"), "125%");
+    await p.keyboard.press("Escape");
+    await p.waitForSelector("dialog.previewDialog[open]", {
+      state: "detached",
+    });
     await p.click("#discuss");
     await p.fill(".sheet form input", "請確認清單");
     await p.click(".sheet form button");
@@ -66,6 +77,22 @@ const assert = require("node:assert/strict");
     );
     await p.click("[data-place=home]");
     await p.locator(".sheet pre").filter({ hasText: "第一階段" }).waitFor();
+    await p
+      .locator("#list .row")
+      .filter({ hasText: "資產清冊.csv" })
+      .dblclick();
+    await p
+      .locator(".previewDialog table")
+      .filter({ hasText: "六台" })
+      .waitFor();
+    await p.click(".switchMode");
+    await p
+      .locator(".previewDialog pre")
+      .filter({ hasText: "螢幕,六台" })
+      .waitFor();
+    await p.click(".switchMode");
+    await p.locator(".previewDialog table").waitFor();
+    await p.click('[data-action="close"]');
     await p.selectOption("#grade", "L5");
     await p.setInputFiles(
       "#file",

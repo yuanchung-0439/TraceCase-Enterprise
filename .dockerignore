@@ -12,3 +12,6 @@ guard/*
 !guard/fusion.py
 
 !guard/ollama.py
+!ops/
+ops/*
+!ops/office_preview.py

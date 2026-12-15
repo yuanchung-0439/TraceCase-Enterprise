@@ -12,6 +12,8 @@
 
 管理員從「組織與權限」建立部門與帳號、指派主管、資安人員及獨立稽核。資安人員可調整入庫條件、檢查上傳紀錄或隔離已入庫的版本。極機密文件由主管和獨立稽核分別確認，審核畫面不提供原文。
 
+點選文件可在右側直接預覽。按兩下檔名或按「放大預覽」，即可翻閱 Word、PowerPoint、Excel 和 PDF 的列印版面。CSV、TSV 可切換表格與文字，圖片直接顯示，純文字支援分頁。需遮罩的 Office 文件改用安全文字。詳見[支援格式與預覽流程](docs/drive.md#預覽方式與舊文件)及[並行測試](docs/performance/README.md#文件預覽)。
+
 ![文件中心的批次入庫清單與遮罩閱讀](docs/assets/drive.png)
 
 **文件中心**　[開啟本機工作區](http://127.0.0.1:8095) · [入庫流程、權限和極機密盲審](docs/drive.md) · [分區儲存設定](examples/vaults.json) · [負載數據](docs/performance/drive.json) · [ClamAV、Presidio 與本機模型驗收](docs/protected-desktop.md)
@@ -94,7 +96,7 @@ flowchart TB
 
 ## 一鍵部署
 
-先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 27 張技術圖、API 與評測結果。雙擊啟動後進入[文件中心](http://127.0.0.1:8095)。空白桌面文件庫會顯示「建立首位管理員」，已有帳號可直接登入。
+先安裝並啟動 Docker Desktop，解壓縮完整專案，雙擊對應的啟動檔。也可從 [GitHub Actions](https://github.com/yuanchung-0439/TraceCase-Enterprise/actions/workflows/test.yml) 成功的執行紀錄下載 `tracecase-desktop`，將其中的 `TraceCase-Desktop.zip` 再解壓一次，開啟「開始使用.html」。另附「架構與資安手冊.html」，可離線瀏覽 28 張技術圖、API 與評測結果。雙擊啟動後進入[文件中心](http://127.0.0.1:8095)。空白桌面文件庫會顯示「建立首位管理員」，已有帳號可直接登入。
 
 | 系統 | 啟動 | 停止並保留資料 |
 | --- | --- | --- |
@@ -336,6 +338,7 @@ stateDiagram-v2
 | 層級 | 技術 | 在專案中的用途 | 實作 |
 | --- | --- | --- | --- |
 | 文件管理介面 | HTML、CSS、ES Modules、Fetch | 登入、上傳、分享、簽核、目錄查找與編輯排程 | [app.mjs](enterprise/static/app.mjs) · [catalog.mjs](enterprise/static/catalog.mjs) |
+| 文件預覽 | LibreOffice、PDFium、Tesseract、Pillow、HTML Dialog | 隔離轉檔、單頁重編碼、文字遮罩、翻頁與縮放 | [轉檔服務](ops/office_preview.py) · [讀取與驗證](enterprise/reader.py) · [預覽介面](enterprise/static/preview.mjs) |
 | 調查介面 | SVG、Pointer Events | 拖曳、縮放、選節點回查引用。文件中心的案件調查採固定流程，鑑識工作台支援自訂分支 | [operations.mjs](enterprise/static/operations.mjs) · [canvas.mjs](web/canvas.mjs) |
 | HTTP 入口 | Python 3.11、FastAPI、Pydantic、Uvicorn | DTO 驗證、Host 與 Origin 檢查、角色限制、傳輸位元組記錄 | [server.py](enterprise/server.py) |
 | 認證 | scrypt、PyJWT、EdDSA、HttpOnly Cookie | 驗簽與撤銷檢查，依帳號取得角色及單位。外部目錄可選 RS256 與 JWKS | [passwords.py](enterprise/passwords.py) · [identity.py](enterprise/identity.py) |
@@ -449,7 +452,7 @@ flowchart TB
 | 安全攔截 | 疑似提示指令、機密詞或檢測達隔離門檻 | 留收據，無法用人工核准覆寫 |
 | 拒絕發布 | 私鑰或憑證格式、解析錯誤、空白內容或逾時 | 不建立版本 |
 
-[檢測器](enterprise/inspection.py) 可自動處理 8 MiB 內的 UTF-8 TXT、CSV、Markdown、DOCX 段落、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要 Tesseract，容器版含繁中與英文。主機版設定 TRACECASE_OCR_ZH=1 可啟用已安裝的繁中語言包。混合頁面只讀文字層。安全閱讀按頁顯示遮罩文字。另有結構預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
+[檢測器](enterprise/inspection.py) 可自動處理 8 MiB 內的 UTF-8 TXT、CSV、Markdown、DOCX 段落、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要 Tesseract，容器版含繁中與英文。主機版設定 TRACECASE_OCR_ZH=1 可啟用已安裝的繁中語言包。混合頁面在入庫時讀取文字層，預覽版面時另檢測頁面 OCR。桌面版附帶隔離的 Office 轉檔服務，版面預覽與原檔下載分別授權。另有結構預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
 
 ### 調查與簽章
 

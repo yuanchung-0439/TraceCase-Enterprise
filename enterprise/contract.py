@@ -177,8 +177,8 @@ ENDPOINTS = {
     ),
     "reader": (
         "authenticated",
-        "按頁讀取遮罩文字",
-        "text:str page:int pages:int watermark:str image:str?",
+        "依版本權限讀取安全文字，layout=true 優先顯示逐頁版面或表格",
+        "mode:str text:str page:int pages:int watermark:str image:str? rows:list? notice:str?",
     ),
     "comments": (
         "authenticated",

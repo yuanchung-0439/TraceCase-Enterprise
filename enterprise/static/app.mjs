@@ -1,12 +1,6 @@
+import { reading } from "./preview.mjs";
 import { collaborate } from "./organization.mjs";
-import {
-  protection,
-  shell,
-  reading,
-  formatSize,
-  levelTag,
-  icon,
-} from "./drive.mjs";
+import { protection, shell, formatSize, levelTag, icon } from "./drive.mjs";
 import { studio as quickEditor } from "./flows.mjs";
 import { toolbox } from "./toolbox.mjs";
 import { catalog, editor, resetCatalog } from "./catalog.mjs";
@@ -336,7 +330,12 @@ async function refresh() {
                 ? "已入庫"
                 : "共用中") +
       "</span>";
-    el.onclick = () => {
+    if (staff && d.canRead && !d.held) el.title = "按兩下放大預覽";
+    el.onclick = (event) => {
+      if (staff && event.detail === 2 && selection === row.id) {
+        $("#info .expandDoc:not([hidden])")?.click();
+        return;
+      }
       selection = row.id;
       message();
       list
@@ -406,7 +405,7 @@ function details(d, r, staff, drive) {
         $("#file").click();
       };
     }
-    if (d.canRead) reading(box, path, api);
+    if (d.canRead) reading(box, path, api, d);
     else {
       $("#preview").hidden = true;
       box

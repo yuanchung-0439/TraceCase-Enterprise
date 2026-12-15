@@ -1,6 +1,8 @@
 """Bounded file identification and local clamd transport."""
 
 import os
+import io
+from zipfile import ZipFile, BadZipFile
 import socket
 import struct
 import subprocess
@@ -50,6 +52,39 @@ def preflight():
         raise ValueError("需要 libmagic、繁中與英文 OCR 及 ClamAV")
 
 
+TEXT = {"csv", "txt", "md", "tsv", "json", "xml", "log"}
+ODF = {"odt": "text", "ods": "spreadsheet", "odp": "presentation"}
+
+
+def validate_office(body, ext):
+    if ext in ODF:
+        try:
+            with ZipFile(io.BytesIO(body)) as archive:
+                entries = archive.infolist()
+                if (
+                    len(entries) > 512
+                    or sum(i.file_size for i in entries) > 16 * 1024**2
+                    or any(
+                        i.filename.lower().startswith(("basic/", "scripts/", "object "))
+                        for i in entries
+                    )
+                    or "content.xml" not in archive.namelist()
+                    or archive.read("mimetype")
+                    != ("application/vnd.oasis.opendocument." + ODF[ext]).encode()
+                ):
+                    raise ValueError()
+        except (BadZipFile, KeyError) as exc:
+            raise ValueError() from exc
+    elif ext == "rtf":
+        if not body.startswith(b"{\\rtf") or b"\\object" in body.lower():
+            raise ValueError()
+    elif not body.startswith(bytes.fromhex("d0cf11e0a1b11ae1")) or any(
+        marker.encode("utf-16le") in body
+        for marker in ("VBA", "Macros", "ObjectPool", "EncryptedPackage")
+    ):
+        raise ValueError()
+
+
 def identify(body, ext):
     mime = (
         subprocess.check_output(
@@ -59,11 +94,14 @@ def identify(body, ext):
         .strip()
     )
     from .media import IMAGES
+    from .office import LEGACY
 
     if ext in IMAGES:
         if not mime.startswith("image/"):
             raise ValueError()
-    elif ext in ("csv", "txt", "md", "musicxml"):
+    elif ext in LEGACY:
+        validate_office(body, ext)
+    elif ext in TEXT or ext == "musicxml":
         if not (
             mime.startswith("text/")
             or mime in ("application/json", "application/xml")
@@ -74,6 +112,11 @@ def identify(body, ext):
         if mime != "application/pdf" or not body.startswith(b"%PDF-"):
             raise ValueError()
     elif ext in ("docx", "xlsx", "pptx"):
+        # macOS file(1) reports some valid OOXML packages as generic binary.
+        if mime == "application/octet-stream" and body.startswith(b"PK\x03\x04"):
+            with ZipFile(io.BytesIO(body)) as archive:
+                if "[Content_Types].xml" in archive.namelist():
+                    mime = "application/zip"
         if mime not in (
             "application/zip",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation",

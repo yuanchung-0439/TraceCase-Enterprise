@@ -194,6 +194,18 @@ def slides(body):
                 continue
             part = name.lower()
             ext = part.rsplit(".", 1)[-1]
+            if re.fullmatch(r"ppt/printersettings/printersettings[0-9]+\.bin", part):
+                # Office may include a binary printer preference part in an ordinary deck.
+                if deck.getinfo(name).file_size > 65536 or not any(
+                    el.get("ContentType")
+                    == "application/vnd.openxmlformats-officedocument.presentationml.printerSettings"
+                    and (
+                        el.get("Extension") == "bin" or el.get("PartName") == "/" + name
+                    )
+                    for el in ET.fromstring(deck.read("[Content_Types].xml"))
+                ):
+                    raise ValueError()
+                continue
             if part.startswith(("ppt/embeddings/", "ppt/activex/")) or ext in {
                 "bin",
                 "exe",

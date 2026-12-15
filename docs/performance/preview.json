@@ -1,0 +1,128 @@
+{
+  "measured": "2026-12-15T17:12:30.198184+00:00",
+  "environment": "Docker Desktop, PostgreSQL, MinIO, LibreOffice, ClamAV, Presidio, local detectors",
+  "samples": {
+    "docx": {
+      "upload_ms": 2750,
+      "level": "L2",
+      "mode": "page",
+      "first_ms": 2845
+    },
+    "pptx": {
+      "upload_ms": 1884,
+      "level": "L2",
+      "mode": "page",
+      "first_ms": 1985
+    },
+    "xlsx": {
+      "upload_ms": 1534,
+      "level": "L2",
+      "mode": "page",
+      "first_ms": 1828
+    },
+    "txt": {
+      "upload_ms": 967,
+      "level": "L2",
+      "mode": "text",
+      "first_ms": 627
+    },
+    "csv": {
+      "upload_ms": 1171,
+      "level": "L2",
+      "mode": "table",
+      "first_ms": 635
+    }
+  },
+  "foreign_denied": 5,
+  "concurrency": 3,
+  "requests": 14,
+  "throughput": 1.3,
+  "p50_ms": 2142.0,
+  "p95_ms": 3496,
+  "reads": [
+    {
+      "ext": "docx",
+      "page": 1,
+      "mode": "page",
+      "ms": 2126
+    },
+    {
+      "ext": "docx",
+      "page": 2,
+      "mode": "page",
+      "ms": 3496
+    },
+    {
+      "ext": "pptx",
+      "page": 1,
+      "mode": "page",
+      "ms": 2712
+    },
+    {
+      "ext": "pptx",
+      "page": 2,
+      "mode": "page",
+      "ms": 1994
+    },
+    {
+      "ext": "xlsx",
+      "page": 1,
+      "mode": "page",
+      "ms": 2893
+    },
+    {
+      "ext": "txt",
+      "page": 1,
+      "mode": "text",
+      "ms": 1431
+    },
+    {
+      "ext": "csv",
+      "page": 1,
+      "mode": "table",
+      "ms": 2082
+    },
+    {
+      "ext": "docx",
+      "page": 1,
+      "mode": "page",
+      "ms": 2258
+    },
+    {
+      "ext": "docx",
+      "page": 2,
+      "mode": "page",
+      "ms": 2158
+    },
+    {
+      "ext": "pptx",
+      "page": 1,
+      "mode": "page",
+      "ms": 2207
+    },
+    {
+      "ext": "pptx",
+      "page": 2,
+      "mode": "page",
+      "ms": 1806
+    },
+    {
+      "ext": "xlsx",
+      "page": 1,
+      "mode": "page",
+      "ms": 2436
+    },
+    {
+      "ext": "txt",
+      "page": 1,
+      "mode": "text",
+      "ms": 1168
+    },
+    {
+      "ext": "csv",
+      "page": 1,
+      "mode": "table",
+      "ms": 1775
+    }
+  ]
+}

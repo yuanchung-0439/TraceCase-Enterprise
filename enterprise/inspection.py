@@ -3,7 +3,8 @@
 import io
 import hashlib
 import os
-from .fileguard import identify
+from .fileguard import identify, TEXT
+from . import office
 import json
 import re
 import subprocess
@@ -22,7 +23,10 @@ def pages(payload, ext):
         yield "MusicXML", media.score_text(payload)
     elif ext == "pptx":
         yield from media.slides(payload)
-    elif ext in ("txt", "csv", "md"):
+    elif ext in office.LEGACY:
+        for method, text in pages(office.request(ext, payload), "pdf"):
+            yield ("OCR" if method == "OCR" else ext.upper() + " · PDF"), text
+    elif ext in TEXT:
         text = payload.decode("utf-8-sig")
         if "\0" in text:
             raise ValueError()
@@ -197,25 +201,44 @@ def extract_text(body, ext):
 
 
 def inspect(
-    name, body, extract=False, policy=None, *, allow_manual=False, thumbnail=False
+    name,
+    body,
+    extract=False,
+    policy=None,
+    *,
+    allow_manual=False,
+    thumbnail=False,
+    page=None,
 ):
+    ext = name.rsplit(".", 1)[-1].lower()
     try:
         result = subprocess.run(
             [
                 sys.executable,
                 "-m",
                 "enterprise.inspection",
-                name.rsplit(".", 1)[-1].lower(),
-                "thumbnail" if thumbnail else "extract" if extract else "scan",
+                ext,
+                "page"
+                if page is not None
+                else "thumbnail"
+                if thumbnail
+                else "extract"
+                if extract
+                else "scan",
+                str(page),
             ],
             input=body,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=36 if name.lower().endswith((".pptx", ".gif")) else 18,
+            timeout=50
+            if ext in office.LEGACY or page is not None
+            else 36
+            if ext in ("pptx", "gif")
+            else 18,
             check=True,
         )
         data = json.loads(result.stdout)
-        if not extract and not thumbnail:
+        if not extract and not thumbnail and page is None:
             text = data.pop("_text")
             if policy is not None:
                 from .dlp import analyze
@@ -286,12 +309,19 @@ if __name__ == "__main__":
         resource.setrlimit(resource.RLIMIT_AS, (768 * 1024**2, 768 * 1024**2))
     from .media import thumbnail
 
-    run = {"scan": classify, "extract": extract_text, "thumbnail": thumbnail}[
-        sys.argv[2]
-    ]
+    run = {
+        "scan": classify,
+        "extract": extract_text,
+        "thumbnail": thumbnail,
+        "page": office.render,
+    }[sys.argv[2]]
     body = sys.stdin.buffer.read()
     mime = identify(body, sys.argv[1])
-    result = run(body, sys.argv[1])
+    result = (
+        run(body, sys.argv[1], int(sys.argv[3]))
+        if run is office.render
+        else run(body, sys.argv[1])
+    )
     if run is classify:
         result["mime"] = mime
     print(json.dumps(result, ensure_ascii=False))

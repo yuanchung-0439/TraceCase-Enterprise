@@ -35,6 +35,11 @@ def check():
         if not client.ping():
             raise RuntimeError("Redis offline")
     Bucket(os.environ["TRACECASE_BUCKET"])
+    if os.getenv("TRACECASE_PREVIEW_SOCKET"):
+        from . import office
+
+        office.request()
+        print("LibreOffice preview OK")
     if os.getenv("TRACECASE_GUARD_SOCKET"):
         check_protection()
 

@@ -168,6 +168,19 @@ const { once } = require("node:events");
     await page.waitForFunction(
       () => document.querySelector(".sheet img")?.naturalWidth > 0,
     );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click(".sheet img");
+    await page.waitForSelector("dialog[open] .sheet img");
+    assert.equal(
+      await page.evaluate(() => {
+        const d = document.querySelector(".previewDialog");
+        return (
+          d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight
+        );
+      }),
+      true,
+    );
+    await page.click('[data-action="close"]');
     assert.deepEqual(errors, []);
     console.log(
       "Browser setup, organization, role updates, direct preview and peer assignment passed",

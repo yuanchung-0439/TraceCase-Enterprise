@@ -26,6 +26,8 @@ flowchart TB
     J["Ollama Judge"]
     F --> D -->|Unix socket| C -->|需覆核| J
   end
+  P -->|Office 文件| LO["LibreOffice · 隔離容器<br/>僅 Unix socket"]
+  LO -->|暫存 PDF| F
   P --> F
   P --> D
   P --> Q["私人搜尋與引文問答"]

@@ -28,7 +28,7 @@ ACCOUNTS = {
 }
 
 
-def run_check(folder, image):
+def run_check(folder, image, *, scenario=None):
     project = "tcverify" + secrets.token_hex(6)
     base = (ROOT / "compose.yaml").read_text()
     (folder / "compose.yaml").write_text(
@@ -137,7 +137,7 @@ print(json.dumps({z:c.list_objects_v2(Bucket=t)['KeyCount'] for z,(c,t) in bucke
                 "auth/login", json=dict(username=account, password=pwd)
             ).raise_for_status()
             clients.append(client)
-        return exercise(
+        return (scenario or exercise)(
             clients, counts, Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub))
         )
 

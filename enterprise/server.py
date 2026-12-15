@@ -578,8 +578,10 @@ def make_app(
         return drive.signed(user, key)
 
     @app.get("/api/documents/{doc}/{version}/reader")
-    def reader(doc: int, version: int, page: int = 1, user=Depends(who)):
-        return drive.reader(user, doc, version, page)
+    def reader(
+        doc: int, version: int, page: int = 1, layout: bool = False, user=Depends(who)
+    ):
+        return drive.reader(user, doc, version, page, layout)
 
     @app.get("/api/documents/{doc}/{version}/comments")
     def comments(doc: int, version: int, user=Depends(who)):

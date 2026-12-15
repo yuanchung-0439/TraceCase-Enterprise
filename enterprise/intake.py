@@ -24,12 +24,19 @@ from sqlalchemy import (
 from . import governance, security, vault, fileguard, seal
 from .ledger import meta, Rejected, document, scans, record, allowed
 from .screen import normalize, instruction
-from .media import MEDIA, IMAGES
+from .media import MEDIA
+from . import office
 from . import dlp
 
 LEVELS = ("L1", "L2", "L3", "L4", "L5")
 Grade = Literal["L1", "L2", "L3", "L4", "L5"]
-DOCUMENT_TYPES = MEDIA | {"txt", "csv", "xlsx", "pdf", "docx", "md"}
+DOCUMENT_TYPES = MEDIA | fileguard.TEXT | (office.PAGED - office.LEGACY)
+
+
+def supported(ext):
+    return ext in DOCUMENT_TYPES or (ext in office.LEGACY and office.configured())
+
+
 issuance = Table(
     "tc_intakes",
     meta,
@@ -244,7 +251,7 @@ def supported_retry(row):
         and row.scan.get("opaque")
         and row.scan.get("rule") == "manual-1"
         and row.size <= vault.INSPECTION_LIMIT
-        and row.name.rsplit(".", 1)[-1].lower() in MEDIA
+        and supported(row.name.rsplit(".", 1)[-1].lower())
     )
 
 
@@ -574,9 +581,8 @@ class Admissions:
         with self.ledger.engine.connect() as db:
             revision, policy = governance.current(db)
         stream.seek(0)
-        opaque = (
-            size > vault.INSPECTION_LIMIT
-            or name.rsplit(".", 1)[-1].lower() not in DOCUMENT_TYPES
+        opaque = size > vault.INSPECTION_LIMIT or not supported(
+            name.rsplit(".", 1)[-1].lower()
         )
         if opaque:
             try:
@@ -910,8 +916,8 @@ class Admissions:
                 ).mappings()
             ]
 
-    def reader(self, user, doc, version, page):
-        from .inspection import inspect
+    def reader(self, user, doc, version, page, layout=False):
+        from .reader import preview
 
         with self.ledger.write() as db:
             row = document(db, doc)
@@ -923,41 +929,8 @@ class Admissions:
             body, error = self.ledger.read_version(db, doc, version, display=True)
             check(not error, "文件完整性驗證失敗", 409)
             rev, policy = governance.current(db)
-        image = None
-        ext = row.name.rsplit(".", 1)[-1].lower()
-        legacy_preview = scan.get("recheckedFrom") and scan.get("detected") in (
-            "L1",
-            "L2",
-        )
-        if (
-            ext in IMAGES
-            and (scan["level"] <= "L2" or legacy_preview)
-            and not scan["fields"]
-        ):
-            image = inspect(row.name, body, thumbnail=True).get("image")
-            check(image, "無法產生圖片預覽", 422)
-            content = "圖片預覽"
-        elif row.name.lower().endswith((".csv", ".txt", ".md")):
-            content = body.decode("utf-8-sig")
-        else:
-            content = inspect(row.name, body, extract=True).get("text")
-        check(content, "目前無法顯示完整文字，請申請下載", 422)
-        if image:
-            masked = content
-        elif scan.get("displayOnly"):
-            masked, fields, _ = dlp.analyze(content, policy)
-            check(
-                set(fields) <= {"疑似提示指令", "PERSON"}
-                and not instruction(normalize(content))
-                and hashlib.sha256(masked.encode()).hexdigest()
-                == scan.get("displayDigest"),
-                "檢測結果已變更，請重新檢測",
-                409,
-            )
-        else:
-            masked = security.checked(content, "preview", doc, version, policy)
-        start = (page - 1) * 3500
-        check(0 <= start < len(masked), "頁碼不存在", 404)
+        view = preview(row.name, body, scan, page, layout, policy, doc, version)
+        view.setdefault("page", page)
         with self.ledger.write() as db:
             check(governance.current(db, True)[0] == rev, "策略已更新", 409)
             latest = document(db, doc)
@@ -971,11 +944,6 @@ class Admissions:
                 "檢測已更新，請重新整理",
                 409,
             )
-            record(db, user, "reader.opened", doc, version, reason=str(page))
-        return dict(
-            text=masked[start : start + 3500],
-            image=image,
-            page=page,
-            pages=(len(masked) + 3499) // 3500,
-            watermark=f"{user} · DOC-{doc} v{version} · {now()}",
-        )
+            record(db, user, "reader.opened", doc, version, reason=str(view["page"]))
+        view["watermark"] = f"{user} · DOC-{doc} v{version} · {now()}"
+        return view

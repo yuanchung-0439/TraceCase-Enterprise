@@ -3824,7 +3824,7 @@
     },
     "/api/documents/{doc}/{version}/reader": {
       "get": {
-        "summary": "按頁讀取遮罩文字",
+        "summary": "依版本權限讀取安全文字，layout=true 優先顯示逐頁版面或表格",
         "operationId": "reader",
         "parameters": [
           {
@@ -3854,6 +3854,16 @@
               "default": 1,
               "title": "Page"
             }
+          },
+          {
+            "name": "layout",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Layout"
+            }
           }
         ],
         "responses": {
@@ -3864,6 +3874,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
                     "text": {
                       "type": "string"
                     },
@@ -3877,6 +3890,19 @@
                       "type": "string"
                     },
                     "image": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "rows": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {}
+                    },
+                    "notice": {
                       "type": [
                         "string",
                         "null"

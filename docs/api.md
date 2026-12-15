@@ -44,11 +44,29 @@ POST 需 Content-Length。上傳使用原始位元組，預設無單檔配額，
 | POST /drive/receipts/{key} | 上傳者、當關審核人 | action、reason、fingerprint。回傳 state、doc、version |
 | POST /drive/receipts/{key}/recheck | 擁有者 | 限 canRecheck 為真的舊格式收件單。提交 fingerprint，通過後產生新 receipt、doc 與 version。失敗保留原收件單 |
 | GET /drive/receipts/{key}/report | 有權查看該收件單者 | Ed25519 簽章信封，payload.schema 為 tracecase-intake/1 |
-| GET /documents/{doc}/{version}/reader?page=1 | 擁有者或獲授權員工 | text、watermark、page、pages。符合預覽政策的圖片另有 image，為重編碼 WebP 的 data URL。頁碼不存在回 404，禁止閱讀回 403 |
+| GET /documents/{doc}/{version}/reader?page=1&layout=true | 擁有者或獲授權員工 | 逐頁讀取。layout 預設為 false，回傳模式與欄位見[文件預覽](#文件預覽) |
 | GET /documents/{doc}/{version}/comments | 同上 | 依時間倒序取最近 100 筆，包含 id、actor、body、created |
 | POST /documents/{doc}/{version}/comments | 同上 | body 1 至 1,000 字，通過 DLP 後回傳更新清單 |
 
 `POST /documents?name=guide.txt&grade=L5` 接收原始檔案。請對檔名做 URL 編碼。grade 是最低保密等級。released 才能使用文件編號與版本。pending 與 blocked 都回傳 held=true 且 doc、version 為 null。請以 receipt 查詢進度，避免重複送件。rejected 與 cancelled 為退回及撤回。長度無效或超過配額回 413，權限或格式政策不符回 403，檔案解析、防毒拒絕或內容不符回 422，檢測服務異常回 503。
+
+### 文件預覽
+
+`GET /api/documents/18/2/reader?page=1&layout=true` 優先取得版面或表格。省略 layout 時沿用文字閱讀或圖片預覽。每次回傳 `page`、`pages`、`mode`、`watermark` 和 `text`。`notice` 說明改用安全文字的原因。前端以回應的頁碼及模式更新工具列，切換模式後重設頁碼。
+
+| mode | 內容 |
+| --- | --- |
+| page | `image` 為目前頁面的 WebP data URL，`text` 為空字串 |
+| masked | 本頁不提供像素，`text` 僅含遮罩文字或受限提示。沿用原版面頁碼與 `layout=true` 繼續翻頁 |
+| image | `image` 為重編碼圖片，`text` 為圖片說明 |
+| table | `rows` 為已遮罩的二維字串陣列，`text` 為空字串 |
+| text | `text` 為當頁安全文字，`image` 為 null。後續翻頁使用 `layout=false` |
+
+```json
+{"mode":"table","page":1,"pages":1,"rows":[["項目","進度"],["文件驗收","已完成"]],"text":"","image":null,"watermark":"FIN-17 · DOC-18 v2 · 2026-12-16T02:00:00+00:00"}
+```
+
+無權閱讀回 403，頁碼不存在回 404，策略、檢測結果或完整性異常回 409，無法產生安全內容回 422，必要檢測服務不可用回 503。成功讀取會留下 `reader.opened` 事件與頁碼。回應帶有 `Cache-Control: no-store`。轉檔 socket 只供平台內部使用，前端不取得原檔路徑、暫存 PDF 或下載權杖。
 
 ### 指派調級審核人
 

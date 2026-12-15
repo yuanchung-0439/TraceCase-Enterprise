@@ -1,0 +1,208 @@
+{
+  "date": "2026-12-16",
+  "environment": "Disposable protected desktop tenant, synthetic files",
+  "samples": {
+    "docx": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 37060,
+      "read": 200,
+      "mode": "page",
+      "pages": 2,
+      "next": "page"
+    },
+    "pptx": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 30313,
+      "read": 200,
+      "mode": "page",
+      "pages": 2,
+      "next": "page"
+    },
+    "xlsx": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 5008,
+      "read": 200,
+      "mode": "page",
+      "pages": 1
+    },
+    "pdf": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 40780,
+      "read": 200,
+      "mode": "page",
+      "pages": 2,
+      "next": "masked"
+    },
+    "doc": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 22016,
+      "read": 200,
+      "mode": "page",
+      "pages": 2,
+      "next": "masked"
+    },
+    "ppt": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 508928,
+      "read": 200,
+      "mode": "page",
+      "pages": 2,
+      "next": "page"
+    },
+    "xls": {
+      "upload": 200,
+      "level": "L3",
+      "state": "released",
+      "bytes": 6144,
+      "read": 200,
+      "mode": "text",
+      "pages": 1
+    },
+    "odt": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 18038,
+      "read": 200,
+      "mode": "page",
+      "pages": 2,
+      "next": "masked"
+    },
+    "odp": {
+      "upload": 200,
+      "level": "L3",
+      "state": "released",
+      "bytes": 40095,
+      "read": 200,
+      "mode": "text",
+      "pages": 1
+    },
+    "ods": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 11513,
+      "read": 200,
+      "mode": "page",
+      "pages": 1
+    },
+    "rtf": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 88,
+      "read": 200,
+      "mode": "page",
+      "pages": 1
+    },
+    "txt": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 49,
+      "read": 200,
+      "mode": "text",
+      "pages": 1
+    },
+    "csv": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 65,
+      "read": 200,
+      "mode": "table",
+      "pages": 1
+    },
+    "png": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 636,
+      "read": 200,
+      "mode": "image",
+      "pages": 1
+    },
+    "json": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 24,
+      "read": 200,
+      "mode": "text",
+      "pages": 1
+    },
+    "xml": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 55,
+      "read": 200,
+      "mode": "text",
+      "pages": 1
+    },
+    "tsv": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 25,
+      "read": 200,
+      "mode": "table",
+      "pages": 1
+    },
+    "md": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 42,
+      "read": 200,
+      "mode": "text",
+      "pages": 1
+    },
+    "log": {
+      "upload": 200,
+      "level": "L2",
+      "state": "released",
+      "bytes": 24,
+      "read": 200,
+      "mode": "text",
+      "pages": 1
+    }
+  },
+  "blocked_samples": {
+    "txt": {
+      "upload": 200,
+      "level": "L5",
+      "state": "blocked",
+      "bytes": 73
+    },
+    "xml": {
+      "upload": 200,
+      "level": "L5",
+      "state": "blocked",
+      "bytes": 48
+    },
+    "tsv": {
+      "upload": 200,
+      "level": "L5",
+      "state": "blocked",
+      "bytes": 30
+    }
+  },
+  "unauthorized_read_http_403": 19,
+  "docx_grant_then_revoke": [
+    200,
+    403
+  ]
+}
