@@ -30,6 +30,7 @@ from . import (
     policies,
     security,
 )
+from . import workflows, workflow_graph, seal
 from .assistant import suggest
 from .cases import Docket
 from .catalog import label, log_request, recent, search
@@ -176,6 +177,8 @@ class OriginBoundary:
                 > (
                     MAX
                     if request.url.path == "/api/documents"
+                    else 131072
+                    if request.url.path.startswith("/api/studio/")
                     else 16384
                     if request.url.path == "/api/flows"
                     else 4096
@@ -242,6 +245,9 @@ def make_app(
     docket = Docket(ledger, key or Ed25519PrivateKey.generate())
     ledger.recover()
     scheduler = Scheduler(ledger, roles, directory)
+    scheduler.model = model or scheduler.model
+    scheduler.embedding = embedding or scheduler.embedding
+    studio = workflows.Studio(ledger, roles, scheduler.model, scheduler.embedding)
     dispatch = (
         Dispatcher(ledger, os.environ["TRACECASE_REDIS"])
         if not demo and os.getenv("TRACECASE_REDIS")
@@ -548,6 +554,85 @@ def make_app(
         payload.question = security.question(payload.question)
         with budget.use(user, model or (embedding and payload.mode == "ask")):
             return answers.answer(ledger, user, payload, model, embedding)
+
+    @app.get("/api/studio/catalog")
+    def studioCatalog(user=Depends(who)):
+        return studio.listing(user)
+
+    @app.post("/api/studio/plan")
+    def studioPlan(payload: Question, user=Depends(who)):
+        with budget.use(user, True):
+            return workflow_graph.plan(payload.question, studio.model)
+
+    @app.post("/api/studio/check")
+    def studioCheck(payload: workflow_graph.Graph, user=Depends(who)):
+        _, _, waves = workflow_graph.compile_graph(payload, screen=True)
+        return dict(waves=waves, digest=workflow_graph.digest(payload.model_dump()))
+
+    @app.post("/api/studio/versions")
+    def studioSave(payload: workflows.Save, user=Depends(who)):
+        return studio.save(user, payload)
+
+    @app.post("/api/studio/versions/{key}/decision")
+    def studioDecision(key: int, payload: Decision, user=Depends(who)):
+        return studio.review(user, key, payload.approve)
+
+    @app.post("/api/studio/versions/{key}/binding")
+    def studioBinding(key: int, payload: Decision, user=require("employee")):
+        return studio.bind(user, key, payload.approve)
+
+    @app.post("/api/studio/versions/{key}/preview")
+    def studioPreview(key: int, payload: workflows.Target, user=require("employee")):
+        with budget.use(user, True):
+            return studio.preview(user, key, payload)
+
+    @app.post("/api/studio/versions/{key}/start")
+    def studioStart(key: int, payload: workflows.Start, user=require("employee")):
+        return studio.launch(user, key, payload)
+
+    @app.get("/api/studio/runs")
+    def studioRuns(user=Depends(who)):
+        return studio.trace(user)
+
+    @app.post("/api/studio/runs/{key}/action")
+    def studioAction(key: int, payload: workflows.Action, user=Depends(who)):
+        return studio.action(user, key, payload)
+
+    @app.get("/api/studio/runs/{key}/report")
+    def studioReport(key: int, user=Depends(who)):
+        data = studio.trace(user, key)
+        if data["state"] not in ("completed", "failed", "cancelled"):
+            raise Rejected("工作尚未結束")
+        return seal.sign({"schema": "tracecase-workflow/1", **data}, docket.key)
+
+    @app.get("/api/studio/events")
+    def studioEvents(request: Request, user=Depends(who)):
+        import asyncio, json
+        from fastapi.responses import StreamingResponse
+
+        async def stream():
+            previous = ""
+            for _ in range(20):
+                if await request.is_disconnected():
+                    return
+                try:
+                    if await run_in_threadpool(who, request) != user:
+                        return
+                except HTTPException:
+                    return
+                value = workflow_graph.digest(
+                    await run_in_threadpool(studio.trace, user)
+                )
+                if value != previous:
+                    yield "data: " + json.dumps({"version": value}) + "\n\n"
+                    previous = value
+                await asyncio.sleep(1.5)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"X-Accel-Buffering": "no"},
+        )
 
     @app.post("/api/flows")
     def design(payload: policies.Policy, user=require("employee")):

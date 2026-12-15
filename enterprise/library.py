@@ -115,6 +115,16 @@ def change(ledger, user, batch):
             db.execute(delete(filing).where(filing.c.doc == doc))
             db.execute(filing.insert().values(**state))
             record(db, user, "library." + action, doc, row.version)
+            if action == "move" and folder and (not status or status.folder != folder):
+                from .workflows import trigger
+
+                trigger(db, user, doc, row.version, "folder", folder)
+            elif action == "restore" or (
+                action == "unlock" and status and status.locked
+            ):
+                from .workflows import trigger
+
+                trigger(db, user, doc, row.version, action)
     return dict(ids=ids, action=action)
 
 

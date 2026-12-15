@@ -115,6 +115,16 @@ def restore(source, destination, public):
             )
             db.execute("delete from tc_grants")
             if db.execute(
+                "select 1 from sqlite_master where name='tc_workflow_delivery'"
+            ).fetchone():
+                db.execute(
+                    "update tc_workflow_delivery set state='cancelled' where state='pending'"
+                )
+            if db.execute(
+                "select 1 from sqlite_master where name='tc_workflow_triggers'"
+            ).fetchone():
+                db.execute("delete from tc_workflow_triggers")
+            if db.execute(
                 "select 1 from sqlite_master where name='tc_delegations'"
             ).fetchone():
                 db.execute("delete from tc_delegations")

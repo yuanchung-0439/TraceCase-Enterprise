@@ -387,7 +387,17 @@ class Ledger:
             )
             return dict(level=result["level"], held=held, revision=revision)
 
-    def publish(self, user, name, body, doc=None, base=None, job=None, claim=None):
+    def publish(
+        self,
+        user,
+        name,
+        body,
+        doc=None,
+        base=None,
+        job=None,
+        claim=None,
+        expected_revision=None,
+    ):
         from .security import contain, note
 
         digest = hashlib.sha256(body).hexdigest()
@@ -395,6 +405,8 @@ class Ledger:
 
         with self.engine.connect() as reader:
             revision, policy = governance.current(reader)
+        if expected_revision is not None and revision != expected_revision:
+            raise Rejected("流程政策版本已過期")
         result = self.assess(name, body, revision, policy)
         suspect = result["level"] >= policy.hold
         reason = (
@@ -514,6 +526,10 @@ class Ledger:
             )
             if suspect:
                 contain(db, "system", doc, version, reason)
+            if not suspect and job is None:
+                from .workflows import trigger
+
+                trigger(db, user, doc, version, "upload" if version == 1 else "update")
             return dict(doc=doc, version=version, digest=digest, held=suspect)
 
     def grant(self, user, doc, version, recipient, enable):
@@ -576,6 +592,10 @@ class Ledger:
                 version,
                 reason=recipient,
             )
+            if enable:
+                from .workflows import trigger
+
+                trigger(db, user, doc, version, "grant")
             return {"granted": enable}
 
     def preview(self, user, doc, version):
@@ -956,3 +976,50 @@ class Ledger:
             return sorted(
                 [dict(published), *rows, *map(dict, other)], key=lambda row: row["id"]
             )
+
+
+# Each saved graph is immutable. Publication changes visibility, not the snapshot.
+workflows = Table(
+    "tc_workflow_versions",
+    meta,
+    Column("id", Integer, primary_key=True),
+    Column("owner", String, nullable=False, index=True),
+    Column("unit", String, nullable=False),
+    Column("parent", Integer),
+    Column("spec", JSON, nullable=False),
+    Column("digest", String, nullable=False),
+    Column("state", String, nullable=False),
+    Column("reviewer", String),
+    Column("created", Integer, nullable=False),
+)
+runs = Table(
+    "tc_workflow_runs",
+    meta,
+    Column("job", ForeignKey(jobs.c.id), primary_key=True, autoincrement=False),
+    Column("flow", ForeignKey(workflows.c.id), nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("source", String, nullable=False),
+    Column("timeline", JSON, nullable=False),
+    Column("votes", JSON, nullable=False),
+    Column("waiting", JSON, nullable=False),
+    Column("created", Integer, nullable=False),
+)
+bindings_flow = Table(
+    "tc_workflow_triggers",
+    meta,
+    Column("actor", String, primary_key=True),
+    Column("event", String, primary_key=True),
+    Column("folder", String, primary_key=True),
+    Column("flow", ForeignKey(workflows.c.id), nullable=False),
+)
+
+deliveries = Table(
+    "tc_workflow_delivery",
+    meta,
+    Column("job", ForeignKey(jobs.c.id), primary_key=True, autoincrement=False),
+    Column("channel", String, nullable=False),
+    Column("destination", String, nullable=False),
+    Column("state", String, nullable=False),
+    Column("attempt", Integer, nullable=False),
+    Column("due", Integer, nullable=False),
+)

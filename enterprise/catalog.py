@@ -169,6 +169,9 @@ def label(ledger, user, doc, version, labels):
         db.execute(delete(tags).where(tags.c.doc == doc))
         db.execute(tags.insert().values(doc=doc, labels=labels.strip()))
         record(db, user, "tags.changed", doc, version)
+        from .workflows import trigger
+
+        trigger(db, user, doc, version, "tagged")
         return dict(tags=labels.strip())
 
 

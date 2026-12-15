@@ -62,6 +62,11 @@ def main():
             json.loads(args.report.read_bytes()),
             Ed25519PublicKey.from_public_bytes(args.public.read_bytes()),
         )
+        if payload["schema"] == "tracecase-workflow/1":
+            if payload["state"] not in ("completed", "failed", "cancelled"):
+                raise ValueError()
+            print("簽章有效", payload["job"], payload["state"], payload["digest"])
+            return
         if payload["state"] != "closed" or payload["schema"] != "tracecase/1":
             raise ValueError()
     except (InvalidSignature, ValueError, TypeError, KeyError):

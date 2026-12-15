@@ -11,12 +11,37 @@ import jwt
 from fastapi import HTTPException
 
 from sqlalchemy import select, update, delete, or_
-from .ledger import accounts, bindings, grants, docs, jobs, requests, record
+from .ledger import (
+    workflows,
+    bindings_flow,
+    accounts,
+    bindings,
+    grants,
+    docs,
+    jobs,
+    requests,
+    record,
+)
 from .policies import delegates
 from .sso import BrowserLogin, tls_context
 
 
 def revoke(db, account):
+    affected = select(workflows.c.id).where(
+        or_(workflows.c.owner == account, workflows.c.reviewer == account)
+    )
+    db.execute(
+        delete(bindings_flow).where(
+            or_(bindings_flow.c.actor == account, bindings_flow.c.flow.in_(affected))
+        )
+    )
+    db.execute(
+        update(workflows)
+        .where(
+            workflows.c.id.in_(affected), workflows.c.state.in_(["shared", "submitted"])
+        )
+        .values(state="private")
+    )
     owned = select(docs.c.id).where(docs.c.owner == account)
     db.execute(
         delete(grants).where(

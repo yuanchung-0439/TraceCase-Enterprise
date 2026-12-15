@@ -7,6 +7,34 @@ from pathlib import Path
 from .server import make_app
 
 ENDPOINTS = {
+    "studioCatalog": (
+        "authenticated",
+        "可用節點、流程版本與事件綁定",
+        "registry:dict versions:list bindings:list",
+    ),
+    "studioPlan": ("authenticated", "生成不執行的流程草稿", "mode:str graph:dict"),
+    "studioCheck": (
+        "authenticated",
+        "檢查節點與連線，回傳拓撲層級",
+        "waves:list digest:str",
+    ),
+    "studioSave": ("authenticated", "另存不可變更的流程版本", "id:int digest:str"),
+    "studioDecision": ("manager,reviewer", "部門範本覆核", "state:str"),
+    "studioBinding": ("employee", "綁定或移除個人事件觸發器", "enabled:bool"),
+    "studioPreview": (
+        "employee",
+        "模擬流程與簽核關卡",
+        "timeline:list terminal:str size:int excerpt:str",
+    ),
+    "studioStart": ("employee", "依指定版本建立批次任務", "jobs:list due:int"),
+    "studioRuns": (
+        "authenticated",
+        "執行紀錄與本人待審關卡",
+        "[job:int flow:int name:str actor:str doc:int version:int state:str due:int started:int? finished:int? created:int result:str? timeline:list waiting:dict votes:list digest:str revision:int source:str delivery:str? canReview:bool]",
+    ),
+    "studioAction": ("authenticated", "簽核、退回、暫停、繼續或取消", "state:str"),
+    "studioEvents": ("authenticated", "工作狀態更新串流", ""),
+    "studioReport": ("authenticated", "匯出簽章流程證據", "payload:dict signature:str"),
     "signIn": ("public", "以帳密登入及設定 JWT Cookie", "user:str expires:int"),
     "signOut": ("authenticated", "撤銷目前 JWT", "ok:bool"),
     "changePassword": ("authenticated", "更新密碼並撤銷全部登入", "ok:bool"),
@@ -207,6 +235,10 @@ def contract():
                 if key == "download"
                 else {"application/json": {"schema": schema}}
             )
+            if key == "studioEvents":
+                responses["200"]["content"] = {
+                    "text/event-stream": {"schema": {"type": "string"}}
+                }
             if key in ("authorize", "callback"):
                 responses.pop("200")
                 responses["303"] = {
@@ -225,6 +257,8 @@ def contract():
                 "draft",
                 "review",
                 "trialPolicy",
+                "studioPlan",
+                "studioPreview",
             ):
                 responses["429"] = {
                     "description": "登入驗證次數或並行數達上限"

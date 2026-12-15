@@ -126,6 +126,8 @@ class Scheduler:
         self.directory = directory
         self.ledger = ledger
         self.roles = roles
+        self.model = os.getenv("TRACECASE_WORKFLOW_MODEL")
+        self.embedding = os.getenv("TRACECASE_WORKFLOW_EMBEDDING")
 
     def preview(self, user, key, doc, version):
         from .policies import policy_route, Policy
@@ -333,6 +335,13 @@ class Scheduler:
         if row.state != "running" or row.params.get("claim") != claim:
             return False
         try:
+            if row.params.get("workflow"):
+                from .workflows import Studio
+
+                Studio(self.ledger, self.roles, self.model, self.embedding).execute(
+                    row, claim, self.directory
+                )
+                return True
             with self.ledger.write() as db:
                 doc = document(db, row.doc, editing=True)
                 if doc.owner != row.actor or self.roles.get(row.actor) != "employee":

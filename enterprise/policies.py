@@ -157,6 +157,8 @@ def inbox(ledger, user, roles):
             for job in db.execute(
                 select(jobs).where(jobs.c.state == "review", jobs.c.actor != user)
             ).mappings():
+                if job.params.get("workflow"):
+                    continue
                 if units.get(job.actor) == unit and roles.get(job.actor) == "employee":
                     reviews.append(
                         dict(
@@ -187,6 +189,7 @@ def decide(ledger, user, roles, key, approve):
         if (
             not unit
             or not job
+            or job.params.get("workflow")
             or job.actor == user
             or roles.get(job.actor) != "employee"
             or (ledger.units and ledger.units.get(job.actor) != unit)
