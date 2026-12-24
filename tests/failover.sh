@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 id=$(openssl rand -hex 3)
-export PLATFORM_PROJECT="tracecase-check-$id" PLATFORM_PORT="${PLATFORM_PORT:-8097}"
+export PLATFORM_PROJECT="tracecase-check-$id" PLATFORM_PORT="${PLATFORM_PORT:-8097}" EDITOR_PORT="${EDITOR_PORT:-8099}"
 scratch=$(mktemp -d)
 export PLATFORM_ENV="$scratch/platform.env"
 logs=${SHOTS:-$scratch}/containers.log
@@ -21,10 +21,11 @@ trap 'exit 1' INT TERM
 deploy/up.sh
 # Made by up.sh, for checking signatures here.
 export SIGNING_KEYS="$scratch/signing"
-for login in failover spaces; do
-  openssl rand -hex 12 >"$scratch/$login"
-  deploy/up.sh run --rm -T migrate admin create "$login" <"$scratch/$login"
+export BASE_URL="http://127.0.0.1:$PLATFORM_PORT" EDITOR_URL="http://127.0.0.1:$EDITOR_PORT"
+# Some of them only: CHECKS="editor editor-load" tests/failover.sh
+for check in ${CHECKS:-failover editor spaces}; do
+  ADMIN_LOGIN=$check ADMIN_PASSWORD=$(openssl rand -hex 12)
+  export ADMIN_LOGIN ADMIN_PASSWORD
+  echo "$ADMIN_PASSWORD" | deploy/up.sh run --rm -T migrate admin create "$check"
+  node "tests/$check.cjs"
 done
-export BASE_URL="http://127.0.0.1:$PLATFORM_PORT"
-ADMIN_LOGIN=failover ADMIN_PASSWORD=$(cat "$scratch/failover") node tests/failover.cjs
-ADMIN_LOGIN=spaces ADMIN_PASSWORD=$(cat "$scratch/spaces") node tests/spaces.cjs

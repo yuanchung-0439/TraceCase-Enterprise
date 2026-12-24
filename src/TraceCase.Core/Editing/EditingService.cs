@@ -157,23 +157,24 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
                         await tx.CommitAsync(stop);
                         throw Refused();
                     }
-                    if (own) seat.Changed = true;
-                    await db.SaveChangesAsync(stop);
+                    await Authors();
                     await outcome.Hold(session);
                 }
                 // While a version made from it is being inspected, the last content belongs to that version.
                 var before = session.State == EditState.Finishing && await db.Versions.AnyAsync(v => v.Id == session.VersionId && v.ObjectKey == session.WorkingKey, stop) ? null : session.WorkingKey;
                 (session.WorkingKey, session.WorkingSha256, session.WorkingSize, session.SavedAt) = (key, sha256, size, Now);
-                if (own) seat.Changed = true;
-                else audit.Append(new(seat.PersonId, "document.edit.save", "kept", DocumentId: session.DocumentId, VersionId: session.BaseVersionId));
+                if (!own) audit.Append(new(seat.PersonId, "document.edit.save", "kept", DocumentId: session.DocumentId, VersionId: session.BaseVersionId));
                 await db.SaveChangesAsync(stop);
-                await Live(sessionId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Changed, true), stop);
+                await Authors();
                 await tx.CommitAsync(stop);
                 unused = before;
                 return session.SavedAt;
             }
             finally { if (unused is not null) await Drop(unused); }
         }
+
+        // The editor does not say who typed what, and often saves only after everybody has left.
+        Task Authors() => db.EditSeats.Where(s => s.SessionId == sessionId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Changed, true), stop);
 
         async Task<bool> Others()
         {

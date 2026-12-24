@@ -17,6 +17,16 @@ namespace TraceCase.Tests;
 public class EditingTests(Fixture fixture) : EditingTest(fixture)
 {
     [Fact]
+    public async Task Pages_may_show_the_editor_and_no_other_site()
+    {
+        async Task<string> Rules(string path) => (await Main.CreateClient().GetAsync(path)).Headers.GetValues("Content-Security-Policy").Single();
+        var rules = await Rules("/");
+        Assert.Contains("; frame-src https://edit.example.test;", rules);
+        Assert.Contains("; form-action 'self' https://edit.example.test;", rules);
+        Assert.DoesNotContain("edit.example.test", await Rules("/s/none")); // People from outside never edit.
+    }
+
+    [Fact]
     public async Task Two_people_join_one_session_and_both_saves_stay()
     {
         var id = await Office();

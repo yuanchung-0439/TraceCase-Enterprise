@@ -21,6 +21,19 @@ if ! grep -q '^SIGNING_TIMESTAMP_URL=.' "$envfile"; then
   chmod g+r "$SIGNING_DIR"/*
   export COMPOSE_PROFILES=evaluation SIGNING_TIMESTAMP_URL=http://tsa:8318 SIGNING_NOTICE=測試憑證，不具效力
 fi
+# Online editing starts by itself in a trial. For production, set ONLINE_EDITING=true once the editor is licensed.
+setting() { sed -n "s/^$1=//p" "$envfile" | tail -1; }
+online=${ONLINE_EDITING:-$(setting ONLINE_EDITING)}
+if [ "${online:-${trial:+true}}" = true ]; then
+  export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}editing" EDITING_URL=http://gate:8082
+  EDITING_PARENT=${PUBLIC_URL:-$(setting PUBLIC_URL)}
+  EDITING_PUBLIC_URL=${EDITING_PUBLIC_URL:-$(setting EDITING_PUBLIC_URL)}
+  export EDITING_PARENT="${EDITING_PARENT:-http://127.0.0.1:${PLATFORM_PORT:-8096}}"
+  export EDITING_PUBLIC_URL="${EDITING_PUBLIC_URL:-http://127.0.0.1:${EDITOR_PORT:-8098}}"
+  export EDITING_HOST="${EDITING_PUBLIC_URL#*://}"
+  case $EDITING_PUBLIC_URL in https:*) export EDITING_TLS=true ;; esac
+  trial="$trial gate"
+fi
 # The servers read the certificate through the group of its file.
 SIGNING_GROUP=$(ls -n "$SIGNING_DIR/company.p12" | awk '{print $4}')
 export SIGNING_GROUP

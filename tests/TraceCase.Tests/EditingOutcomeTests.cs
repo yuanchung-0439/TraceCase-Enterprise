@@ -93,6 +93,17 @@ public class EditingOutcomeTests(Fixture fixture) : EditingTest(fixture)
     }
 
     [Fact]
+    public async Task Everyone_who_left_before_the_only_save_is_an_author()
+    {
+        var id = await Office();
+        var (member, boss) = (await Join("member", id), await Join("boss", id));
+        await Seen("boss", boss, left: true);
+        await Seen("member", member, left: true);
+        await Save(member, "兩人都寫了", closing: true); // The editor saves once, after the last page has closed.
+        Assert.Equal(2, (await View("member", id)).GetProperty("versions")[0].GetProperty("editors").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Session_without_changes_makes_no_version()
     {
         Clock.Stop();

@@ -13,6 +13,12 @@
 
 重測：`SEARCH_DOCUMENTS=200000 SEARCH_REPORT=search.json dotnet test --solution TraceCase.slnx --filter-class "*SearchSpeedTests"`。
 
+## 多人同時編輯
+
+2026-12-24 在開發用的 Mac 上啟動整套平台與 Collabora 評估版。5 個瀏覽器分頁同時編輯同一份 DOCX，各自在不同段落輸入 50 段有編號的文字，重複 3 輪。每輪 250 段都完整保留、順序正確，5 人都列為作者。輸入約 4 秒，所有人離開後約 8 秒，新版本通過檢測並開放。
+
+這項測試只確認文字不會遺失，沒有測更多人或更大的檔案。重測：`CHECKS=editor-load tests/failover.sh`。
+
 ## 文件預覽
 
 2026-12-16 在 Docker Desktop 的獨立資料庫及儲存區，使用 ClamAV、Presidio、本機分類器及隔離的 LibreOffice。五份合成文件均以 L2 入庫，另一部門讀取五份文件均回 403。單次請求從用戶端送出到收到完整 HTTP 回應計時，未計瀏覽器繪製。詳見[原始數據](preview.json)。

@@ -391,7 +391,7 @@ Higher_level_found_after_editing_suspends_shares_as_an_upload_does();
   - 入口新增第二個來源（評估環境為 `127.0.0.1:8098`），只轉送官方文件列出的 `/browser`、`/cool`、`/hosting/capabilities`，並移除 `Cookie` 標頭。管理介面 `/cool/adminws` 與 `/browser/*/admin` 回 404
   - 設定 `Editing:PublicUrl`、`Editing:DiscoveryUrl`。未設定時不顯示線上編輯，只提供簽出
 
-- [ ] **Step 1: 寫失敗測試**，加入 `tests/failover.cjs`
+- [x] **Step 1: 寫失敗測試**，加入 `tests/failover.cjs`
 
 ```text
 11 兩個瀏覽器編輯同一份文件，途中強制停止一台 API，結束後兩人的內容都在新版本裡
@@ -400,9 +400,9 @@ Higher_level_found_after_editing_suspends_shares_as_an_upload_does();
 14 入口不轉送平台的登入 Cookie，也不開放編輯服務的管理介面
 ```
 
-- [ ] **Step 2: 執行並確認失敗**
-- [ ] **Step 3: 實作**，測試通過。
-- [ ] **Step 4: Commit** `feat(deploy): run the online editor in its own closed network`
+- [x] **Step 2: 執行並確認失敗**
+- [x] **Step 3: 實作**，測試通過。
+- [x] **Step 4: Commit** `feat(deploy): run the online editor in its own closed network`
 
 ### Task 10: 介面
 

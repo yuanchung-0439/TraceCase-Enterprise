@@ -38,6 +38,6 @@ public sealed class EditSeat
     /// <summary>The page reports about every half minute.</summary>
     public required DateTimeOffset SeenAt { get; set; }
     public bool Left { get; set; }
-    /// <summary>The content changed while this person was there. The editor does not say who typed what.</summary>
+    /// <summary>The content was saved after this person opened it.</summary>
     public bool Changed { get; set; }
 }

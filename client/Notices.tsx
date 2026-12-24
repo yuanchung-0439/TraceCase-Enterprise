@@ -19,6 +19,9 @@ const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (n
   Assigned: { icon: ClipboardCheck, says: (n) => `有人把 ${n} 的事項交辦給你` },
   TaskDue: { icon: TriangleAlert, tone: "red", says: (n) => `你在 ${n} 的交辦事項已到期` },
   TaskDone: { icon: Check, says: (n) => `你在 ${n} 交辦的事項已完成` },
+  EditHeld: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 的線上編輯沒有成為新版本，需要修正` },
+  EditExpiring: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 保留的編輯內容一天後會移除` },
+  EditGivenUp: { icon: Undo2, says: (n) => `${n} 保留的編輯內容已被放棄` },
 };
 
 /** The bell, and what it has to say. */
