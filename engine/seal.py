@@ -24,6 +24,7 @@ def prepare(body, stamp):
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
     from pyhanko.sign import signers
     from pyhanko.sign.fields import MDPPerm, SigFieldSpec, SigSeedSubFilter
+    from pyhanko.stamp import TextStampStyle
 
     w = IncrementalPdfFileWriter(io.BytesIO(body), strict=False)
     earlier = len(w.prev.embedded_signatures)
@@ -43,7 +44,9 @@ def prepare(body, stamp):
     )
     # No certificate here, because the engine never signs.
     signer = signers.ExternalSigner(None, None, signature_value=256)
-    signing = signers.PdfSigner(meta, signer, new_field_spec=field)
+    # The page already shows the box. pyHanko would print its own stamp over it, in a font without Chinese.
+    blank = TextStampStyle(stamp_text="", border_width=0)
+    signing = signers.PdfSigner(meta, signer, new_field_spec=field, stamp_style=blank)
     digest, _, output = asyncio.run(
         signing.async_digest_doc_for_signing(w, bytes_reserved=RESERVED)
     )
