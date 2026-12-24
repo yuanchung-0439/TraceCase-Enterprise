@@ -442,10 +442,10 @@ Higher_level_found_after_editing_suspends_shares_as_an_upload_does();
 **Files:**
 - Modify: `docs/platform.md`、`README.md`、`.github/workflows/test.yml`
 
-- [ ] **Step 1: 同時編輯的壓力測試**：5 個瀏覽器在同一份 DOCX 各輸入 50 段有編號的文字，結束後 250 段都在。重複 3 次。
-- [ ] **Step 2: 執行** `scripts/test.sh`、四組瀏覽器流程與 `tests/failover.sh`，預期全部通過。CI 新增的工作與現有工作同時執行。
-- [ ] **Step 3: 更新 `docs/platform.md`**：線上編輯、簽出、討論、搜尋、問答的用法，更換正式授權版與多台分流的設定，仍不能做的事。
-- [ ] **Step 4: Commit** `docs: explain editing together, discussion and search`
+- [x] **Step 1: 同時編輯的壓力測試**：5 個瀏覽器在同一份 DOCX 各輸入 50 段有編號的文字，結束後 250 段都在。重複 3 次。
+- [x] **Step 2: 執行** `scripts/test.sh`、四組瀏覽器流程與 `tests/failover.sh`，預期全部通過。CI 新增的工作與現有工作同時執行。
+- [x] **Step 3: 更新 `docs/platform.md`**：線上編輯、簽出、討論、搜尋、問答的用法，更換正式授權版與多台分流的設定，仍不能做的事。
+- [x] **Step 4: Commit** `docs: explain editing together, discussion and search`
 
 ---
 
