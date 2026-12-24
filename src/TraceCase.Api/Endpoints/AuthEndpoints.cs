@@ -8,6 +8,7 @@ namespace TraceCase.Api.Endpoints;
 
 public sealed record LoginInput(string Login, string Password);
 public sealed record PasswordInput(string Current, string Next);
+public sealed record ConfirmInput(string Password);
 public sealed record SignInOptions(bool External);
 public sealed record PositionView(Guid DepartmentId, string DepartmentName, PositionKind Kind, bool IsManager, DateOnly From, DateOnly? To);
 public sealed record MeView(Guid Id, string Login, string Name, IReadOnlyList<Duty> Duties, bool PasswordTemporary, IReadOnlyList<PositionView> Positions);
@@ -33,6 +34,18 @@ static class AuthEndpoints
             await signIn.End(http.Actor());
             await http.SignOutAsync();
             return Results.NoContent();
+        });
+        app.MapPost("/api/auth/confirm", async (ConfirmInput input, SignIn signIn, HttpContext http) =>
+        {
+            await signIn.Confirm(http.Actor(), input.Password);
+            return Results.NoContent();
+        });
+        app.MapGet("/api/auth/external/confirm", (string to, IConfiguration config, HttpContext http) =>
+        {
+            if (string.IsNullOrEmpty(config["Oidc:Authority"])) throw new Fault("not_found", "尚未設定公司單一登入。", 404);
+            // Only a path on this site. Browsers read "//host" and "/\host" as another site.
+            if (to is not ['/', ..] || to is ['/', '/' or '\\', ..] || to.Any(char.IsControl) || to.Contains('?')) throw new Fault("bad_return", "返回位置不正確。", 422);
+            return Results.Challenge(Access.Confirmation(http.Actor(), to), [OpenIdConnectDefaults.AuthenticationScheme]);
         });
         app.MapPost(PasswordPath, async (PasswordInput input, SignIn signIn, HttpContext http) =>
         {

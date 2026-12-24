@@ -8,6 +8,7 @@ using TraceCase.Api;
 using TraceCase.Api.Endpoints;
 using TraceCase.Core;
 using TraceCase.Core.Access;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
@@ -39,6 +40,11 @@ if (builder.Configuration.GetValue("Runner:Enabled", true)) builder.Services.Add
 builder.Services.AddScoped<UploadService>();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<DocumentTypes>();
+builder.Services.AddScoped<RouteResolver>();
+builder.Services.AddScoped<Routes>();
+builder.Services.AddScoped<Delegations>();
+builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddScoped<IApprovalOutcome, PublishOutcome>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
@@ -102,6 +108,8 @@ app.MapSpaces();
 app.MapUploads();
 app.MapDocuments();
 app.MapDownloads();
+app.MapApprovals();
+app.MapRoutes();
 app.MapInternal();
 app.MapPages();
 

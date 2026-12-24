@@ -1,7 +1,11 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using TraceCase.Core.Access;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
@@ -28,6 +32,14 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Upload> Uploads => Set<Upload>();
     public DbSet<UploadPart> UploadParts => Set<UploadPart>();
     public DbSet<Job> Jobs => Set<Job>();
+    public DbSet<Approval> Approvals => Set<Approval>();
+    public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
+    public DbSet<Seat> Seats => Set<Seat>();
+    public DbSet<Decision> Decisions => Set<Decision>();
+    public DbSet<Route> Routes => Set<Route>();
+    public DbSet<Delegation> Delegations => Set<Delegation>();
+
+    static readonly JsonSerializerOptions StepJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -115,6 +127,64 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });
             e.HasIndex(x => x.VersionId);
             e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Approval>(e =>
+        {
+            e.Property(x => x.Number).UseIdentityAlwaysColumn();
+            e.HasIndex(x => x.DocumentId);
+            e.HasIndex(x => new { x.RequesterId, x.Id });
+            e.HasIndex(x => x.State);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.RequesterId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Steps).WithOne().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.Current);
+        });
+        model.Entity<ApprovalStep>(e =>
+        {
+            e.HasIndex(x => new { x.ApprovalId, x.Order }).IsUnique();
+            e.HasMany(x => x.Seats).WithOne().HasForeignKey(x => x.StepId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.Active);
+            e.Ignore(x => x.Complete);
+        });
+        model.Entity<Seat>(e =>
+        {
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Decisions).WithOne().HasForeignKey(x => x.SeatId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Decision>(e =>
+        {
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Delegation>(e =>
+        {
+            e.HasIndex(x => x.DelegateId);
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.DelegateId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Route>(e =>
+        {
+            e.Property(x => x.Revision).IsRowVersion();
+            e.HasIndex(x => new { x.Kind, x.TypeId, x.Level }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<DocumentType>().WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Steps).HasColumnType("jsonb").HasConversion(
+                x => JsonSerializer.Serialize(x, StepJson), x => JsonSerializer.Deserialize<RouteStep[]>(x, StepJson)!,
+                new ValueComparer<RouteStep[]>((a, b) => a!.SequenceEqual(b!), x => x.Length, x => x.ToArray()));
+            RouteStep manager = new("直屬主管", StepMode.Any, Who.RequesterManager), department = new("部門主管", StepMode.Any, Who.DepartmentManager),
+                auditor = new("稽核", StepMode.Any, Who.Duty, Duty: Duty.Audit), security = new("資安", StepMode.Any, Who.Duty, Duty: Duty.Security);
+            Guid Type(int n) => new($"0193f000-0000-7000-8000-00000000000{n}");
+            Guid Id(int n) => new($"0193f000-0000-7000-8000-00000000010{n}");
+            e.HasData(
+                new Route { Id = Id(1), Kind = ApprovalKind.Publish, TypeId = Type(1), Steps = [manager, auditor] },
+                new Route { Id = Id(2), Kind = ApprovalKind.Publish, TypeId = Type(2), Steps = [manager] },
+                new Route { Id = Id(3), Kind = ApprovalKind.Publish, TypeId = Type(3), Steps = [manager] },
+                new Route { Id = Id(4), Kind = ApprovalKind.Download, Steps = [manager] },
+                new Route { Id = Id(5), Kind = ApprovalKind.LowerLevel, Steps = [manager, security] },
+                new Route { Id = Id(6), Kind = ApprovalKind.External, Level = Level.L2, Steps = [department] },
+                new Route { Id = Id(7), Kind = ApprovalKind.External, Level = Level.L3, Steps = [department, security] });
         });
     }
 }

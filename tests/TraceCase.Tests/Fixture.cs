@@ -75,7 +75,10 @@ public sealed class Fixture : IAsyncLifetime
 public sealed class TestClock : TimeProvider
 {
     public TimeSpan Offset { get; set; }
-    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Offset;
+    DateTimeOffset? stopped;
+    /// <summary>From here on only Offset moves the time.</summary>
+    public void Stop() => stopped = base.GetUtcNow();
+    public override DateTimeOffset GetUtcNow() => (stopped ?? base.GetUtcNow()) + Offset;
 }
 
 /// <summary>The in-memory server has no ports, so a header stands in for the listener that took the call.</summary>

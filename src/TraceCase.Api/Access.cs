@@ -10,7 +10,7 @@ namespace TraceCase.Api;
 
 static class Access
 {
-    const string SessionClaim = "sid";
+    const string SessionClaim = "sid", ConfirmItem = "confirm";
 
     public static Actor Actor(this HttpContext http) =>
         (Actor?)http.Items[typeof(Actor)] ?? throw new InvalidOperationException("This endpoint needs a signed-in person.");
@@ -30,10 +30,14 @@ static class Access
             : throw new Fault("revision_required", "缺少資料版本，請重新整理頁面後再試。", 428);
     }
 
-    static ClaimsPrincipal Principal(Session session) =>
-        new(new ClaimsIdentity([new(SessionClaim, session.Id.ToString())], CookieAuthenticationDefaults.AuthenticationScheme));
+    static ClaimsPrincipal Principal(Guid session) =>
+        new(new ClaimsIdentity([new(SessionClaim, session.ToString())], CookieAuthenticationDefaults.AuthenticationScheme));
 
-    public static Task SignIn(HttpContext http, Session session) => http.SignInAsync(Principal(session));
+    public static Task SignIn(HttpContext http, Session session) => http.SignInAsync(Principal(session.Id));
+
+    /// <summary>Sends someone who is already signed in to prove it again. The session travels in the protected state.</summary>
+    public static AuthenticationProperties Confirmation(Actor actor, string to) =>
+        new OpenIdConnectChallengeProperties { RedirectUri = to, Prompt = "login", MaxAge = TimeSpan.Zero, Items = { [ConfirmItem] = actor.SessionId.ToString() } };
 
     public static void AddPlatformAccess(this WebApplicationBuilder builder)
     {
@@ -71,12 +75,20 @@ static class Access
             {
                 var service = context.HttpContext.RequestServices.GetRequiredService<SignIn>();
                 var token = context.SecurityToken;
-                context.Principal = Principal(await service.External(token.Issuer, token.Subject));
+                if (context.Properties?.Items.TryGetValue(ConfirmItem, out var confirming) == true)
+                {
+                    var session = Guid.Parse(confirming!);
+                    await service.ConfirmExternal(session, token.Issuer, token.Subject,
+                        long.TryParse(token.Claims.FirstOrDefault(c => c.Type == "auth_time")?.Value, out var at) ? DateTimeOffset.FromUnixTimeSeconds(at) : null);
+                    context.Principal = Principal(session);
+                    return;
+                }
+                context.Principal = Principal((await service.External(token.Issuer, token.Subject)).Id);
             };
             o.Events.OnRemoteFailure = context =>
             {
                 var code = (context.Failure as Fault ?? context.Failure?.InnerException as Fault)?.Code ?? "external_failed";
-                context.Response.Redirect("/login?error=" + code);
+                context.Response.Redirect(context.Properties?.Items.ContainsKey(ConfirmItem) == true ? context.Properties.RedirectUri + "?confirm=failed" : "/login?error=" + code);
                 context.HandleResponse();
                 return Task.CompletedTask;
             };

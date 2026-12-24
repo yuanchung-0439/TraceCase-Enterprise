@@ -192,7 +192,7 @@ static class DocumentEndpoints
         var current = type is not null && role < SpaceRole.Editor ? effective ?? d.CurrentVersion : d.CurrentVersion;
         return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, d.Level, current,
             await db.People.Where(p => p.Id == d.ResponsibleId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(),
-            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), AccessPolicy.Actions(role, d), versions, type, effective);
+            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), AccessPolicy.Actions(role, d, await access.OnlyDeciding(me, id)), versions, type, effective);
     }
 
     static async Task<List<EventView>> Events(TraceDb db, IQueryable<AuditEvent> events, int limit)

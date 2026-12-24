@@ -12,9 +12,9 @@ public sealed class World
     public Department Finance = new() { Code = "FIN", Name = "財務部" };
     public Department Accounting = null!;
     public Department Hr = new() { Code = "HR", Name = "人資部" };
-    public Space FinanceSpace = new() { Kind = SpaceKind.Department, Name = "財務部" };
-    public Space AccountingSpace = new() { Kind = SpaceKind.Department, Name = "會計課" };
-    public Space HrSpace = new() { Kind = SpaceKind.Department, Name = "人資部" };
+    public Space FinanceSpace = null!;
+    public Space AccountingSpace = null!;
+    public Space HrSpace = null!;
     /// <summary>Available, in the finance space, responsible person is "member".</summary>
     public Document Budget = null!;
 
@@ -22,6 +22,7 @@ public sealed class World
     {
         var w = new World();
         w.Accounting = new() { Code = "ACC", Name = "會計課", ParentId = w.Finance.Id };
+        (w.FinanceSpace, w.AccountingSpace, w.HrSpace) = (Of(w.Finance), Of(w.Accounting), Of(w.Hr));
         db.AddRange(w.Finance, w.Accounting, w.Hr, w.FinanceSpace, w.AccountingSpace, w.HrSpace);
         foreach (var (space, department) in new[] { (w.FinanceSpace, w.Finance), (w.AccountingSpace, w.Accounting), (w.HrSpace, w.Hr) })
             db.AddRange(
@@ -39,6 +40,8 @@ public sealed class World
         await db.SaveChangesAsync();
         return w;
     }
+
+    static Space Of(Department department) => new() { Kind = SpaceKind.Department, Name = department.Name, DepartmentId = department.Id };
 
     public static Position Seat(Guid person, Department department, bool manager = false, DateOnly? to = null) =>
         new() { PersonId = person, DepartmentId = department.Id, IsManager = manager, From = new(2020, 1, 1), To = to };

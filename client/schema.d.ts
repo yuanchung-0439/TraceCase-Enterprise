@@ -210,6 +210,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConfirmInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/external/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/password": {
         parameters: {
             query?: never;
@@ -1380,6 +1452,161 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/seats/{id}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReassignInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RouteView"][];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RouteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RouteView"][];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/delegations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DelegationView"][];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DelegationInput"][];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DelegationView"][];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/departments": {
         parameters: {
             query?: never;
@@ -1622,16 +1849,364 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SubmitInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Submitted"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/preview-route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    kind: components["schemas"]["ApprovalKind"];
+                    versionId: string;
+                    amount?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewStep"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApprovalView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ApproveInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReturnInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TransferInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AddInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AddInput: {
+            /** Format: uuid */
+            personId: string;
+        };
         AdminSpaceView: {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["SpaceKind"];
             name: string;
             managed: boolean;
+        };
+        /** @enum {unknown} */
+        ApprovalKind: "Publish" | "Download" | "LowerLevel" | "External";
+        /** @enum {unknown} */
+        ApprovalState: "Preparing" | "Open" | "Signing" | "Done" | "Returned" | "Withdrawn" | "Failed";
+        ApprovalView: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            kind: components["schemas"]["ApprovalKind"];
+            state: components["schemas"]["ApprovalState"];
+            /** Format: uuid */
+            documentId: string;
+            documentName: string;
+            /** Format: uuid */
+            versionId: string;
+            /** Format: int32 */
+            versionNumber: number;
+            sha256: string;
+            canRead: boolean;
+            requester: components["schemas"]["PersonRef"];
+            reason: string;
+            /** Format: double */
+            amount: null | number;
+            terms: null | components["schemas"]["JsonElement"];
+            /** Format: int32 */
+            currentStep: number;
+            /** Format: date-time */
+            dueAt: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            closedAt: null | string;
+            steps: components["schemas"]["StepView"][];
+            actions: string[];
+        };
+        ApproveInput: {
+            comment?: null | string;
         };
         Colleague: {
             /** Format: uuid */
@@ -1641,6 +2216,33 @@ export interface components {
         };
         CompleteInput: {
             sha256?: null | string;
+        };
+        ConfirmInput: {
+            password: string;
+        };
+        DecisionView: {
+            person: components["schemas"]["PersonRef"];
+            onBehalfOf: null | components["schemas"]["PersonRef"];
+            verdict: components["schemas"]["Verdict"];
+            comment: null | string;
+            /** Format: date-time */
+            at: string;
+            counts: boolean;
+        };
+        DelegationInput: {
+            /** Format: uuid */
+            delegateId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        DelegationView: {
+            delegate: components["schemas"]["PersonRef"];
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
         };
         DepartmentInput: {
             code: string;
@@ -1911,8 +2513,23 @@ export interface components {
         };
         /** @enum {unknown} */
         PreviewState: "None" | "Rendering" | "Ready";
+        PreviewStep: {
+            name: string;
+            mode: components["schemas"]["StepMode"];
+            people: components["schemas"]["PersonRef"][];
+        };
         /** @enum {unknown} */
         PrincipalKind: "Person" | "Department" | "DepartmentManagers";
+        ReassignInput: {
+            /** Format: uuid */
+            personId: string;
+            note: string;
+        };
+        ReturnInput: {
+            comment: string;
+            /** Format: int32 */
+            toStep?: null | number;
+        };
         ReviewInput: {
             approve: boolean;
             note: string;
@@ -1935,8 +2552,63 @@ export interface components {
             antivirus: null | string;
             method: null | string;
         };
+        RouteInput: {
+            kind: components["schemas"]["ApprovalKind"];
+            steps: components["schemas"]["RouteStep"][];
+            /** Format: uuid */
+            typeId?: null | string;
+            level?: null | components["schemas"]["Level"];
+            /** Format: uint32 */
+            revision?: null | number;
+        };
+        RouteStep: {
+            name: string;
+            mode: components["schemas"]["StepMode"];
+            who: components["schemas"]["Who"];
+            /** Format: uuid */
+            personId?: null | string;
+            duty?: null | components["schemas"]["Duty"];
+            fromLevel?: null | components["schemas"]["Level"];
+            /** Format: double */
+            fromAmount?: null | number;
+            /**
+             * Format: int32
+             * @default 2
+             */
+            dueDays: number;
+        };
+        RouteStepView: {
+            name: string;
+            mode: components["schemas"]["StepMode"];
+            who: components["schemas"]["Who"];
+            person: null | components["schemas"]["PersonRef"];
+            duty: null | components["schemas"]["Duty"];
+            fromLevel: null | components["schemas"]["Level"];
+            /** Format: double */
+            fromAmount: null | number;
+            /** Format: int32 */
+            dueDays: number;
+        };
+        RouteView: {
+            kind: components["schemas"]["ApprovalKind"];
+            type: null | components["schemas"]["TypeRef"];
+            level: null | components["schemas"]["Level"];
+            steps: components["schemas"]["RouteStepView"][];
+            /** Format: uint32 */
+            revision: number;
+        };
         /** @enum {unknown} */
         Safety: "Checking" | "Available" | "NeedsReview" | "Blocked";
+        SeatView: {
+            /** Format: uuid */
+            id: string;
+            person: components["schemas"]["PersonRef"];
+            addedBy: null | components["schemas"]["PersonRef"];
+            replaced: boolean;
+            approved: boolean;
+            canReassign: boolean;
+            decisions: components["schemas"]["DecisionView"][];
+        };
         ShareInput: {
             kind: components["schemas"]["PrincipalKind"];
             /** Format: uuid */
@@ -1971,6 +2643,33 @@ export interface components {
         };
         /** @enum {unknown} */
         Stage: "Draft" | "InReview" | "Approved" | "Effective" | "Retired";
+        /** @enum {unknown} */
+        StepMode: "All" | "Any";
+        StepView: {
+            /** Format: int32 */
+            order: number;
+            name: string;
+            mode: components["schemas"]["StepMode"];
+            seats: components["schemas"]["SeatView"][];
+        };
+        SubmitInput: {
+            kind: components["schemas"]["ApprovalKind"];
+            /** Format: uuid */
+            versionId: string;
+            reason: string;
+            /** Format: double */
+            amount?: null | number;
+            terms?: unknown;
+        };
+        Submitted: {
+            /** Format: uuid */
+            id: string;
+        };
+        TransferInput: {
+            /** Format: uuid */
+            personId: string;
+            comment: string;
+        };
         TypeRef: {
             /** Format: uuid */
             id: string;
@@ -2009,6 +2708,8 @@ export interface components {
             chunks: number;
             received: number[];
         };
+        /** @enum {unknown} */
+        Verdict: "Approved" | "Returned" | "Transferred";
         VersionView: {
             /** Format: uuid */
             id: string;
@@ -2032,6 +2733,8 @@ export interface components {
             /** Format: date */
             effectiveOn: null | string;
         };
+        /** @enum {unknown} */
+        Who: "RequesterManager" | "DepartmentManager" | "Duty" | "Person";
     };
     responses: never;
     parameters: never;

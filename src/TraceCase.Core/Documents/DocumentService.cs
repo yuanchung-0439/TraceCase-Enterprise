@@ -117,6 +117,8 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     public async Task<Version> DemandDownload(Guid actor, Guid versionId, string? purpose)
     {
         var version = await access.DemandContent(actor, versionId);
+        if (await access.OnlyDeciding(actor, version.DocumentId))
+            throw new Fault("reading_only", "簽核期間只能線上閱讀這份文件，不能下載。", 403);
         // An older version follows the document's level today, not the level it once had.
         switch (LevelRules.Download((Level)Math.Max((int)version.Level!, (int)version.Document.Level)))
         {
