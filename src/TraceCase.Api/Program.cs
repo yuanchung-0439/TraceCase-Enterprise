@@ -75,6 +75,8 @@ builder.Services.AddScoped<IApprovalOutcome, LowerLevelOutcome>();
 builder.Services.AddScoped<IApprovalOutcome, ExternalOutcome>();
 builder.Services.AddScoped<ExternalLinkService>();
 builder.Services.AddScoped<HoldService>();
+builder.Services.AddScoped<Handovers>();
+builder.Services.AddScoped<Reviews>();
 builder.Services.AddScoped<Destruction>();
 builder.Services.AddScoped<DestroyOutcome>();
 builder.Services.AddScoped<IApprovalOutcome>(services => services.GetRequiredService<DestroyOutcome>());

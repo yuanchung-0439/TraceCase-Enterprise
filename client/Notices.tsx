@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, Check, ClipboardCheck, MessageCircle, PenLine, TriangleAlert, Undo2 } from "lucide-react";
+import { Bell, CalendarCheck, Check, ClipboardCheck, MessageCircle, PenLine, TriangleAlert, Undo2, UserRoundCheck } from "lucide-react";
 import { request, type S } from "./api";
 import { useChanges } from "./live";
 import { KINDS } from "./Trail";
@@ -21,6 +21,10 @@ const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (n
   TaskDone: { icon: Check, says: (n) => `你在 ${n} 交辦的事項已完成` },
   EditHeld: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 的線上編輯沒有成為新版本，需要修正` },
   EditExpiring: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 保留的編輯內容一天後會移除` },
+  ReviewDue: { icon: CalendarCheck, says: (n) => `${n} 快到複審日了，請確認內容是否仍適用` },
+  ReviewOverdue: { icon: CalendarCheck, tone: "red", says: (n) => `${n} 已到複審日，請確認續用、改版或廢止` },
+  HandoverWaiting: { icon: UserRoundCheck, says: () => "有同仁離職或調職，請指定文件的接手人" },
+  HandedOver: { icon: UserRoundCheck, says: () => "有文件交接給你，你現在是責任人" },
   EditGivenUp: { icon: Undo2, says: (n) => `${n} 保留的編輯內容已被放棄` },
 };
 

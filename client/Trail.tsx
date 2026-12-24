@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { BadgeCheck, Calendar, Clock3, Download, FileCheck, History, Link2, type LucideIcon, Pencil, ShieldCheck, Stamp, TriangleAlert } from "lucide-react";
+import { BadgeCheck, Calendar, Clock3, Download, FileCheck, History, Link2, type LucideIcon, Pencil, ShieldCheck, Stamp, Trash2, TriangleAlert } from "lucide-react";
 import type { S } from "./api";
 import { day, Icon, when } from "./ui";
 
@@ -97,6 +97,7 @@ export const KINDS: Record<S<"InboxKind">, { name: string; icon: LucideIcon }> =
   Download: { name: "下載", icon: Download },
   LowerLevel: { name: "調降分級", icon: ShieldCheck },
   External: { name: "對外分享", icon: Link2 },
+  Destroy: { name: "銷毀", icon: Trash2 },
   Inspection: { name: "人工查核", icon: TriangleAlert },
 };
 export const KindMark = ({ kind }: { kind: S<"InboxKind"> }) => (

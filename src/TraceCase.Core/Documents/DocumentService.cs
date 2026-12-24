@@ -49,6 +49,7 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
         var before = new { document.Name, document.FolderId, document.ResponsibleId, document.TypeId };
         (document.Name, document.FolderId, document.ResponsibleId, document.TypeId, document.UpdatedAt) =
             (name, change.FolderId, change.ResponsibleId, change.TypeId, clock.GetUtcNow());
+        if (before.TypeId != change.TypeId) await Reviews.Plan(db, document, await access.InForce(id).MaxAsync(v => v.EffectiveOn));
         // Without a type, readers go by the newest version.
         if (before.TypeId is not null && change.TypeId is null && document.CurrentVersion is { } number)
             await publishing.Settle(await db.Versions.Include(v => v.Document).SingleAsync(v => v.DocumentId == id && v.Number == number));

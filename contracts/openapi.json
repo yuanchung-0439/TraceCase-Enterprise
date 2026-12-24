@@ -2221,6 +2221,116 @@
         }
       }
     },
+    "/api/documents/{id}/review": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/reviews/due": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DueReview"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/handovers": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HandoverView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/handovers/{id}": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuccessorInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/documents/{id}/destroy": {
       "post": {
         "tags": [
@@ -4233,6 +4343,27 @@
           "Approval"
         ]
       },
+      "DueReview": {
+        "required": [
+          "id",
+          "name",
+          "nextReviewOn"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nextReviewOn": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "Duty": {
         "type": "string"
       },
@@ -4616,6 +4747,56 @@
           }
         }
       },
+      "HandoverKind": {
+        "enum": [
+          "Left",
+          "Moved"
+        ]
+      },
+      "HandoverView": {
+        "required": [
+          "id",
+          "kind",
+          "person",
+          "department",
+          "createdAt",
+          "count",
+          "documents"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HandoverKind"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeftDocument"
+            }
+          }
+        }
+      },
       "HeldInput": {
         "required": [
           "documentIds"
@@ -4888,6 +5069,29 @@
         ]
       },
       "JsonElement": { },
+      "LeftDocument": {
+        "required": [
+          "id",
+          "name",
+          "spaceName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "spaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "Level": {
         "enum": [
           "L1",
@@ -5105,7 +5309,11 @@
           "TaskDone",
           "EditHeld",
           "EditExpiring",
-          "EditGivenUp"
+          "EditGivenUp",
+          "ReviewDue",
+          "ReviewOverdue",
+          "HandoverWaiting",
+          "HandedOver"
         ]
       },
       "NoticesView": {
@@ -6423,6 +6631,18 @@
         "type": "object",
         "properties": {
           "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SuccessorInput": {
+        "required": [
+          "successorId"
+        ],
+        "type": "object",
+        "properties": {
+          "successorId": {
             "type": "string",
             "format": "uuid"
           }

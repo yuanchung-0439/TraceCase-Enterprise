@@ -904,6 +904,14 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("responsible_id");
 
+                    b.Property<int>("ReviewTold")
+                        .HasColumnType("integer")
+                        .HasColumnName("review_told");
+
+                    b.Property<DateOnly?>("ReviewedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("reviewed_on");
+
                     b.Property<uint>("Revision")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -1453,6 +1461,57 @@ namespace TraceCase.Core.Migrations
                         .HasDatabaseName("ix_destruction_certificates_document_id");
 
                     b.ToTable("destruction_certificates", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Governance.Handover", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<DateTimeOffset?>("DoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("done_at");
+
+                    b.Property<Guid?>("DoneById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("done_by_id");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid?>("SuccessorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("successor_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_handovers");
+
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_handovers_department_id");
+
+                    b.HasIndex("PersonId", "Kind", "DepartmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_handovers_person_id_kind_department_id")
+                        .HasFilter("done_at is null");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("PersonId", "Kind", "DepartmentId"), false);
+
+                    b.ToTable("handovers", (string)null);
                 });
 
             modelBuilder.Entity("TraceCase.Core.Governance.HeldDocument", b =>
@@ -2274,6 +2333,22 @@ namespace TraceCase.Core.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_destruction_certificates_documents_document_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Governance.Handover", b =>
+                {
+                    b.HasOne("TraceCase.Core.Directory.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_handovers_departments_department_id");
+
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_handovers_people_person_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Governance.HeldDocument", b =>

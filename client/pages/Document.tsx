@@ -90,7 +90,7 @@ export function DocumentPage({ id, me, spaces, onPlace, open, refusal, onSettled
   return <Opened doc={doc} me={me} open={open} refusal={refusal} reload={reload} inSpace={spaces?.some((s) => s.id === doc.spaceId) ?? false} />;
 }
 
-type Dialogs = "edit" | "checkOut" | "delete" | "retire" | "withdraw" | S<"ApprovalKind">;
+type Dialogs = "edit" | "checkOut" | "delete" | "retire" | "withdraw" | Exclude<S<"ApprovalKind">, "Destroy">;
 
 function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"MeView">; open: URLSearchParams; refusal?: Refusal; reload: () => void; inSpace: boolean }) {
   const can = (action: string) => doc.actions.includes(action);

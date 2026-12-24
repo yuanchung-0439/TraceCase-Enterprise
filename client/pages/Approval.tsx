@@ -231,14 +231,14 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
   );
 }
 
-const PURPOSE: Record<S<"ApprovalKind">, string> = { Publish: "發布這個版本", Download: "讓申請人下載這個檔案", LowerLevel: "調降這份文件的分級", External: "把這個版本交給外部收件人" };
+const PURPOSE: Record<S<"ApprovalKind">, string> = { Publish: "發布這個版本", Download: "讓申請人下載這個檔案", LowerLevel: "調降這份文件的分級", External: "把這個版本交給外部收件人", Destroy: "永久刪除這份文件的所有版本" };
 
 function State({ a }: { a: Case }) {
   if (a.state === "Preparing") return <Strip icon={Clock3}>正在產生定稿，完成後才會通知簽核人。</Strip>;
   if (a.state === "Signing")
     return (
       <Strip icon={Stamp} tone="gold">
-        <strong>全部關卡已核准，{a.kind === "LowerLevel" ? "正在搬移檔案。" : "正在蓋公司簽章。"}</strong>
+        <strong>全部關卡已核准，{a.kind === "Destroy" ? "正在銷毀檔案。" : a.kind === "LowerLevel" ? "正在搬移檔案。" : "正在蓋公司簽章。"}</strong>
         {a.problem ? `${a.problem} 恢復後會自動完成，不需要重新簽核。` : "完成後會自動更新。"}
       </Strip>
     );

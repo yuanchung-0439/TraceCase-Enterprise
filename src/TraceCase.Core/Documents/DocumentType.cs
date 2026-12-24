@@ -31,6 +31,7 @@ public sealed class DocumentTypes(TraceDb db, AuditLog audit)
 {
     public async Task<DocumentType> Save(Guid actor, Guid? id, DocumentTypeInput input)
     {
+        await using var tx = await db.Database.BeginTransactionAsync();
         var name = Organization.Text(input.Name, "類型名稱", 40);
         if (input.RetentionYears is < 1 or > 100 || input.ReviewMonths is < 1 or > 120)
             throw new Fault("bad_rule", "保存期限需為 1 到 100 年，複審週期需為 1 到 120 個月。", 422);
@@ -41,6 +42,8 @@ public sealed class DocumentTypes(TraceDb db, AuditLog audit)
         (type.RetentionYears, type.RetentionFrom, type.ReviewMonths) = (input.RetentionYears, input.RetentionFrom, input.ReviewMonths);
         audit.Append(new(actor, "type.set", "ok", Detail: new { type.Id, type.Name, signature = type.Signature.ToString(), type.Active, before, after = new { type.RetentionYears, type.RetentionFrom, type.ReviewMonths } }));
         await db.SaveChangesAsync();
+        if (before.ReviewMonths != type.ReviewMonths) await Governance.Reviews.PlanAll(db, type.Id);
+        await tx.CommitAsync();
         return type;
     }
 

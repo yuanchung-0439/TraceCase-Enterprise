@@ -1,3 +1,4 @@
+using TraceCase.Core.Governance;
 using System.Text.Json;
 using TraceCase.Core.Storage;
 
@@ -28,6 +29,8 @@ public sealed class Document
     /// <summary>Its files are gone. The row stays, so its history still has something to point at.</summary>
     public DateTimeOffset? DestroyedAt { get; set; }
     public DateOnly? NextReviewOn { get; set; }
+    public DateOnly? ReviewedOn { get; set; }
+    public ReviewTold ReviewTold { get; set; }
     public uint Revision { get; private set; }
 }
 

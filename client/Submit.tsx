@@ -5,7 +5,7 @@ import { announce } from "./live";
 import { SEAL, type Step, Trail } from "./Trail";
 import { Dialog, Field, Icon, LevelMark, levelName, Loading, Problem, text, today, useAction, useData } from "./ui";
 
-type Kind = S<"ApprovalKind">;
+type Kind = Exclude<S<"ApprovalKind">, "Destroy">;
 type Doc = S<"DocumentView">;
 type Version = S<"VersionView">;
 

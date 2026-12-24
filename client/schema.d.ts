@@ -2614,6 +2614,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NoteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reviews/due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DueReview"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/handovers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HandoverView"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/handovers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SuccessorInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{id}/destroy": {
         parameters: {
             query?: never;
@@ -3838,6 +3986,13 @@ export interface components {
         };
         /** @enum {unknown} */
         DownloadRule: "Direct" | "Purpose" | "Approval";
+        DueReview: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date */
+            nextReviewOn: string;
+        };
         Duty: string;
         EditingView: {
             state: components["schemas"]["EditState"];
@@ -3941,6 +4096,20 @@ export interface components {
             expiresAt: null | string;
             suspended: boolean;
         };
+        /** @enum {unknown} */
+        HandoverKind: "Left" | "Moved";
+        HandoverView: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["HandoverKind"];
+            person: components["schemas"]["PersonRef"];
+            department: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int32 */
+            count: number;
+            documents: components["schemas"]["LeftDocument"][];
+        };
         HeldInput: {
             documentIds: string[];
         };
@@ -4014,6 +4183,12 @@ export interface components {
         /** @enum {unknown} */
         InboxView: "Waiting" | "Sent" | "Finished" | "Stuck";
         JsonElement: unknown;
+        LeftDocument: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            spaceName: null | string;
+        };
         /** @enum {unknown} */
         Level: "L1" | "L2" | "L3" | "L4" | "L5";
         LinkAddress: {
@@ -4071,7 +4246,7 @@ export interface components {
             note: string;
         };
         /** @enum {unknown} */
-        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone" | "EditHeld" | "EditExpiring" | "EditGivenUp";
+        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone" | "EditHeld" | "EditExpiring" | "EditGivenUp" | "ReviewDue" | "ReviewOverdue" | "HandoverWaiting" | "HandedOver";
         NoticesView: {
             /** Format: int32 */
             unread: number;
@@ -4391,6 +4566,10 @@ export interface components {
         Submitted: {
             /** Format: uuid */
             id: string;
+        };
+        SuccessorInput: {
+            /** Format: uuid */
+            successorId: string;
         };
         TasksView: {
             mine: components["schemas"]["TaskView"][];

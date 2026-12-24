@@ -12,6 +12,11 @@ namespace TraceCase.Api.Endpoints;
 /// <summary>What records staff see of a document they may not open: facts about it, never what is in it.</summary>
 public sealed record RecordItem(Guid Id, string Name, string SpaceName, string? Type, string ResponsibleName, DateOnly? RetainUntil, bool Held, DateTimeOffset? ArchivedAt, DateTimeOffset? DeletedAt);
 public sealed record HoldView(Guid Id, string Name, string Reason, string CreatedBy, DateTimeOffset At, DateTimeOffset? ReleasedAt, string? ReleasedBy, string? ReleaseNote, int Documents);
+public sealed record DueReview(Guid Id, string Name, DateOnly NextReviewOn);
+/// <summary>SpaceName is null for the personal space. Documents holds the first 200 of Count.</summary>
+public sealed record HandoverView(Guid Id, HandoverKind Kind, PersonRef Person, string? Department, DateTimeOffset CreatedAt, int Count, IReadOnlyList<LeftDocument> Documents);
+public sealed record LeftDocument(Guid Id, string Name, string? SpaceName);
+public sealed record SuccessorInput(Guid SuccessorId);
 public sealed record NoteInput(string Note);
 public sealed record CertificateView(Guid ApprovalId, string Name, string? Type, string SpaceName, string Reason, string RequestedBy, IReadOnlyList<string> ApprovedBy, DateTimeOffset At, string Backups, JsonElement Versions);
 
@@ -27,6 +32,36 @@ static class GovernanceEndpoints
                 await archiving.Set(http.PersonId(), id, archived);
                 return Results.NoContent();
             });
+
+        app.MapPost("/api/documents/{id:guid}/review", async (Guid id, NoteInput input, Reviews reviews, HttpContext http) =>
+        {
+            await reviews.Confirm(http.PersonId(), id, input.Note);
+            return Results.NoContent();
+        });
+        app.MapGet("/api/reviews/due", (AccessPolicy access, OrganizationCalendar calendar, HttpContext http) =>
+        {
+            var (me, soon) = (http.PersonId(), calendar.Today.AddDays(Reviews.DaysBefore));
+            return access.Visible(me).Where(d => d.ResponsibleId == me && d.NextReviewOn <= soon).OrderBy(d => d.NextReviewOn).Take(200)
+                .Select(d => new DueReview(d.Id, d.Name, d.NextReviewOn!.Value)).ToListAsync();
+        });
+
+        app.MapGet("/api/handovers", async (Handovers handovers, TraceDb db, HttpContext http) =>
+        {
+            List<HandoverView> open = [];
+            foreach (var h in await handovers.For(http.PersonId()))
+            {
+                var documents = handovers.Documents(h);
+                open.Add(new(h.Id, h.Kind, await db.People.Where(p => p.Id == h.PersonId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(),
+                    await db.Departments.Where(d => d.Id == h.DepartmentId).Select(d => d.Name).SingleOrDefaultAsync(), h.CreatedAt, await documents.CountAsync(),
+                    await documents.OrderBy(d => d.Name).ThenBy(d => d.Id).Take(200).Select(d => new LeftDocument(d.Id, d.Name, db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.OwnerId == null ? s.Name : null).First())).ToListAsync()));
+            }
+            return open;
+        });
+        app.MapPost("/api/handovers/{id:guid}", async (Guid id, SuccessorInput input, Handovers handovers, HttpContext http) =>
+        {
+            await handovers.Assign(http.PersonId(), id, input.SuccessorId);
+            return Results.NoContent();
+        });
 
         // The newest version stands for the document. The case is about all of them.
         app.MapPost("/api/documents/{id:guid}/destroy", async (Guid id, NoteInput input, ApprovalService approvals, AccessPolicy access, TraceDb db, HttpContext http) =>

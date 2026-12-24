@@ -58,6 +58,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Delegation> Delegations => Set<Delegation>();
     public DbSet<LegalHold> LegalHolds => Set<LegalHold>();
     public DbSet<HeldDocument> HeldDocuments => Set<HeldDocument>();
+    public DbSet<Handover> Handovers => Set<Handover>();
     public DbSet<DestructionCertificate> DestructionCertificates => Set<DestructionCertificate>();
 
     static readonly JsonSerializerOptions StepJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -148,6 +149,12 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.DocumentId);
             e.HasOne(x => x.Hold).WithMany().HasForeignKey(x => x.HoldId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Handover>(e =>
+        {
+            e.HasIndex(x => new { x.PersonId, x.Kind, x.DepartmentId }).IsUnique().AreNullsDistinct(false).HasFilter("done_at is null");
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<DestructionCertificate>(e =>
         {

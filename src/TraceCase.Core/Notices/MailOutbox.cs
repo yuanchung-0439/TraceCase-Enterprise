@@ -95,6 +95,10 @@ public sealed class MailOutbox(TraceDb db, MailSettings settings, PublicAddress 
         NoticeKind.EditHeld => "您參與的線上編輯沒有成為新版本，內容已保留，需要修正",
         NoticeKind.EditExpiring => "您參與的線上編輯內容一天後會移除",
         NoticeKind.EditGivenUp => "您參與的線上編輯內容已被放棄",
+        NoticeKind.ReviewDue => "您負責的文件即將需要複審",
+        NoticeKind.ReviewOverdue => "您負責的文件已到複審日",
+        NoticeKind.HandoverWaiting => "有同仁離職或調職，需要您指定文件的接手人",
+        NoticeKind.HandedOver => "有文件交接給您",
         _ => "有項目即將到期",
     };
 

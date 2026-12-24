@@ -24,7 +24,7 @@ public class RouteTests(Fixture fixture) : ApprovalTest(fixture)
         var routes = (await Get(await As("admin"), "/api/admin/routes")).EnumerateArray()
             .Select(r => $"{r.GetProperty("kind")} {(r.GetProperty("type").ValueKind == JsonValueKind.Null ? r.GetProperty("level").ToString() : r.GetProperty("type").GetProperty("name").GetString())}: "
                 + string.Join(" → ", r.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("name").GetString())));
-        Assert.Equal(new[] { "Download : 直屬主管", "External L2: 部門主管", "External L3: 部門主管 → 資安", "LowerLevel : 直屬主管 → 資安",
+        Assert.Equal(new[] { "Destroy : 文管", "Download : 直屬主管", "External L2: 部門主管", "External L3: 部門主管 → 資安", "LowerLevel : 直屬主管 → 資安",
             "Publish 公告: 直屬主管", "Publish 制度: 直屬主管 → 稽核", "Publish 內部表單: 直屬主管" }.Order(StringComparer.Ordinal), routes.Order(StringComparer.Ordinal));
     }
 
