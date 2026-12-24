@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using Version = TraceCase.Core.Documents.Version;
 
 namespace TraceCase.Core.Access;
 
@@ -16,7 +17,60 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     public IQueryable<Document> Visible(Guid personId)
     {
         var reaches = Reaches(personId);
-        return Candidates(personId).Where(d => reaches.Any(r => r.DocumentId == d.Id));
+        return Candidates(personId, false).Where(d => reaches.Any(r => r.DocumentId == d.Id));
+    }
+
+    /// <summary>The recycle bin: deleted documents this person may put back.</summary>
+    public IQueryable<Document> Restorable(Guid personId)
+    {
+        var reaches = Reaches(personId);
+        return Candidates(personId, true).Where(d => reaches.Any(r => r.DocumentId == d.Id && r.Role >= SpaceRole.Editor));
+    }
+
+    /// <summary>Viewers see the current version. Editors also see older ones. Unreleased ones stay with the people behind them.</summary>
+    public IQueryable<Version> Versions(Guid personId, Document document, SpaceRole role) =>
+        db.Versions.Where(v => v.DocumentId == document.Id
+            && (v.UploadedById == personId || document.ResponsibleId == personId
+                || v.Safety == Safety.Available && (role >= SpaceRole.Editor || v.Number == document.CurrentVersion)));
+
+    /// <summary>A version whose content this person may open now.</summary>
+    public async Task<Version> DemandContent(Guid personId, Guid versionId)
+    {
+        var document = await db.Documents.SingleOrDefaultAsync(d => db.Versions.Any(v => v.Id == versionId && v.DocumentId == d.Id)) ?? throw Missing();
+        var role = await RoleOn(personId, document.Id) ?? throw Missing();
+        var version = await Versions(personId, document, role).Include(v => v.Document).SingleOrDefaultAsync(v => v.Id == versionId) ?? throw Missing();
+        return version.Safety == Safety.Available ? version : throw NotReady();
+    }
+
+    /// <summary>What the interface may offer. The server still checks every request.</summary>
+    public static string[] Actions(SpaceRole role, Document document)
+    {
+        var released = document.CurrentVersion is not null;
+        return [.. new (string Name, bool Allowed)[]
+        {
+            ("read", true), ("download", released), ("edit", role >= SpaceRole.Editor), ("share", released && role >= SpaceRole.Editor),
+            ("shareOutside", released && role >= SpaceRole.Manager), ("manage", role >= SpaceRole.Manager),
+        }.Where(a => a.Allowed).Select(a => a.Name)];
+    }
+
+    /// <summary>Whether everyone behind this principal can already read what is in the place.</summary>
+    public async Task<bool> Reaches(PrincipalKind kind, Guid principalId, Guid spaceId, Guid? folderId)
+    {
+        if (kind == PrincipalKind.Person) return await RoleIn(principalId, spaceId, folderId) is not null;
+        var root = db.Folders.Where(f => f.Id == folderId && f.SpaceId == spaceId).Select(f => f.AccessRootId).FirstOrDefault();
+        var above = db.Database.SqlQuery<Guid>($"""
+            select t.id as "Value" from (
+                with recursive up(id) as (
+                    select {principalId}::uuid
+                    union
+                    select d.parent_id from departments d join up on d.id = up.id where d.parent_id is not null)
+                select id from up) t
+            """);
+        var now = calendar.Now;
+        return await db.Grants.AnyAsync(g => g.SpaceId == spaceId && g.DocumentId == null && g.FolderId == root
+            && (g.ExpiresAt == null || g.ExpiresAt > now)
+            && (g.Kind == PrincipalKind.Department && above.Contains(g.PrincipalId)
+                || g.Kind == PrincipalKind.DepartmentManagers && kind == g.Kind && g.PrincipalId == principalId));
     }
 
     /// <summary>The strongest role in a place, or null when the person has none there.</summary>
@@ -31,7 +85,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
 
     public Task<SpaceRole?> RoleOn(Guid personId, Guid documentId)
     {
-        var readable = Candidates(personId);
+        var readable = Candidates(personId, false);
         return Reaches(personId).Where(r => r.DocumentId == documentId && readable.Any(d => d.Id == documentId))
             .MaxAsync(r => (SpaceRole?)r.Role);
     }
@@ -64,6 +118,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     };
 
     public static Fault Missing() => new("not_found", "找不到這個項目，或你沒有檢視權限。", 404);
+    public static Fault NotReady() => new("not_ready", "這個版本尚未通過安全檢測，暫時不能開啟、下載或分享。");
     public static Fault Forbidden() => new("forbidden", "你目前的角色不能執行這個動作，請洽空間管理者。", 403);
 
     /// <summary>Grants in force for this person, through themselves or a position held today.</summary>
@@ -89,9 +144,10 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     }
 
     /// <summary>Before a version passes inspection, only the people behind it know the document exists.</summary>
-    IQueryable<Document> Candidates(Guid personId) => db.Documents.Where(d => d.DeletedAt == null
-        && (d.CurrentVersion != null || d.ResponsibleId == personId
-            || db.Versions.Any(v => v.DocumentId == d.Id && v.UploadedById == personId)));
+    IQueryable<Document> Candidates(Guid personId, bool deleted) =>
+        (deleted ? db.Documents.Where(d => d.DeletedAt != null) : db.Documents.Where(d => d.DeletedAt == null))
+        .Where(d => d.CurrentVersion != null || d.ResponsibleId == personId
+            || db.Versions.Any(v => v.DocumentId == d.Id && v.UploadedById == personId));
 
     // Set through properties because EF cannot filter on a value passed to a constructor.
     sealed class Reach

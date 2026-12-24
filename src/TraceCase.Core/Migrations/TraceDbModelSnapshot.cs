@@ -570,6 +570,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("text")
                         .HasColumnName("reason");
 
+                    b.Property<string>("ReviewNote")
+                        .HasColumnType("text")
+                        .HasColumnName("review_note");
+
                     b.Property<int>("Safety")
                         .HasColumnType("integer")
                         .HasColumnName("safety");

@@ -30,7 +30,7 @@ static class InternalEndpoints
 
     public static void MapInternal(this IEndpointRouteBuilder app)
     {
-        var jobs = app.MapGroup("/internal/jobs").AllowAnonymous().AddEndpointFilter((call, next) =>
+        var jobs = app.MapGroup("/internal/jobs").ExcludeFromDescription().AllowAnonymous().AddEndpointFilter((call, next) =>
         {
             var expected = call.HttpContext.RequestServices.GetRequiredService<IConfiguration>()["Engine:Token"];
             var given = call.HttpContext.Request.Headers.Authorization.ToString();

@@ -1,0 +1,197 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using TraceCase.Core;
+using TraceCase.Core.Access;
+using TraceCase.Core.Audit;
+using TraceCase.Core.Directory;
+using TraceCase.Core.Documents;
+using TraceCase.Core.Jobs;
+using TraceCase.Core.Storage;
+using Version = TraceCase.Core.Documents.Version;
+
+namespace TraceCase.Api.Endpoints;
+
+public enum ListScope { All, Shared, Trash }
+public enum PreviewState { None, Rendering, Ready }
+
+/// <summary>Pending is the state of a newer version that only its uploader and the responsible person know about.</summary>
+public sealed record DocumentItem(Guid Id, string Name, Guid SpaceId, string SpaceName, Guid? FolderId, Level Level, int? CurrentVersion,
+    DateTimeOffset UpdatedAt, string ResponsibleName, Safety? Pending, DateTimeOffset? DeletedAt);
+public sealed record PersonRef(Guid Id, string Name);
+public sealed record VersionView(Guid Id, int Number, long Size, string? Sha256, Level? Level, Safety Safety, string? Reason, string? ReviewNote,
+    PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt);
+public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string SpaceName, Guid? FolderId, Level Level, int? CurrentVersion,
+    PersonRef Responsible, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Revision, DownloadRule DownloadRule,
+    IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions);
+/// <summary>What the engine wrote for one page.</summary>
+public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice);
+public sealed record PageView(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, int Pages, string Watermark);
+public sealed record ReviewItem(Guid VersionId, string Name, int Number, string SpaceName, long Size, Level? Level, string? Reason, string UploadedBy,
+    DateTimeOffset CreatedAt, bool Mine, string? Antivirus, string? Method);
+public sealed record ReviewInput(bool Approve, string Note);
+public sealed record EventView(long Id, DateTimeOffset At, string? ActorName, string Action, string Result, Guid? DocumentId, string? DocumentName, int? VersionNumber, JsonElement? Detail);
+
+static class DocumentEndpoints
+{
+    const int PageSize = 50;
+
+    public static void MapDocuments(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/documents", List);
+        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, HttpContext http) => View(db, access, http.PersonId(), id));
+        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, HttpContext http) =>
+        {
+            await documents.Update(http.PersonId(), id, http.Revision(), change);
+            return await View(db, access, http.PersonId(), id);
+        });
+        app.MapDelete("/api/documents/{id:guid}", async (Guid id, DocumentService documents, HttpContext http) =>
+        {
+            await documents.Delete(http.PersonId(), id);
+            return Results.NoContent();
+        });
+        app.MapPost("/api/documents/{id:guid}/restore", async (Guid id, DocumentService documents, HttpContext http) =>
+        {
+            await documents.Restore(http.PersonId(), id);
+            return Results.NoContent();
+        });
+
+        app.MapGet("/api/documents/{id:guid}/shares", async (Guid id, TraceDb db, AccessPolicy access, HttpContext http) =>
+        {
+            await access.Demand(http.PersonId(), id, DocAction.Share);
+            return await SpaceEndpoints.Views(db, db.Grants.Where(g => g.DocumentId == id));
+        });
+        app.MapPost("/api/documents/{id:guid}/shares", async (Guid id, ShareInput input, DocumentService documents, TraceDb db, HttpContext http) =>
+        {
+            var grant = await documents.Share(http.PersonId(), id, input);
+            return (await SpaceEndpoints.Views(db, db.Grants.Where(g => g.Id == grant.Id))).Single();
+        });
+        app.MapPost("/api/grants/{id:guid}/resume", async (Guid id, DocumentService documents, HttpContext http) =>
+        {
+            await documents.Resume(http.PersonId(), id);
+            return Results.NoContent();
+        });
+
+        app.MapGet("/api/versions/{id:guid}/pages/{number:int}", async (Guid id, int number, TraceDb db, AccessPolicy access, ObjectStore objects,
+            AuditLog audit, OrganizationCalendar calendar, HttpContext http) =>
+        {
+            var version = await access.DemandContent(http.PersonId(), id);
+            if (number < 1 || number > version.PreviewPages) throw new Fault("no_page", "找不到這一頁，或預覽還在產生中。", 404);
+            await using var stored = await objects.Open(version.Zone, version.PageKey(number), http.RequestAborted);
+            var page = (await JsonSerializer.DeserializeAsync<StoredPage>(stored, Contract.Json, http.RequestAborted))!;
+            var name = await db.People.Where(p => p.Id == http.PersonId()).Select(p => p.Name).SingleAsync();
+            audit.Append(new(http.PersonId(), "version.view", "ok", version.Document.SpaceId, version.DocumentId, id, new { page = number }));
+            await db.SaveChangesAsync();
+            http.Response.Headers.CacheControl = "no-store";
+            return new PageView(page.Mode, page.Text, page.Rows, page.Image, page.Notice, version.PreviewPages,
+                $"{name} · {version.DocumentId.ToString("n")[^8..]} · v{version.Number} · {calendar.Local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}");
+        });
+
+        app.MapGet("/api/reviews", async (TraceDb db, HttpContext http) =>
+        {
+            var me = http.PersonId();
+            // shortcut: shows the 200 oldest; page it if a queue ever grows that long.
+            var rows = await db.Versions.Where(v => v.Safety == Safety.NeedsReview && v.Document.DeletedAt == null).OrderBy(v => v.CreatedAt).Take(200)
+                .Select(v => new
+                {
+                    Version = v, v.Document.Name,
+                    Space = db.Spaces.Where(s => s.Id == v.Document.SpaceId).Select(s => s.Name).First(),
+                    By = db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(),
+                }).AsNoTracking().ToListAsync();
+            return rows.Select(r =>
+            {
+                var found = r.Version.Findings?.Deserialize<InspectResult>(Contract.Json);
+                return new ReviewItem(r.Version.Id, r.Name, r.Version.Number, r.Space, r.Version.Size, r.Version.Level, r.Version.Reason, r.By,
+                    r.Version.CreatedAt, r.Version.UploadedById == me, found?.Antivirus, found?.Method);
+            }).ToList();
+        }).RequireDuty(Duty.Security);
+        app.MapPost("/api/versions/{id:guid}/clearance", async (Guid id, ReviewInput input, InspectionOutcome outcome, HttpContext http) =>
+        {
+            await outcome.Reviewed(http.PersonId(), id, input.Approve, input.Note);
+            return Results.NoContent();
+        }).RequireDuty(Duty.Security);
+
+        app.MapGet("/api/documents/{id:guid}/events", async (Guid id, TraceDb db, AccessPolicy access, HttpContext http) =>
+        {
+            await access.Demand(http.PersonId(), id, DocAction.Edit);
+            return await Events(db, db.AuditEvents.Where(e => e.DocumentId == id), 200);
+        });
+        app.MapGet("/api/audit", async (TraceDb db, DateTimeOffset? from, DateTimeOffset? to, Guid? actor, string? cursor) =>
+        {
+            var events = db.AuditEvents.AsQueryable();
+            if (from?.ToUniversalTime() is { } start) events = events.Where(e => e.At >= start);
+            if (to?.ToUniversalTime() is { } end) events = events.Where(e => e.At < end);
+            if (actor is not null) events = events.Where(e => e.ActorId == actor);
+            if (!string.IsNullOrEmpty(cursor))
+            {
+                if (!long.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var before)) throw BadCursor();
+                events = events.Where(e => e.Id < before);
+            }
+            var rows = await Events(db, events, PageSize + 1);
+            return new Page<EventView>([.. rows.Take(PageSize)], rows.Count > PageSize ? rows[PageSize - 1].Id.ToString(CultureInfo.InvariantCulture) : null);
+        }).RequireDuty(Duty.Audit);
+    }
+
+    static Fault BadCursor() => new("bad_cursor", "清單位置已失效，請重新整理頁面。", 422);
+
+    static async Task<Page<DocumentItem>> List(TraceDb db, AccessPolicy access, HttpContext http, Guid? spaceId, Guid? folderId, string? q, string? cursor, ListScope scope = ListScope.All)
+    {
+        var me = http.PersonId();
+        var documents = scope == ListScope.Trash ? access.Restorable(me) : access.Visible(me);
+        if (scope == ListScope.Shared)
+        {
+            var held = access.Held(me);
+            documents = documents.Where(d => held.Any(g => g.DocumentId == d.Id));
+        }
+        if (spaceId is not null) documents = documents.Where(d => d.SpaceId == spaceId);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var like = Like.Contains(q);
+            documents = documents.Where(d => EF.Functions.ILike(d.Name, like, "\\"));
+        }
+        else if (spaceId is not null && scope == ListScope.All) documents = documents.Where(d => d.FolderId == folderId);
+        if (!string.IsNullOrEmpty(cursor))
+        {
+            if (cursor.Split('_') is not [var ticks, var last] || !long.TryParse(ticks, NumberStyles.None, CultureInfo.InvariantCulture, out var at)
+                || at > DateTimeOffset.MaxValue.Ticks || !Guid.TryParse(last, out var id)) throw BadCursor();
+            var time = new DateTimeOffset(at, TimeSpan.Zero);
+            documents = documents.Where(d => EF.Functions.LessThan(ValueTuple.Create(d.UpdatedAt, d.Id), ValueTuple.Create(time, id)));
+        }
+        var rows = await documents.OrderByDescending(d => d.UpdatedAt).ThenByDescending(d => d.Id).Take(PageSize + 1)
+            .Select(d => new DocumentItem(d.Id, d.Name, d.SpaceId, db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).First(), d.FolderId, d.Level, d.CurrentVersion,
+                d.UpdatedAt, db.People.Where(p => p.Id == d.ResponsibleId).Select(p => p.Name).First(),
+                db.Versions.Where(v => v.DocumentId == d.Id).OrderByDescending(v => v.Number)
+                    .Select(v => v.Safety != Safety.Available && (v.UploadedById == me || d.ResponsibleId == me) ? (Safety?)v.Safety : null).FirstOrDefault(),
+                d.DeletedAt))
+            .ToListAsync(http.RequestAborted);
+        var next = rows.Count > PageSize ? string.Create(CultureInfo.InvariantCulture, $"{rows[PageSize - 1].UpdatedAt.UtcTicks}_{rows[PageSize - 1].Id:n}") : null;
+        return new([.. rows.Take(PageSize)], next);
+    }
+
+    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, Guid me, Guid id)
+    {
+        var d = await access.Demand(me, id, DocAction.Read);
+        var role = (await access.RoleOn(me, id))!.Value;
+        var versions = await access.Versions(me, d, role).OrderByDescending(v => v.Number)
+            .Select(v => new VersionView(v.Id, v.Number, v.Size, v.Sha256, v.Level, v.Safety, v.Reason, v.ReviewNote,
+                v.PreviewPages > 0 ? PreviewState.Ready
+                    : db.Jobs.Any(j => j.VersionId == v.Id && j.Kind == JobKind.Preview && (j.State == JobState.Waiting || j.State == JobState.Running)) ? PreviewState.Rendering
+                    : PreviewState.None,
+                v.PreviewPages, v.PreviewNotice, db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt)).ToListAsync();
+        return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, d.Level, d.CurrentVersion,
+            await db.People.Where(p => p.Id == d.ResponsibleId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(),
+            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), AccessPolicy.Actions(role, d), versions);
+    }
+
+    static async Task<List<EventView>> Events(TraceDb db, IQueryable<AuditEvent> events, int limit)
+    {
+        var rows = await events.OrderByDescending(e => e.Id).Take(limit).Select(e => new
+        {
+            Event = e,
+            Actor = db.People.Where(p => p.Id == e.ActorId).Select(p => p.Name).FirstOrDefault(),
+            Document = db.Documents.Where(d => d.Id == e.DocumentId).Select(d => d.Name).FirstOrDefault(),
+            Version = db.Versions.Where(v => v.Id == e.VersionId).Select(v => (int?)v.Number).FirstOrDefault(),
+        }).AsNoTracking().ToListAsync();
+        return [.. rows.Select(r => new EventView(r.Event.Id, r.Event.At, r.Actor, r.Event.Action, r.Event.Result, r.Event.DocumentId, r.Document, r.Version, r.Event.Detail?.RootElement))];
+    }
+}

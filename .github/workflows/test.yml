@@ -12,6 +12,8 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet test --solution TraceCase.slnx
+      - name: Check that contracts/openapi.json matches the endpoints
+        run: git diff --exit-code contracts
   windows-launcher:
     runs-on: windows-latest
     timeout-minutes: 5

@@ -1,6 +1,8 @@
+using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using TraceCase.Api;
 using TraceCase.Api.Endpoints;
 using TraceCase.Core;
@@ -34,16 +36,21 @@ builder.Services.AddScoped<InspectionOutcome>();
 builder.Services.AddScoped<JobRunner>();
 if (builder.Configuration.GetValue("Runner:Enabled", true)) builder.Services.AddHostedService<InternalRunner>();
 builder.Services.AddScoped<UploadService>();
+builder.Services.AddScoped<DocumentService>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+    o.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
     o.SerializerOptions.RespectNullableAnnotations = true;
     o.SerializerOptions.RespectRequiredConstructorParameters = true;
 });
+builder.Services.AddOpenApi(); // Only read at build time. The running service does not publish it.
 builder.AddPlatformAccess();
+// The build starts this program once to write contracts/openapi.json. Background work needs a database, and there is none.
+if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
 
 var app = builder.Build();
 if (args is ["migrate"] or ["admin", "create", _])
@@ -83,6 +90,8 @@ app.MapAuth();
 app.MapAdmin();
 app.MapSpaces();
 app.MapUploads();
+app.MapDocuments();
+app.MapDownloads();
 app.MapInternal();
 
 app.Run();

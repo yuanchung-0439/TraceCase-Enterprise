@@ -46,6 +46,8 @@ public sealed class Version
     public string? PreviewNotice { get; set; }
     /// <summary>The person who released a file the engine could not judge.</summary>
     public Guid? ClearedById { get; set; }
+    /// <summary>What the reviewer wrote, shown to the uploader.</summary>
+    public string? ReviewNote { get; set; }
     public required Guid UploadedById { get; init; }
     public Zone Zone => Safety == Safety.Available ? ObjectStore.ZoneOf(Level!.Value) : Zone.Q;
     public string PageKey(int number) => $"previews/{Id:n}/{number}.json";

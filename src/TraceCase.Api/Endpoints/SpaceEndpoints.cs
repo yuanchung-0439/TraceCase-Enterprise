@@ -64,8 +64,9 @@ static class SpaceEndpoints
         });
         app.MapDelete("/api/grants/{id:guid}", async (Guid id, SpaceService spaces, TraceDb db, AccessPolicy access, HttpContext http) =>
         {
-            var grant = await db.Grants.SingleOrDefaultAsync(g => g.Id == id && g.DocumentId == null) ?? throw AccessPolicy.Missing();
-            await access.DemandPlace(http.PersonId(), grant.SpaceId, null, SpaceRole.Manager);
+            var grant = await db.Grants.SingleOrDefaultAsync(g => g.Id == id) ?? throw AccessPolicy.Missing();
+            if (grant.DocumentId is { } document) await access.Demand(http.PersonId(), document, DocAction.Share);
+            else await access.DemandPlace(http.PersonId(), grant.SpaceId, null, SpaceRole.Manager);
             await spaces.Revoke(http.Actor(), grant);
             return Results.NoContent();
         });

@@ -4,5 +4,6 @@ namespace TraceCase.Core.Directory;
 public sealed class OrganizationCalendar(TimeProvider clock, TimeZoneInfo zone)
 {
     public DateTimeOffset Now => clock.GetUtcNow();
-    public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Now, zone).DateTime);
+    public DateTime Local => TimeZoneInfo.ConvertTime(Now, zone).DateTime;
+    public DateOnly Today => DateOnly.FromDateTime(Local);
 }

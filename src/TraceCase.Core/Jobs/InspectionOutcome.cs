@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
+using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
@@ -96,10 +98,36 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         (document.CurrentVersion, document.Level, document.UpdatedAt) = (version.Number, version.Level!.Value, clock.GetUtcNow());
         // A person cleared this one because the engine could not read it, so there is nothing safe to render.
         if (version.ClearedById is null) jobs.Add(JobKind.Preview, version.Id);
+        else version.PreviewNotice = "這個檔案經人工查核後開放，不提供線上預覽。";
         Log(version, "version.release", "ok", new { level = version.Level.ToString(), version.Sha256 });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         await objects.Delete(Zone.Q, quarantined);
+    }
+
+    /// <summary>A person decides about a file the engine could not judge.</summary>
+    public async Task Reviewed(Guid reviewer, Guid versionId, bool approve, string note)
+    {
+        note = Organization.Text(note, "查核說明", 500);
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlAsync($"select 1 from documents where id = (select document_id from versions where id = {versionId}) for update");
+        var version = await db.Versions.Include(v => v.Document).SingleOrDefaultAsync(v => v.Id == versionId && v.Safety == Safety.NeedsReview)
+            ?? throw AccessPolicy.Missing();
+        if (version.UploadedById == reviewer) throw new Fault("self_review", "不可查核自己上傳的檔案，請由另一位資安人員處理。", 403);
+        if (approve && version.Level == Level.L5)
+            throw new Fault("approval_required", "L5 極機密文件需要雙人核准，此功能尚未開放。目前只能退回。", 403);
+        var quarantined = version.ObjectKey!;
+        version.ReviewNote = note;
+        audit.Append(new(reviewer, "version.clear", approve ? "ok" : "rejected", version.Document.SpaceId, version.DocumentId, version.Id, new { note, version.Reason }));
+        if (approve)
+        {
+            (version.Safety, version.Reason, version.ClearedById) = (Safety.Checking, null, reviewer);
+            jobs.Add(JobKind.Release, version.Id);
+        }
+        else Block(version, "rejected");
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        if (!approve) await objects.Delete(Zone.Q, quarantined);
     }
 
     public async Task Fail(Guid id, Guid lease, string code, bool retry)
