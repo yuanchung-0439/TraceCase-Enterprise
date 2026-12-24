@@ -116,6 +116,7 @@ public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<Internal
     protected override Task ExecuteAsync(CancellationToken stop) => Task.WhenAll(Loop(stop), Loop(stop),
         Every<JobRunner>(TimeSpan.FromHours(1), r => r.CleanUp(), stop),
         Every<Overdue>(TimeSpan.FromMinutes(1), o => o.Run(stop), stop),
+        Every<Publishing>(TimeSpan.FromMinutes(1), p => p.TakeEffect(stop), stop),
         Every<MailOutbox>(TimeSpan.FromMinutes(1), m => m.Run(stop), stop));
 
     async Task Loop(CancellationToken stop)

@@ -43,6 +43,7 @@ public sealed class Version
     public Stage Stage { get; set; }
     /// <summary>Chosen by the requester. The day counts where the organization is.</summary>
     public DateOnly? EffectiveOn { get; set; }
+    public DateOnly? RetiredOn { get; set; }
     public string? Reason { get; set; }
     public JsonDocument? Findings { get; set; }
     public string? ObjectKey { get; set; }

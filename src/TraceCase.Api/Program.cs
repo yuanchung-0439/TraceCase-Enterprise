@@ -49,6 +49,7 @@ builder.Services.AddScoped<Delegations>();
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddSingleton(services => new SignatureKeys(services.GetRequiredService<IConfiguration>()["Signing:Pkcs12Path"], services.GetRequiredService<IConfiguration>()["Signing:Pkcs12Password"]));
 builder.Services.AddHttpClient<TimestampClient>(c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddScoped<Publishing>();
 builder.Services.AddScoped<CompanySigner>();
 builder.Services.AddScoped<SealOutcome>();
 builder.Services.AddScoped<RenditionFiles>();

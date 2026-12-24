@@ -1025,6 +1025,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("text")
                         .HasColumnName("reason");
 
+                    b.Property<DateOnly?>("RetiredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("retired_on");
+
                     b.Property<string>("ReviewNote")
                         .HasColumnType("text")
                         .HasColumnName("review_note");

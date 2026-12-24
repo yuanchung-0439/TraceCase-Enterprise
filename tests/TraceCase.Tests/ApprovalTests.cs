@@ -10,7 +10,7 @@ namespace TraceCase.Tests;
 
 public class ApprovalTests(Fixture fixture) : ApprovalTest(fixture)
 {
-    static readonly (ApprovalState, int, Stage) Finished = (ApprovalState.Done, 1, Stage.Approved);
+    static readonly (ApprovalState, int, Stage) Finished = (ApprovalState.Done, 1, Stage.Effective);
 
     async Task<Guid> Two(string mode)
     {
@@ -34,7 +34,7 @@ public class ApprovalTests(Fixture fixture) : ApprovalTest(fixture)
         await Ok(Approve("hr", id));
         Assert.Equal((ApprovalState.Open, 2, Stage.InReview), await Now(id));
         await Ok(Approve("admin", id));
-        Assert.Equal((ApprovalState.Done, 2, Stage.Approved), await Now(id));
+        Assert.Equal((ApprovalState.Done, 2, Stage.Effective), await Now(id));
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public class ApprovalTests(Fixture fixture) : ApprovalTest(fixture)
         await Refused(409, "already_decided", Approve("boss", id)); // The first step still stands.
         await Ok(Approve("hr", id));
         await Ok(Approve("hrboss", id));
-        Assert.Equal((ApprovalState.Done, 3, Stage.Approved), await Now(id));
+        Assert.Equal((ApprovalState.Done, 3, Stage.Effective), await Now(id));
         Assert.Equal(5, (await Case(id)).Steps.SelectMany(s => s.Seats).SelectMany(s => s.Decisions).Count()); // Nothing is erased.
     }
 
@@ -176,7 +176,7 @@ public class ApprovalTests(Fixture fixture) : ApprovalTest(fixture)
         await Sql($"update people set duties = {(int)Duty.Audit} where id = '{Ids["hr"]}'");
         await Ok(Act("admin", id, "transfer", new { personId = Ids["hr"], comment = "請協助" }));
         await Ok(Approve("hr", id));
-        Assert.Equal((ApprovalState.Done, 2, Stage.Approved), await Now(id));
+        Assert.Equal((ApprovalState.Done, 2, Stage.Effective), await Now(id));
     }
 
     [Fact]

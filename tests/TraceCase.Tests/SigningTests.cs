@@ -15,120 +15,8 @@ using TraceCase.Core.Storage;
 
 namespace TraceCase.Tests;
 
-public class SigningTests(Fixture fixture) : ApprovalTest(fixture)
+public class SigningTests(Fixture fixture) : SigningTest(fixture)
 {
-    static readonly byte[] Original = Encoding.UTF8.GetBytes("the uploaded Word file"), Final = Pdfs.Plain("Limit is ten thousand"), Page = "RIFF0000WEBP"u8.ToArray();
-    Authority authority = new();
-    TestKeys keys = null!;
-    TimestampLine line = null!;
-
-    protected override void Configure(IWebHostBuilder builder)
-    {
-        (keys, line) = (new(authority), new(authority));
-        builder.UseSetting("Signing:RootsPath", authority.Roots).UseSetting("Signing:TimestampUrl", "http://time.test/").UseSetting("Signing:Notice", "測試憑證，不具效力");
-        builder.ConfigureTestServices(s =>
-        {
-            s.AddSingleton<SignatureKeys>(keys);
-            s.AddHttpClient<TimestampClient>().ConfigurePrimaryHttpMessageHandler(() => line);
-        });
-    }
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        await using var db = Db();
-        await db.DocumentTypes.ExecuteUpdateAsync(t => t.SetProperty(x => x.Signature, SignatureLevel.S2));
-    }
-
-    public override async ValueTask DisposeAsync()
-    {
-        await base.DisposeAsync();
-        authority.Dispose();
-        GC.SuppressFinalize(this);
-    }
-
-    static Task<HttpResponseMessage> Put(HttpClient engine, JobTicket job, string name, byte[] body, Guid? lease = null)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Put, $"/internal/jobs/{job.Id}/output/{name}") { Content = new ByteArrayContent(body) };
-        request.Headers.Add("X-Lease", (lease ?? job.Lease).ToString());
-        return engine.SendAsync(request);
-    }
-
-    static async Task<byte[]> Fetch(HttpClient engine, JobTicket job, string? url = null)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Get, url ?? job.Input.Url);
-        request.Headers.Add("X-Lease", job.Lease.ToString());
-        var response = await engine.SendAsync(request);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return await response.Content.ReadAsByteArrayAsync();
-    }
-
-    async Task Render(byte[]? final = null, int? changes = null)
-    {
-        var engine = Engine(Main);
-        var job = (await Claim(engine, "render"))!;
-        await Ok(Put(engine, job, "rendition.pdf", final ?? Final));
-        await Ok(Put(engine, job, "page-1.webp", Page));
-        if (changes is not null) await Ok(Put(engine, job, "diff.json", """{"changes":[],"truncated":false}"""u8.ToArray()));
-        await Done(engine, job, new RenderResult(1, 0, changes, null));
-    }
-
-    protected override Task Prepared() => Render();
-
-    async Task<JobTicket> Seal(Func<byte[], SealResult, (byte[], SealResult)>? change = null)
-    {
-        var engine = Engine(Main);
-        var job = (await Claim(engine, "seal"))!;
-        var approved = await Fetch(engine, job);
-        Assert.Equal(job.Input.Sha256, Convert.ToHexStringLower(SHA256.HashData(approved)));
-        var (pdf, place) = Pdfs.Prepare(approved);
-        if (change is not null) (pdf, place) = change(pdf, place);
-        await Ok(Put(engine, job, "prepared.pdf", pdf));
-        await Done(engine, job, place);
-        return job;
-    }
-
-    async Task<byte[]> Verify(bool valid = true)
-    {
-        var engine = Engine(Main);
-        var job = (await Claim(engine, "verify"))!;
-        Assert.Equal([File.ReadAllText(authority.Roots)], job.Roots!);
-        var signed = await Fetch(engine, job);
-        await Done(engine, job, new VerifyResult(valid, true, true, Clock.GetUtcNow(), "示範股份有限公司", true));
-        return signed;
-    }
-
-    /// <summary>Uploaded, submitted and approved by everyone. The next step belongs to the engine.</summary>
-    async Task<(Guid Case, Guid Document, Guid Version)> Approved(Level level = Level.L2)
-    {
-        var (document, version) = await Controlled(level);
-        var id = await Submit("member", version);
-        await Ok(Approve("boss", id));
-        return (id, document, version);
-    }
-
-    async Task<(Guid Document, Guid Version)> Controlled(Level level = Level.L2)
-    {
-        var (document, version) = await Publish($"{Guid.NewGuid():n}.docx", Original, level);
-        await using var db = Db();
-        await db.Documents.Where(d => d.Id == document).ExecuteUpdateAsync(d => d.SetProperty(x => x.TypeId, Notice.Id));
-        return (document, version);
-    }
-
-    async Task<Rendition> Rendition(Guid id)
-    {
-        await using var db = Db();
-        return await db.Renditions.AsNoTracking().SingleAsync(r => r.ApprovalId == id);
-    }
-
-    async Task<string?> Problem(Guid id) => (await Case(id)).Problem;
-
-    async Task<int> Told(string who, NoticeKind kind)
-    {
-        await using var db = Db();
-        return await db.Notices.CountAsync(n => n.PersonId == Ids[who] && n.Kind == kind);
-    }
-
     [Fact]
     public async Task Signed_file_passes_pdfsig_and_openssl()
     {
@@ -141,7 +29,7 @@ public class SigningTests(Fixture fixture) : ApprovalTest(fixture)
         await RunInternal();
         Assert.Equal((ApprovalState.Signing, 1, Stage.InReview), await Now(id)); // Nobody has checked it yet.
         var signed = await Verify();
-        Assert.Equal((ApprovalState.Done, 1, Stage.Approved), await Now(id));
+        Assert.Equal((ApprovalState.Done, 1, Stage.Effective), await Now(id));
         Assert.Equal((true, true), authority.Check(signed));
         Assert.Equal(Final, signed[..Final.Length]);
 
@@ -247,7 +135,7 @@ public class SigningTests(Fixture fixture) : ApprovalTest(fixture)
         Clock.Offset += TimeSpan.FromMinutes(5);
         await RunInternal();
         await Verify();
-        Assert.Equal((ApprovalState.Done, 1, Stage.Approved), await Now(id));
+        Assert.Equal((ApprovalState.Done, 1, Stage.Effective), await Now(id));
         var files = await Fixture.Objects.List((await Version(version)).Zone, $"approvals/{id:n}/");
         Assert.Single(files, f => f.EndsWith("/signed.pdf", StringComparison.Ordinal));
         await using var db = Db();
@@ -270,7 +158,7 @@ public class SigningTests(Fixture fixture) : ApprovalTest(fixture)
             Assert.Equal("lease_lost", (await Assert.ThrowsAsync<TraceCase.Core.Fault>(() =>
                 scope.ServiceProvider.GetRequiredService<SealOutcome>().Signed(lost.Id, lost.Lease!.Value, new([1], authority.Company)))).Code);
         await Verify();
-        Assert.Equal((ApprovalState.Done, 1, Stage.Approved), await Now(id));
+        Assert.Equal((ApprovalState.Done, 1, Stage.Effective), await Now(id));
     }
 
     [Fact]
@@ -335,7 +223,7 @@ public class SigningTests(Fixture fixture) : ApprovalTest(fixture)
         await Seal();
         await RunInternal();
         Assert.Equal((true, true), authority.Check(await Verify()));
-        Assert.Equal((ApprovalState.Done, 1, Stage.Approved), await Now(id));
+        Assert.Equal((ApprovalState.Done, 1, Stage.Effective), await Now(id));
         Assert.Null(await Problem(id));
         Assert.Single((await Case(id)).Steps.SelectMany(s => s.Seats).SelectMany(s => s.Decisions));
     }

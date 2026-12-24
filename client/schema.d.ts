@@ -1090,6 +1090,45 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/documents/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RetireInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{id}/restore": {
         parameters: {
             query?: never;
@@ -2643,6 +2682,7 @@ export interface components {
             type: null | components["schemas"]["TypeRef"];
             /** Format: int32 */
             effectiveVersion: null | number;
+            primaryAction: null | string;
         };
         DownloadInput: {
             purpose?: null | string;
@@ -2906,6 +2946,9 @@ export interface components {
             /** Format: date-time */
             signedAt: null | string;
         };
+        RetireInput: {
+            reason: null | string;
+        };
         ReturnInput: {
             comment: string;
             /** Format: int32 */
@@ -3113,6 +3156,12 @@ export interface components {
             stage: components["schemas"]["Stage"];
             /** Format: date */
             effectiveOn: null | string;
+            /** Format: date */
+            retiredOn: null | string;
+            /** Format: uuid */
+            approvalId: null | string;
+            /** Format: date-time */
+            signedAt: null | string;
         };
         /** @enum {unknown} */
         Who: "RequesterManager" | "DepartmentManager" | "Duty" | "Person";

@@ -25,7 +25,7 @@ public interface IApprovalOutcome
 
 public sealed record PublishTerms(DateOnly? EffectiveOn = null);
 
-public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, OrganizationCalendar calendar) : IApprovalOutcome
+public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, Publishing publishing, OrganizationCalendar calendar) : IApprovalOutcome
 {
     public ApprovalKind Kind => ApprovalKind.Publish;
 
@@ -38,7 +38,11 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
         if (chosen.EffectiveOn < calendar.Today) throw new Fault("bad_terms", "生效日不可早於今天。", 422);
         approval.Terms = JsonSerializer.SerializeToDocument(chosen, JsonSerializerOptions.Web);
         approval.CompanySignature = await db.DocumentTypes.AnyAsync(t => t.Id == document.TypeId && t.Signature == SignatureLevel.S2);
-        if (approval.CompanySignature && !keys.Ready) throw new Fault("signing_off", "這類文件需要公司簽章，但平台還沒有設定公司憑證。請洽平台管理員。", 422);
+        if (approval.CompanySignature)
+        {
+            Publishing.DemandPrintable(document.Name);
+            if (!keys.Ready) throw new Fault("signing_off", "這類文件需要公司簽章，但平台還沒有設定公司憑證。請洽平台管理員。", 422);
+        }
         // Signers decide about a final PDF, so nobody is asked before it exists.
         approval.State = ApprovalState.Preparing;
         jobs.Add(JobKind.Render, version.Id, approval.Id);
@@ -50,20 +54,22 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
     public Task Check(Approval approval, Version version)
     {
         if (version.Document.TypeId is null) throw new Fault("type_required", "請先在文件資料選擇文件類型，再送審。", 422);
+        if (version.Level == Level.L5) throw new Fault("l5_not_available", "L5 極機密文件的發布尚未開放。", 422);
         return version.Safety == Safety.Available ? Task.CompletedTask : throw AccessPolicy.NotReady();
     }
 
-    public Task<ApprovalState> Apply(Approval approval, Version version)
+    public async Task<ApprovalState> Apply(Approval approval, Version version)
     {
         if (approval.CompanySignature && approval.Rendition!.SignedAt is null)
         {
             jobs.Add(JobKind.Seal, version.Id, approval.Id);
-            return Task.FromResult(ApprovalState.Signing);
+            return ApprovalState.Signing;
         }
         Lifecycle.Move(version, Stage.Approved);
         var chosen = approval.Terms!.Deserialize<PublishTerms>(JsonSerializerOptions.Web)!.EffectiveOn;
         version.EffectiveOn = chosen > calendar.Today ? chosen : calendar.Today;
-        return Task.FromResult(ApprovalState.Done);
+        await publishing.PutIntoForce(version.DocumentId);
+        return ApprovalState.Done;
     }
 
     public Task Close(Approval approval, Version version)

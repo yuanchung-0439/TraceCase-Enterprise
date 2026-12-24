@@ -860,6 +860,39 @@
         }
       }
     },
+    "/api/documents/{id}/retire": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/documents/{id}/restore": {
       "post": {
         "tags": [
@@ -2692,7 +2725,8 @@
           "actions",
           "versions",
           "type",
-          "effectiveVersion"
+          "effectiveVersion",
+          "primaryAction"
         ],
         "type": "object",
         "properties": {
@@ -2773,6 +2807,12 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "primaryAction": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3824,6 +3864,20 @@
           }
         }
       },
+      "RetireInput": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReturnInput": {
         "required": [
           "comment"
@@ -4564,7 +4618,10 @@
           "uploadedBy",
           "createdAt",
           "stage",
-          "effectiveOn"
+          "effectiveOn",
+          "retiredOn",
+          "approvalId",
+          "signedAt"
         ],
         "type": "object",
         "properties": {
@@ -4640,6 +4697,27 @@
               "string"
             ],
             "format": "date"
+          },
+          "retiredOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "approvalId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "signedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
