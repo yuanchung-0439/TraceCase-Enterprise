@@ -6,7 +6,7 @@ using TraceCase.Core.Documents;
 namespace TraceCase.Core.Approvals;
 
 public enum InboxView { Waiting, Sent, Finished, Stuck }
-public enum InboxKind { Publish, Download, LowerLevel, External, Inspection }
+public enum InboxKind { Publish, Download, LowerLevel, External, Destroy, Inspection }
 
 /// <summary>
 /// For an inspection, Id is the version and there is no number, step or due time. OnBehalfOf is set while this

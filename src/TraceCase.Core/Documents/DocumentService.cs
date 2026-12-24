@@ -77,11 +77,15 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
 
     public async Task Restore(Guid actor, Guid id)
     {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlAsync($"select 1 from documents where id = {id} for update");
         var document = await access.Restorable(actor).SingleOrDefaultAsync(d => d.Id == id) ?? throw AccessPolicy.Missing();
+        await DestroyOutcome.DemandStaying(db, id);
         await CheckName(document, document.Name, document.FolderId);
         document.DeletedAt = null;
         Log(actor, "document.restore", document);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 
     public async Task<Grant> Share(Guid actor, Guid id, ShareInput input)

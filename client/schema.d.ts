@@ -2544,6 +2544,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}/destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NoteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Submitted"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CertificateView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/departments": {
         parameters: {
             query?: never;
@@ -3165,6 +3313,216 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/records/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    holdId?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PageOfRecordItem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/records/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CertificateView"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/records/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HoldView"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HoldInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HoldView"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/records/holds/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HeldInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/records/holds/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NoteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3187,7 +3545,7 @@ export interface components {
         /** @enum {unknown} */
         AnswerMode: "Model" | "Extract" | "Insufficient";
         /** @enum {unknown} */
-        ApprovalKind: "Publish" | "Download" | "LowerLevel" | "External";
+        ApprovalKind: "Publish" | "Download" | "LowerLevel" | "External" | "Destroy";
         /** @enum {unknown} */
         ApprovalState: "Preparing" | "Open" | "Signing" | "Done" | "Returned" | "Withdrawn" | "Failed";
         ApprovalView: {
@@ -3226,6 +3584,20 @@ export interface components {
         };
         ApproveInput: {
             comment?: null | string;
+        };
+        CertificateView: {
+            /** Format: uuid */
+            approvalId: string;
+            name: string;
+            type: null | string;
+            spaceName: string;
+            reason: string;
+            requestedBy: string;
+            approvedBy: string[];
+            /** Format: date-time */
+            at: string;
+            backups: string;
+            versions: components["schemas"]["JsonElement"];
         };
         CheckOutView: {
             person: components["schemas"]["PersonRef"];
@@ -3401,12 +3773,22 @@ export interface components {
             name: string;
             signature: components["schemas"]["SignatureLevel"];
             active?: boolean;
+            /** Format: int32 */
+            retentionYears?: null | number;
+            retentionFrom?: components["schemas"]["RetentionStart"];
+            /** Format: int32 */
+            reviewMonths?: null | number;
         };
         DocumentTypeInput: {
             name: string;
             signature: components["schemas"]["SignatureLevel"];
             /** @default true */
             active: boolean;
+            /** Format: int32 */
+            retentionYears?: null | number;
+            retentionFrom?: components["schemas"]["RetentionStart"];
+            /** Format: int32 */
+            reviewMonths?: null | number;
         };
         DocumentView: {
             /** Format: uuid */
@@ -3437,6 +3819,13 @@ export interface components {
             checkOut: null | components["schemas"]["CheckOutView"];
             editing: null | components["schemas"]["EditingView"];
             pending: boolean;
+            /** Format: date-time */
+            archivedAt: null | string;
+            /** Format: date */
+            nextReviewOn: null | string;
+            /** Format: date */
+            retainUntil: null | string;
+            held: boolean;
         };
         DoneInput: {
             done: boolean;
@@ -3552,6 +3941,9 @@ export interface components {
             expiresAt: null | string;
             suspended: boolean;
         };
+        HeldInput: {
+            documentIds: string[];
+        };
         Hit: {
             /** Format: uuid */
             documentId: string;
@@ -3567,6 +3959,25 @@ export interface components {
             /** Format: int32 */
             page: null | number;
             snippet: components["schemas"]["Piece"][];
+        };
+        HoldInput: {
+            name: string;
+            reason: string;
+        };
+        HoldView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            reason: string;
+            createdBy: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            releasedAt: null | string;
+            releasedBy: null | string;
+            releaseNote: null | string;
+            /** Format: int32 */
+            documents: number;
         };
         InboxItem: {
             /** Format: uuid */
@@ -3595,7 +4006,7 @@ export interface components {
             problem?: null | string;
         };
         /** @enum {unknown} */
-        InboxKind: "Publish" | "Download" | "LowerLevel" | "External" | "Inspection";
+        InboxKind: "Publish" | "Download" | "LowerLevel" | "External" | "Destroy" | "Inspection";
         InboxPage: {
             items: components["schemas"]["InboxItem"][];
             next: null | string;
@@ -3656,6 +4067,9 @@ export interface components {
             id: string;
             name: string;
         };
+        NoteInput: {
+            note: string;
+        };
         /** @enum {unknown} */
         NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone" | "EditHeld" | "EditExpiring" | "EditGivenUp";
         NoticesView: {
@@ -3688,6 +4102,10 @@ export interface components {
         };
         PageOfPersonView: {
             items: components["schemas"]["PersonView"][];
+            next: null | string;
+        };
+        PageOfRecordItem: {
+            items: components["schemas"]["RecordItem"][];
             next: null | string;
         };
         PageView: {
@@ -3792,6 +4210,21 @@ export interface components {
             personId: string;
             note: string;
         };
+        RecordItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            spaceName: string;
+            type: null | string;
+            responsibleName: string;
+            /** Format: date */
+            retainUntil: null | string;
+            held: boolean;
+            /** Format: date-time */
+            archivedAt: null | string;
+            /** Format: date-time */
+            deletedAt: null | string;
+        };
         RenditionView: {
             /** Format: int32 */
             pages: number;
@@ -3802,6 +4235,8 @@ export interface components {
             /** Format: date-time */
             signedAt: null | string;
         };
+        /** @enum {unknown} */
+        RetentionStart: "Retired" | "Effective";
         RetireInput: {
             reason: null | string;
         };

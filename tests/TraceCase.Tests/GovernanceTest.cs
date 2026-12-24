@@ -27,7 +27,7 @@ public abstract class GovernanceTest(Fixture fixture) : ApprovalTest(fixture)
     protected async Task<Guid> Hold(params Guid[] documents)
     {
         var id = (await Json(await TryPost("admin", "/api/records/holds", new { name = "採購爭議", reason = "訴訟進行中" }))).GetProperty("id").GetGuid();
-        await Ok(TryPost("admin", $"/api/records/holds/{id}/documents", new { documentIds = documents }));
+        if (documents.Length > 0) await Ok(TryPost("admin", $"/api/records/holds/{id}/documents", new { documentIds = documents }));
         return id;
     }
 

@@ -4,7 +4,7 @@ using TraceCase.Core.Signing;
 
 namespace TraceCase.Core.Approvals;
 
-public enum ApprovalKind { Publish, Download, LowerLevel, External }
+public enum ApprovalKind { Publish, Download, LowerLevel, External, Destroy }
 
 /// <summary>Preparing is for published files. Signing means that everyone has approved and the platform still has work: a signature, or a file to move.</summary>
 public enum ApprovalState { Preparing, Open, Signing, Done, Returned, Withdrawn, Failed }

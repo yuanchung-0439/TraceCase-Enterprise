@@ -57,6 +57,7 @@ public sealed class Archiving(TraceDb db, AccessPolicy access, Audit.AuditLog au
         await db.Database.ExecuteSqlAsync($"select 1 from documents where id = {id} for update");
         var document = await access.Demand(actor, id, DocAction.Manage);
         if (archived == document.ArchivedAt is not null) return;
+        if (!archived) await DestroyOutcome.DemandStaying(db, id);
         if (archived)
         {
             await checkOuts.DemandEditable(actor, id);

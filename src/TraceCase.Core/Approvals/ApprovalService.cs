@@ -35,12 +35,13 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (input.Amount is < 0 or > 1_000_000_000_000m) throw new Fault("bad_amount", "金額不正確，請重新填寫。", 422);
         await using var tx = await db.Database.BeginTransactionAsync();
         await Lock(await db.Versions.Where(v => v.Id == input.VersionId).Select(v => (Guid?)v.DocumentId).SingleOrDefaultAsync());
-        await access.DemandContent(actor, input.VersionId);
+        // A document at its end may be in the bin, and its own rule says who may ask.
+        if (input.Kind != ApprovalKind.Destroy) await access.DemandContent(actor, input.VersionId);
         var version = await Tracked(input.VersionId);
         var outcome = Outcome(input.Kind);
         var approval = new Approval
         {
-            Kind = input.Kind, DocumentId = version.DocumentId, VersionId = version.Id, Sha256 = version.Sha256!, RequesterId = actor,
+            Kind = input.Kind, DocumentId = version.DocumentId, VersionId = version.Id, Sha256 = version.Sha256 ?? "", RequesterId = actor,
             Reason = reason, Amount = input.Amount, State = ApprovalState.Open, CreatedAt = calendar.Now,
         };
         await outcome.Open(approval, version, input.Terms);
@@ -68,7 +69,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (!(calendar.Now - actor.Confirmed < ConfirmationLasts))
             throw new Fault("confirm_required", "核准前請再次驗證身分。", 403);
         var outcome = Outcome(approval.Kind);
-        if (version.Sha256 != approval.Sha256)
+        if ((version.Sha256 ?? "") != approval.Sha256)
         {
             await Close(approval, version, ApprovalState.Returned);
             Log(actor.Id, "void", approval, version, new { approval.Sha256, found = version.Sha256 });
@@ -131,7 +132,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         await using var tx = await db.Database.BeginTransactionAsync();
         var (approval, version) = await Load(actor, id);
         if (approval.State != ApprovalState.Failed) throw Closed();
-        var next = approval.Kind == ApprovalKind.LowerLevel ? JobKind.Relocate : approval.Rendition is null ? JobKind.Render : JobKind.Seal;
+        var next = approval.Kind == ApprovalKind.LowerLevel ? JobKind.Relocate : approval.Kind == ApprovalKind.Destroy ? JobKind.Destroy : approval.Rendition is null ? JobKind.Render : JobKind.Seal;
         (approval.State, approval.Problem, approval.StuckAt) = (next == JobKind.Render ? ApprovalState.Preparing : ApprovalState.Signing, null, null);
         jobs.Add(next, version.Id, approval.Id);
         Log(actor, "retry", approval, version);

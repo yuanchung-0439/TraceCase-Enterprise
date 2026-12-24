@@ -1,5 +1,8 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core;
+using TraceCase.Core.Access;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Governance;
@@ -10,6 +13,7 @@ namespace TraceCase.Api.Endpoints;
 public sealed record RecordItem(Guid Id, string Name, string SpaceName, string? Type, string ResponsibleName, DateOnly? RetainUntil, bool Held, DateTimeOffset? ArchivedAt, DateTimeOffset? DeletedAt);
 public sealed record HoldView(Guid Id, string Name, string Reason, string CreatedBy, DateTimeOffset At, DateTimeOffset? ReleasedAt, string? ReleasedBy, string? ReleaseNote, int Documents);
 public sealed record NoteInput(string Note);
+public sealed record CertificateView(Guid ApprovalId, string Name, string? Type, string SpaceName, string Reason, string RequestedBy, IReadOnlyList<string> ApprovedBy, DateTimeOffset At, string Backups, JsonElement Versions);
 
 static class GovernanceEndpoints
 {
@@ -24,6 +28,19 @@ static class GovernanceEndpoints
                 return Results.NoContent();
             });
 
+        // The newest version stands for the document. The case is about all of them.
+        app.MapPost("/api/documents/{id:guid}/destroy", async (Guid id, NoteInput input, ApprovalService approvals, AccessPolicy access, TraceDb db, HttpContext http) =>
+        {
+            await access.DemandEnding(http.PersonId(), id);
+            var version = await db.Versions.Where(v => v.DocumentId == id).OrderByDescending(v => v.Number).Select(v => v.Id).FirstAsync();
+            return new Submitted((await approvals.Submit(http.PersonId(), new(ApprovalKind.Destroy, version, input.Note))).Id);
+        });
+        app.MapGet("/api/approvals/{id:guid}/certificate", async (Guid id, ApprovalService approvals, TraceDb db, HttpContext http) =>
+        {
+            await approvals.Find(http.PersonId(), id);
+            return (await Certificates(db, db.DestructionCertificates.Where(c => c.ApprovalId == id))).SingleOrDefault() ?? throw AccessPolicy.Missing();
+        });
+
         var records = app.MapGroup("/api/records").RequireDuty(Duty.Records);
         records.MapGet("/documents", async (TraceDb db, string? q, Guid? holdId, string? cursor) =>
         {
@@ -37,6 +54,8 @@ static class GovernanceEndpoints
             if (Guid.TryParse(cursor, out var after)) documents = documents.Where(d => d.Id < after);
             return await Items(db, documents);
         });
+        // shortcut: the newest 200; page it once a company destroys more than that between two looks.
+        records.MapGet("/certificates", (TraceDb db) => Certificates(db, db.DestructionCertificates));
         records.MapGet("/holds", (TraceDb db) => Holds(db, db.LegalHolds));
         records.MapPost("/holds", async (HoldInput input, HoldService holds, TraceDb db, HttpContext http) =>
         {
@@ -68,6 +87,18 @@ static class GovernanceEndpoints
         var versions = (await db.Versions.AsNoTracking().Where(v => ids.Contains(v.DocumentId)).ToListAsync()).ToLookup(v => v.DocumentId);
         return new([.. shown.Select(r => new RecordItem(r.Document.Id, r.Document.Name, r.Space, r.Type?.Name, r.By, Retention.Until(r.Type, versions[r.Document.Id]),
             r.Held, r.Document.ArchivedAt, r.Document.DeletedAt))], rows.Count > PageSize ? shown[^1].Document.Id.ToString() : null);
+    }
+
+    static async Task<List<CertificateView>> Certificates(TraceDb db, IQueryable<DestructionCertificate> certificates)
+    {
+        var rows = await certificates.OrderByDescending(c => c.Id).Take(200).AsNoTracking().Select(c => new
+        {
+            Certificate = c, By = db.People.Where(p => db.Approvals.Any(a => a.Id == c.ApprovalId && a.RequesterId == p.Id)).Select(p => p.Name).First(),
+            Approved = db.Decisions.Where(d => d.Verdict == Verdict.Approved && db.Approvals.Any(a => a.Id == c.ApprovalId && a.Steps.Any(s => s.Round == d.Round && s.Seats.Any(x => x.Id == d.SeatId))))
+                .OrderBy(d => d.At).Join(db.People, d => d.PersonId, p => p.Id, (d, p) => p.Name).ToList(),
+        }).ToListAsync();
+        return [.. rows.Select(r => new CertificateView(r.Certificate.ApprovalId, r.Certificate.Name, r.Certificate.Type, r.Certificate.SpaceName, r.Certificate.Reason, r.By, r.Approved, r.Certificate.At,
+            $"備份中的副本會在 {r.Certificate.BackupsUntil:yyyy-MM-dd} 前隨備份週期清除。", r.Certificate.Versions.RootElement))];
     }
 
     static Task<List<HoldView>> Holds(TraceDb db, IQueryable<LegalHold> holds) => holds.OrderBy(h => h.ReleasedAt != null).ThenByDescending(h => h.Id)

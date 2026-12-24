@@ -2221,6 +2221,76 @@
         }
       }
     },
+    "/api/documents/{id}/destroy": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Submitted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/certificate": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/departments": {
       "get": {
         "tags": [
@@ -2823,6 +2893,28 @@
         }
       }
     },
+    "/api/records/certificates": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CertificateView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/records/holds": {
       "get": {
         "tags": [
@@ -3007,7 +3099,8 @@
           "Publish",
           "Download",
           "LowerLevel",
-          "External"
+          "External",
+          "Destroy"
         ]
       },
       "ApprovalState": {
@@ -3169,6 +3262,61 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CertificateView": {
+        "required": [
+          "approvalId",
+          "name",
+          "type",
+          "spaceName",
+          "reason",
+          "requestedBy",
+          "approvedBy",
+          "at",
+          "backups",
+          "versions"
+        ],
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "spaceName": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "type": "string"
+          },
+          "approvedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "backups": {
+            "type": "string"
+          },
+          "versions": {
+            "$ref": "#/components/schemas/JsonElement"
           }
         }
       },
@@ -4706,6 +4854,7 @@
           "Download",
           "LowerLevel",
           "External",
+          "Destroy",
           "Inspection"
         ]
       },

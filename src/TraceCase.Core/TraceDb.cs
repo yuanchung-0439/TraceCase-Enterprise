@@ -58,6 +58,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Delegation> Delegations => Set<Delegation>();
     public DbSet<LegalHold> LegalHolds => Set<LegalHold>();
     public DbSet<HeldDocument> HeldDocuments => Set<HeldDocument>();
+    public DbSet<DestructionCertificate> DestructionCertificates => Set<DestructionCertificate>();
 
     static readonly JsonSerializerOptions StepJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -147,6 +148,12 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.DocumentId);
             e.HasOne(x => x.Hold).WithMany().HasForeignKey(x => x.HoldId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<DestructionCertificate>(e =>
+        {
+            e.HasIndex(x => x.DocumentId).IsUnique();
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<Passage>(e =>
         {
@@ -279,7 +286,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
                 x => JsonSerializer.Serialize(x, StepJson), x => JsonSerializer.Deserialize<RouteStep[]>(x, StepJson)!,
                 new ValueComparer<RouteStep[]>((a, b) => a!.SequenceEqual(b!), x => x.Length, x => x.ToArray()));
             RouteStep manager = new("直屬主管", StepMode.Any, Who.RequesterManager), department = new("部門主管", StepMode.Any, Who.DepartmentManager),
-                auditor = new("稽核", StepMode.Any, Who.Duty, Duty: Duty.Audit), security = new("資安", StepMode.Any, Who.Duty, Duty: Duty.Security);
+                auditor = new("稽核", StepMode.Any, Who.Duty, Duty: Duty.Audit), security = new("資安", StepMode.Any, Who.Duty, Duty: Duty.Security), records = new("文管", StepMode.Any, Who.Duty, Duty: Duty.Records);
             Guid Type(int n) => new($"0193f000-0000-7000-8000-00000000000{n}");
             Guid Id(int n) => new($"0193f000-0000-7000-8000-00000000010{n}");
             e.HasData(
@@ -289,7 +296,8 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
                 new Route { Id = Id(4), Kind = ApprovalKind.Download, Steps = [manager] },
                 new Route { Id = Id(5), Kind = ApprovalKind.LowerLevel, Steps = [manager, security] },
                 new Route { Id = Id(6), Kind = ApprovalKind.External, Level = Level.L2, Steps = [department] },
-                new Route { Id = Id(7), Kind = ApprovalKind.External, Level = Level.L3, Steps = [department, security] });
+                new Route { Id = Id(7), Kind = ApprovalKind.External, Level = Level.L3, Steps = [department, security] },
+                new Route { Id = Id(8), Kind = ApprovalKind.Destroy, Steps = [records] });
         });
     }
 }

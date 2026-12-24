@@ -122,9 +122,18 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
-    /// <summary>Up to 1,000 keys, which is more than one case ever has.</summary>
-    public async Task<IReadOnlyList<string>> List(Zone zone, string prefix) =>
-        [.. ((await places[zone].Client.ListObjectsV2Async(new() { BucketName = places[zone].Bucket, Prefix = prefix })).S3Objects ?? []).Select(o => o.Key)];
+    public async Task<IReadOnlyList<string>> List(Zone zone, string prefix)
+    {
+        List<string> keys = [];
+        string? next = null;
+        do
+        {
+            var page = await places[zone].Client.ListObjectsV2Async(new() { BucketName = places[zone].Bucket, Prefix = prefix, ContinuationToken = next });
+            keys.AddRange((page.S3Objects ?? []).Select(o => o.Key));
+            next = page.NextContinuationToken;
+        } while (next is not null);
+        return keys;
+    }
 
     public Task Delete(Zone zone, string key) => places[zone].Client.DeleteObjectAsync(places[zone].Bucket, key);
 

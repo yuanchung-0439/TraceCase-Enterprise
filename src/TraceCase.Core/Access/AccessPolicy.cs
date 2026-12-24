@@ -43,7 +43,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     /// </summary>
     public IQueryable<Version> Versions(Guid personId, Document document, SpaceRole role)
     {
-        var (inForce, placed, deciding) = (InForce(document.Id), Placed(personId), Deciding(personId));
+        var (inForce, placed, deciding) = (InForce(document.Id), Placed(personId), Reading(personId));
         return db.Versions.Where(v => v.DocumentId == document.Id
             && (v.UploadedById == personId || document.ResponsibleId == personId || db.VersionEditors.Any(e => e.VersionId == v.Id && e.PersonId == personId)
                 || v.Safety == Safety.Available && (role >= SpaceRole.Editor || deciding.Any(a => a.VersionId == v.Id)
@@ -58,7 +58,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     public IQueryable<Shown> Shown(Guid personId)
     {
         var inForce = db.Versions.Where(Lifecycle.InForce(calendar.Today));
-        var (placed, deciding) = (Placed(personId), Deciding(personId));
+        var (placed, deciding) = (Placed(personId), Reading(personId));
         // Grouped first, so the database works out the places once and not again for every document.
         var held =
             from r in placed.GroupBy(r => r.DocumentId).Select(g => new { DocumentId = g.Key, Role = g.Max(r => r.Role) })
@@ -137,6 +137,17 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
         return db.Approvals.Where(a => a.State == ApprovalState.Open && a.RequesterId != personId && db.People.Any(p => p.Id == personId && p.Active)
             && a.Steps.Any(s => s.Order == a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && (x.PersonId == personId
                 || absent.Contains(x.PersonId) && (s.Duty == null || db.People.Any(p => p.Id == personId && (p.Duties & s.Duty) != 0))))));
+    }
+
+    /// <summary>Deciding whether a document may be destroyed is no reason to read it.</summary>
+    IQueryable<Approval> Reading(Guid personId) => Deciding(personId).Where(a => a.Kind != ApprovalKind.Destroy);
+
+    /// <summary>For ending a document that is archived or in the bin. Only a manager of its place may ask.</summary>
+    public async Task<Document> DemandEnding(Guid personId, Guid documentId)
+    {
+        var known = Candidates(personId, true).Concat(Candidates(personId, false));
+        var role = await Reaches(personId).Where(r => r.DocumentId == documentId && known.Any(d => d.Id == documentId)).MaxAsync(r => (SpaceRole?)r.Role) ?? throw Missing();
+        return role == SpaceRole.Manager ? await db.Documents.SingleAsync(d => d.Id == documentId) : throw Forbidden();
     }
 
     /// <summary>People who named this person as their delegate for today. A duty cannot be passed to someone without it.</summary>
@@ -264,7 +275,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
 
     /// <summary>Through a place or a share, or for as long as this person has to decide about it.</summary>
     IQueryable<Reach> Readable(Guid personId) =>
-        Placed(personId).Concat(Deciding(personId).Select(a => new Reach { DocumentId = a.DocumentId, Role = SpaceRole.Viewer }));
+        Placed(personId).Concat(Reading(personId).Select(a => new Reach { DocumentId = a.DocumentId, Role = SpaceRole.Viewer }));
 
     /// <summary>Until a controlled document has a version in force, viewers do not know it exists.</summary>
     IQueryable<Reach> Placed(Guid personId)

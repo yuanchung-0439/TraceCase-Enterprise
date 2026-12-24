@@ -447,6 +447,13 @@ namespace TraceCase.Core.Migrations
                             Level = 3,
                             Revision = 0u,
                             Steps = "[{\"name\":\"\\u90E8\\u9580\\u4E3B\\u7BA1\",\"mode\":\"Any\",\"who\":\"DepartmentManager\",\"personId\":null,\"duty\":null,\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2},{\"name\":\"\\u8CC7\\u5B89\",\"mode\":\"Any\",\"who\":\"Duty\",\"personId\":null,\"duty\":\"Security\",\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]"
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000108"),
+                            Kind = 4,
+                            Revision = 0u,
+                            Steps = "[{\"name\":\"\\u6587\\u7BA1\",\"mode\":\"Any\",\"who\":\"Duty\",\"personId\":null,\"duty\":\"Records\",\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]"
                         });
                 });
 
@@ -1388,6 +1395,66 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("edit_sessions", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Governance.DestructionCertificate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<DateOnly>("BackupsUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("backups_until");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("SpaceName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("space_name");
+
+                    b.Property<string>("Type")
+                        .HasColumnType("text")
+                        .HasColumnName("type");
+
+                    b.Property<JsonDocument>("Versions")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("versions");
+
+                    b.HasKey("Id")
+                        .HasName("pk_destruction_certificates");
+
+                    b.HasIndex("ApprovalId")
+                        .HasDatabaseName("ix_destruction_certificates_approval_id");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_destruction_certificates_document_id");
+
+                    b.ToTable("destruction_certificates", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Governance.HeldDocument", b =>
                 {
                     b.Property<Guid>("HoldId")
@@ -2190,6 +2257,23 @@ namespace TraceCase.Core.Migrations
                         .HasForeignKey("VersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_edit_sessions_versions_version_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Governance.DestructionCertificate", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_destruction_certificates_approvals_approval_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_destruction_certificates_documents_document_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Governance.HeldDocument", b =>
