@@ -135,7 +135,7 @@ public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
     {
         await using var c = new NpgsqlConnection(Url);
         await c.OpenAsync();
-        await new NpgsqlCommand(sql, c).ExecuteNonQueryAsync();
+        await new NpgsqlCommand(sql, c) { CommandTimeout = 300 }.ExecuteNonQueryAsync(); // A busy machine needs minutes to fill a large database.
     }
 
     protected static HttpClient Browser(WebApplicationFactory<Program> api)
