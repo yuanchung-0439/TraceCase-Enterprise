@@ -17,7 +17,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install -r engine/requirements.txt
+      - run: python -m pip install -r engine/requirements.txt jsonschema==4.26.0
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - name: Prepare and check signed files
+        run: python -m unittest test_signing
+        env:
+          PYTHONPATH: tests
       - run: npm ci --ignore-scripts
       - run: dotnet test --solution TraceCase.slnx
       - run: npm run types:client && npm run build:client
@@ -66,8 +71,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt -r engine/requirements.txt jsonschema==4.26.0
-      - run: sudo apt-get update && sudo apt-get install -y file tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra fonts-noto-cjk
+      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt jsonschema==4.26.0
+      - run: sudo apt-get update && sudo apt-get install -y file tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra
       - run: python -m unittest discover -s tests
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://postgres:tracecase_ci@localhost:5432/gateway_test

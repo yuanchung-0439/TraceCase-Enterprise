@@ -115,7 +115,7 @@ flowchart TB
 
 ```sh
 python3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt -r engine/requirements.txt
+.venv/bin/python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt
 .venv/bin/python -m enterprise.server
 ```
 

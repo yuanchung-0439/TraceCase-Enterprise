@@ -12,6 +12,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+try:
+    import pyhanko  # noqa: F401
+except ImportError:
+    # It needs a newer cryptography than the previous platform allows, so the two have separate environments.
+    raise unittest.SkipTest("install engine/requirements.txt") from None
+
 import httpx
 import pypdfium2
 from asn1crypto import keys, x509 as asn1
