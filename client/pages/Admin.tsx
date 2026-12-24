@@ -4,8 +4,10 @@ import { request, type S } from "../api";
 import { actionName, facts, resultName } from "../events";
 import { Members } from "../Members";
 import { PersonPicker, type Principal } from "../PersonPicker";
-import { Avatar, Dialog, Field, Icon, Link, Loading, Problem, Rings, SPACES, text, useAction, useData, when } from "../ui";
+import { useChanges } from "../live";
+import { Avatar, Dialog, Field, Icon, Link, Loading, Problem, Rings, SPACES, text, today, useAction, useData, when } from "../ui";
 import { type ReviewQueue, Reviews } from "./Reviews";
+import { Routes, Stuck, type StuckCases, Types } from "./Routes";
 
 type Person = S<"PersonView">;
 type Department = S<"DepartmentView">;
@@ -18,32 +20,43 @@ const unmanaged = async () => {
 };
 type Position = Pick<S<"PositionView">, "departmentId" | "kind" | "isManager" | "from" | "to">;
 
-const PAGES: { id: string; name: string; duty: S<"Duty">; page: (reviews: ReviewQueue) => React.ReactNode }[] = [
+interface Queues {
+  me: S<"MeView">;
+  reviews: ReviewQueue;
+  stuck: StuckCases;
+}
+const PAGES: { id: string; name: string; duty: S<"Duty">; also?: S<"Duty">; page: (queues: Queues) => React.ReactNode }[] = [
   { id: "people", name: "人員", duty: "PlatformAdmin", page: () => <People /> },
   { id: "departments", name: "部門", duty: "PlatformAdmin", page: () => <Departments /> },
   { id: "spaces", name: "空間", duty: "PlatformAdmin", page: () => <Spaces /> },
-  { id: "reviews", name: "人工查核", duty: "Security", page: (reviews) => <Reviews {...reviews} /> },
+  { id: "types", name: "文件類型", duty: "Records", page: () => <Types /> },
+  { id: "routes", name: "簽核流程", duty: "Records", page: () => <Routes /> },
+  { id: "stuck", name: "無法繼續的案件", duty: "Records", also: "PlatformAdmin", page: ({ me, stuck }) => <Stuck {...stuck} me={me} /> },
+  { id: "reviews", name: "人工查核", duty: "Security", page: ({ reviews }) => <Reviews {...reviews} /> },
   { id: "audit", name: "稽核", duty: "Audit", page: () => <Audit /> },
 ];
-export const administers = (me: S<"MeView">) => PAGES.some((p) => me.duties.includes(p.duty));
+const allowed = (me: S<"MeView">) => PAGES.filter((p) => me.duties.includes(p.duty) || (p.also && me.duties.includes(p.also)));
+export const administers = (me: S<"MeView">) => allowed(me).length > 0;
 
 export function Admin({ me, page }: { me: S<"MeView">; page?: string }) {
-  const mine = PAGES.filter((p) => me.duties.includes(p.duty));
+  const mine = allowed(me);
   const open = page ? mine.find((p) => p.id === page) : mine[0];
   const reviews = useData<S<"ReviewItem">[]>(me.duties.includes("Security") ? "/api/reviews" : null);
-  const waiting = reviews.data?.filter((r) => !r.mine).length ?? 0;
+  const stuck = useData<S<"InboxPage">>(mine.some((p) => p.id === "stuck") ? "/api/inbox?view=Stuck&size=100" : null);
+  useChanges(stuck.reload);
+  const counts: Record<string, number | undefined> = { reviews: reviews.data?.filter((r) => !r.mine).length, stuck: stuck.data?.items.length };
   return (
     <>
       <nav className="tabs" aria-label="管理項目">
         {mine.map((p) => (
           <Link key={p.id} href={`/admin/${p.id}`} current={p === open}>
             {p.name}
-            {p.id === "reviews" && waiting > 0 && <span className="count">{waiting}</span>}
+            {(counts[p.id] ?? 0) > 0 && <span className="count">{counts[p.id]}</span>}
           </Link>
         ))}
       </nav>
       {open ? (
-        <div key={open.id}>{open.page(reviews)}</div>
+        <div key={open.id}>{open.page({ me, reviews, stuck })}</div>
       ) : (
         <main className="lost">
           <Rings tones="jajgj" className="pale" />
@@ -59,7 +72,7 @@ const DUTIES: [S<"Duty">, string][] = [
   ["PlatformAdmin", "平台管理：人員、部門與空間"],
   ["Security", "資安：人工查核檔案"],
   ["Audit", "稽核：查詢全部紀錄"],
-  ["Records", "文件管理：保存與銷毀（後續階段使用）"],
+  ["Records", "文件管理：文件類型、簽核流程與改派案件"],
 ];
 const KINDS: Record<S<"PositionKind">, string> = { Primary: "主要", Concurrent: "兼任", Acting: "代理" };
 
@@ -162,8 +175,6 @@ function People() {
   );
 }
 
-const today = () => new Date().toLocaleDateString("sv"); // yyyy-mm-dd in local time
-
 function NewPerson({ departments, onClose }: { departments: Department[]; onClose: () => void }) {
   const { busy, error, onSubmit } = useAction();
   return (
@@ -228,7 +239,7 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
             await request<Person>(
               "PATCH",
               `/api/admin/people/${person.id}`,
-              { name: text(form, "name"), password: password || null, active: form.has("active"), duties: form.getAll("duty") },
+              { name: text(form, "name"), email: text(form, "email"), password: password || null, active: form.has("active"), duties: form.getAll("duty") },
               person.revision,
             ),
           );
@@ -238,6 +249,9 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
       >
         <Field label="姓名">
           <input name="name" required maxLength={100} defaultValue={person.name} />
+        </Field>
+        <Field label="電子郵件（可不填）" hint="簽核通知會寄到這裡，內容只有案件編號和連結。">
+          <input name="email" type="email" maxLength={200} defaultValue={person.email ?? ""} />
         </Field>
         {!person.external && (
           <Field label="重設臨時密碼（可不填）" hint="至少 12 個字。儲存後，對方需要重新登入並更換密碼。">

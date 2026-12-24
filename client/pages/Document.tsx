@@ -1,11 +1,15 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Pencil, Trash2 } from "lucide-react";
-import { request, type S } from "../api";
+import { BadgeCheck, Ban, Calendar, ChevronLeft, ChevronRight, Clock3, Download, History, Link2, Pencil, Send, ShieldCheck, Stamp, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { type Refusal, request, type S } from "../api";
 import { actionName, facts, resultName } from "../events";
+import { useChanges } from "../live";
 import { Members } from "../Members";
 import { PersonPicker, type Principal } from "../PersonPicker";
 import type { Place } from "../Side";
+import { RequestDialog } from "../Submit";
+import { type Case, period, StageMark, stepsOf, Strip, Trail } from "../Trail";
 import {
+  day,
   Dialog,
   download,
   Field,
@@ -16,6 +20,7 @@ import {
   levelName,
   Link,
   Loading,
+  More,
   navigate,
   Problem,
   reasonText,
@@ -29,13 +34,17 @@ import {
   when,
 } from "../ui";
 import { add, useUploadProgress } from "../uploads";
+import { Withdraw } from "./Approval";
+import { ExternalLinks } from "./External";
 import { FolderOptions } from "./Files";
 
 type Doc = S<"DocumentView">;
 type Version = S<"VersionView">;
 
 export function DocumentPage({ id, me, spaces, onPlace }: { id: string; me: string; spaces?: S<"SpaceView">[]; onPlace: (place?: Place) => void }) {
-  const { data: doc, error, reload } = useData<Doc>(`/api/documents/${id}`, (d) => d.versions.some((v) => v.safety === "Checking" || v.preview === "Rendering"));
+  // A pass for one download ends by itself, so the page keeps looking while there is one.
+  const { data: doc, error, reload } = useData<Doc>(`/api/documents/${id}`, (d) => d.versions.some((v) => v.safety === "Checking" || v.preview === "Rendering" || v.downloadUntil));
+  useChanges(reload);
   const progress = useUploadProgress();
   useEffect(reload, [progress, reload]);
   const { spaceId, folderId } = doc ?? {};
@@ -63,31 +72,49 @@ export function DocumentPage({ id, me, spaces, onPlace }: { id: string; me: stri
   return <Opened doc={doc} mine={me === doc.responsible.id} reload={reload} inSpace={spaces?.some((s) => s.id === doc.spaceId) ?? false} />;
 }
 
+type Dialogs = "edit" | "delete" | "retire" | "withdraw" | S<"ApprovalKind">;
+
 function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reload: () => void; inSpace: boolean }) {
   const can = (action: string) => doc.actions.includes(action);
   const [chosen, setChosen] = useState<string>();
-  const [dialog, setDialog] = useState<"edit" | "delete">();
-  const [purposeFor, setPurposeFor] = useState<Version>();
+  const [dialog, setDialog] = useState<Dialogs>();
+  const [purposeFor, setPurposeFor] = useState<{ version: Version; signed: boolean }>();
+  const [asked, setAsked] = useState("");
   const { error, run } = useAction();
   const current = doc.versions.find((v) => v.number === doc.currentVersion);
   const version = doc.versions.find((v) => v.id === chosen) ?? current ?? doc.versions[0]!;
   const newest = doc.versions[0]!;
   const ending = doc.name.includes(".") ? doc.name.slice(doc.name.lastIndexOf(".")) : undefined;
-  const approval = doc.downloadRule === "Approval";
-  const save = (v: Version) => (doc.downloadRule === "Purpose" ? setPurposeFor(v) : void run(() => download(v.id)));
+  const about = useData<Case>(version.approvalId ? `/api/approvals/${version.approvalId}` : null, (a) => a.state === "Preparing" || a.state === "Signing");
+  useChanges(about.reload);
+  const state = about.data?.state;
+  useEffect(reload, [state, reload]);
+  const save = (v: Version, signed = false) => (doc.downloadRule === "Purpose" ? setPurposeFor({ version: v, signed }) : void run(() => download(v.id, undefined, signed).then(reload)));
+  const close = () => setDialog(undefined);
 
+  const needsPass = doc.downloadRule === "Approval" && !current?.downloadUntil;
+  const reviewing = newest.stage === "InReview";
+  const edits = can("edit") && !reviewing;
+  const signing = doc.primaryAction === "sign" && doc.versions.find((v) => v.stage === "InReview")?.approvalId;
+  const submits = doc.primaryAction === "submit";
+  // One main action: what waits for this person comes first, then the signed file, then the next version.
+  const takes = !signing && !submits && can("download") && (!!current?.signedAt || !edits || doc.downloadRule === "Approval");
   const stopped = !current && newest.safety === "Blocked";
-  const upload = can("edit") && (
-    <FileButton
-      accept={ending}
-      onFiles={(files) => {
-        add(files, { spaceId: doc.spaceId, folderId: doc.folderId, documentId: doc.id, baseVersion: doc.currentVersion });
-        setChosen(undefined);
-      }}
-    >
-      上傳新版
-    </FileButton>
-  );
+  const upload = (second: boolean) =>
+    edits && (
+      <FileButton
+        accept={ending}
+        second={second}
+        onFiles={(files) => {
+          add(files, { spaceId: doc.spaceId, folderId: doc.folderId, documentId: doc.id, baseVersion: doc.currentVersion });
+          setChosen(undefined);
+        }}
+      >
+        上傳新版
+      </FileButton>
+    );
+  const lowers = edits && !!current && doc.level !== "L1";
+  const retires = can("manage") && doc.effectiveVersion !== null && !reviewing;
 
   return (
     <main className="document">
@@ -97,28 +124,83 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
           <FileMark name={doc.name} />
           <h1 tabIndex={-1}>{doc.name}</h1>
         </div>
-        {can("download") && !approval && (
-          <button type="button" className={can("edit") ? undefined : "primary"} onClick={() => save(current!)}>
-            <Icon of={Download} />
-            下載
+        {edits && (
+          <button type="button" onClick={() => setDialog("edit")}>
+            <Icon of={Pencil} />
+            文件資料
           </button>
         )}
-        {can("edit") && (
-          <>
-            <button type="button" onClick={() => setDialog("edit")}>
-              <Icon of={Pencil} />
-              文件資料
-            </button>
+        {lowers && doc.downloadRule === "Approval" && (
+          <button type="button" onClick={() => setDialog("LowerLevel")}>
+            <Icon of={ShieldCheck} />
+            申請調降分級
+          </button>
+        )}
+        {can("shareExternal") && (
+          <button type="button" onClick={() => setDialog("External")}>
+            <Icon of={Link2} />
+            對外分享
+          </button>
+        )}
+        {edits && (
+          <More>
+            {lowers && doc.downloadRule !== "Approval" && (
+              <button type="button" onClick={() => setDialog("LowerLevel")}>
+                <Icon of={ShieldCheck} />
+                申請調降分級
+              </button>
+            )}
+            {retires && (
+              <button type="button" onClick={() => setDialog("retire")}>
+                <Icon of={Ban} />
+                廢止
+              </button>
+            )}
             <button type="button" onClick={() => setDialog("delete")}>
               <Icon of={Trash2} />
               刪除
             </button>
-          </>
+          </More>
         )}
-        {!stopped && upload}
+        {!stopped && (takes || submits) && upload(true)}
+        {about.data?.actions.includes("withdraw") && (
+          <button type="button" onClick={() => setDialog("withdraw")}>
+            <Icon of={Undo2} />
+            撤回案件
+          </button>
+        )}
+        {can("download") && (
+          <button type="button" className={takes ? "primary" : undefined} onClick={() => (needsPass ? setDialog("Download") : save(current!, !!current!.signedAt))}>
+            <Icon of={Download} />
+            {needsPass ? "申請下載" : current!.signedAt ? "下載已簽章 PDF" : "下載"}
+          </button>
+        )}
+        {!stopped && !takes && !submits && upload(!!signing)}
+        {submits && (
+          <button type="button" className="primary" onClick={() => setDialog("Publish")}>
+            <Icon of={Send} />
+            送審
+          </button>
+        )}
+        {signing && (
+          <Link className="button primary" href={`/approvals/${signing}`}>
+            <Icon of={Pencil} />
+            前往簽核
+          </Link>
+        )}
       </header>
       <Problem error={error} />
-      {approval && can("download") && <p className="notice">{levelName(doc.level)}文件需要主管核准才能下載，這項功能尚未開放。你可以在線上閱讀。</p>}
+      <Situation doc={doc} version={version} about={about.data} choose={setChosen} />
+      {doc.downloadRule === "Approval" &&
+        can("download") &&
+        (current!.downloadUntil ? (
+          <Strip icon={Download}>
+            <strong>已核准下載。</strong>請在 {when(current!.downloadUntil)} 前下載，只能下載一次。
+          </Strip>
+        ) : (
+          asked === "Download" && <Strip icon={Clock3}>下載申請已送出，核准後平台會通知你。</Strip>
+        ))}
+      {(asked === "LowerLevel" || asked === "External") && <Strip icon={Clock3}>申請已送出，可以在「簽核」的「我送出的」查看進度。</Strip>}
       {version !== newest && newest.safety !== "Available" && (
         <p className="notice">
           v{newest.number} <SafetyMark safety={newest.safety} /> {newest.safety !== "Checking" && reasonText(newest.reason)}
@@ -129,42 +211,151 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
         <section className="preview" aria-label="文件預覽">
           <header className={version.level ?? undefined}>
             <span>{version.level ? levelName(version.level) : "分級未定"}</span>
-            <span>{doc.spaceName}</span>
+            <span>{doc.type ? `v${version.number}` : doc.spaceName}</span>
           </header>
           <Preview key={version.id + version.preview + version.safety} version={version}>
-            {stopped && upload}
+            {stopped && upload(false)}
           </Preview>
         </section>
-        <Side doc={doc} version={version} choose={setChosen} save={approval ? undefined : save} mine={mine} />
+        <Side doc={doc} version={version} about={about} choose={setChosen} save={can("download") && doc.downloadRule !== "Approval" ? save : undefined} mine={mine} />
       </div>
-      {dialog === "edit" && <EditDialog doc={doc} onClose={() => setDialog(undefined)} reload={reload} />}
+      {dialog === "edit" && <EditDialog doc={doc} onClose={close} reload={reload} />}
       {dialog === "delete" && (
-        <Dialog title="刪除文件" onClose={() => setDialog(undefined)}>
+        <Dialog title="刪除文件" onClose={close}>
           <p>「{doc.name}」與所有版本會移到回收桶，已分享的人也不能再開啟。有編輯權限的成員可以還原。</p>
           <div className="line">
             <button type="button" className="danger" onClick={() => void run(() => request("DELETE", `/api/documents/${doc.id}`).then(() => navigate(inSpace ? `/files/${doc.spaceId}` : "/")))}>
               移到回收桶
             </button>
-            <button type="button" onClick={() => setDialog(undefined)}>
+            <button type="button" onClick={close}>
               取消
             </button>
           </div>
           <Problem error={error} />
         </Dialog>
       )}
-      {purposeFor && <PurposeDialog version={purposeFor} onClose={() => setPurposeFor(undefined)} />}
+      {dialog === "retire" && <Retire doc={doc} onClose={close} reload={reload} />}
+      {dialog === "withdraw" && about.data && <Withdraw id={about.data.id} name={doc.name} onClose={close} />}
+      {(dialog === "Publish" || dialog === "Download" || dialog === "LowerLevel" || dialog === "External") && (
+        <RequestDialog
+          kind={dialog}
+          doc={doc}
+          version={dialog === "Publish" ? newest : current!}
+          onClose={close}
+          onSent={() => {
+            setAsked(dialog);
+            reload();
+          }}
+        />
+      )}
+      {purposeFor && <PurposeDialog {...purposeFor} onClose={() => setPurposeFor(undefined)} />}
     </main>
   );
 }
 
-function PurposeDialog({ version, onClose }: { version: Version; onClose: () => void }) {
+/** Where the version on screen stands between draft and in force. Documents without a type have no such thing. */
+function Situation({ doc, version, about, choose }: { doc: Doc; version: Version; about?: Case; choose: (id: string) => void }) {
+  if (!doc.type) return null;
+  const effective = doc.effectiveVersion;
+  if (version.stage === "InReview") {
+    if (about?.state === "Signing" || about?.state === "Failed")
+      return (
+        <Strip icon={about.state === "Failed" ? TriangleAlert : Stamp} tone={about.state === "Failed" ? "red" : "gold"}>
+          <strong>{about.state === "Failed" ? "案件無法繼續。" : "全部關卡已核准，正在蓋公司簽章。"}</strong>
+          {about.problem} {about.state === "Signing" && "完成後會自動生效，不需要重新簽核。"}
+        </Strip>
+      );
+    const now = about?.steps.find((s) => s.order === about.currentStep);
+    const left = now?.seats.filter((x) => !x.replaced && !x.approved).map((x) => x.person.name) ?? [];
+    return (
+      <Strip icon={Clock3}>
+        <strong>{about?.state === "Open" ? `審核中，等待${left.join(now!.mode === "Any" ? "或" : "、")}決定。` : "審核中，正在產生定稿。"}</strong>
+        期間不能上傳新版、改名或搬移。
+      </Strip>
+    );
+  }
+  if (version.stage === "Approved" && version.effectiveOn)
+    return (
+      <Strip icon={Calendar}>
+        <strong>已核准，{day(version.effectiveOn)} 自動生效。</strong>
+        {effective && `在那之前，其他成員看到的仍是 v${effective}。`}
+      </Strip>
+    );
+  if (version.stage === "Retired")
+    return (
+      <Strip icon={History} action={effective ? <SeeVersion doc={doc} number={effective} choose={choose} label="查看生效版" /> : undefined}>
+        {effective ? `這個版本已由 v${effective} 取代。` : "這份文件已廢止，其他成員看不到。"}
+      </Strip>
+    );
+  if (version.stage === "Draft") {
+    if (version.safety !== "Available") return null;
+    if (about?.state === "Returned")
+      return (
+        <Strip icon={Undo2} tone="red" action={<Link href={`/approvals/${about.id}`}>查看原因</Link>}>
+          <strong>案件已退回。</strong>修正後上傳新版，或直接重新送審。
+        </Strip>
+      );
+    return <Strip icon={Pencil}>{effective ? `其他成員目前看到的是生效中的 v${effective}。這份草稿核准後才會取代它。` : "這份草稿只有編輯者看得到。核准並生效後，其他成員才能閱讀。"}</Strip>;
+  }
+  const next = doc.versions.find((v) => v.number > version.number && v.stage === "Draft" && v.safety === "Available");
+  if (next)
+    return (
+      <Strip icon={Pencil} action={<SeeVersion doc={doc} number={next.number} choose={choose} label="查看草稿" />}>
+        v{next.number} 草稿正在修改，只有編輯者看得到。
+      </Strip>
+    );
+  return version.signedAt ? (
+    <Strip icon={BadgeCheck}>
+      <strong>已蓋公司簽章。</strong>
+      {when(version.signedAt)} 蓋章並通過驗證，下載後可用 PDF 閱讀軟體檢查內容有沒有更動。
+    </Strip>
+  ) : null;
+}
+const SeeVersion = ({ doc, number, choose, label }: { doc: Doc; number: number; choose: (id: string) => void; label: string }) => (
+  <button type="button" onClick={() => choose(doc.versions.find((v) => v.number === number)!.id)}>
+    {label}
+  </button>
+);
+
+function Retire({ doc, onClose, reload }: { doc: Doc; onClose: () => void; reload: () => void }) {
+  const { busy, error, onSubmit } = useAction();
+  return (
+    <Dialog title={`廢止「${doc.name}」`} onClose={onClose}>
+      <form
+        className="stack"
+        onSubmit={onSubmit(async (form) => {
+          await request("POST", `/api/documents/${doc.id}/retire`, { reason: text(form, "reason") });
+          reload();
+          onClose();
+        })}
+      >
+        <p>v{doc.effectiveVersion} 會立即失效，其他成員不能再閱讀。需要恢復時，要重新送審新版。</p>
+        <Field label="廢止原因" hint="會寫入文件紀錄。">
+          <textarea name="reason" required maxLength={200} rows={2} />
+        </Field>
+        <Problem error={error} />
+        <div className="line">
+          <button className="danger" disabled={busy}>
+            <Icon of={Ban} />
+            廢止
+          </button>
+          <button type="button" onClick={onClose}>
+            取消
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function PurposeDialog({ version, signed, onClose }: { version: Version; signed: boolean; onClose: () => void }) {
   const { busy, error, onSubmit } = useAction();
   return (
     <Dialog title="下載敏感文件" onClose={onClose}>
       <form
         className="stack"
         onSubmit={onSubmit(async (form) => {
-          await download(version.id, text(form, "purpose"));
+          await download(version.id, text(form, "purpose"), signed);
           onClose();
         })}
       >
@@ -190,8 +381,9 @@ function PurposeDialog({ version, onClose }: { version: Version; onClose: () => 
 function EditDialog({ doc, onClose, reload }: { doc: Doc; onClose: () => void; reload: () => void }) {
   const { busy, error, onSubmit } = useAction();
   const folders = useData<S<"FolderView">[]>(`/api/spaces/${doc.spaceId}/folders`);
+  const types = useData<S<"DocumentType">[]>("/api/document-types");
   const [responsible, setResponsible] = useState<Principal | null>({ kind: "Person", ...doc.responsible });
-  if (!folders.data && !folders.error) return null;
+  if ((!folders.data && !folders.error) || (!types.data && !types.error)) return null;
   return (
     <Dialog title="文件資料" onClose={onClose}>
       <form
@@ -202,7 +394,7 @@ function EditDialog({ doc, onClose, reload }: { doc: Doc; onClose: () => void; r
             "PATCH",
             `/api/documents/${doc.id}`,
             // Someone who only received a share cannot see the folders, so the place stays as it is.
-            { name: text(form, "name"), folderId: folders.data ? text(form, "folder") || null : doc.folderId, responsibleId: responsible.id, typeId: doc.type?.id ?? null },
+            { name: text(form, "name"), folderId: folders.data ? text(form, "folder") || null : doc.folderId, responsibleId: responsible.id, typeId: types.data ? text(form, "type") || null : (doc.type?.id ?? null) },
             doc.revision,
           );
           reload();
@@ -219,6 +411,20 @@ function EditDialog({ doc, onClose, reload }: { doc: Doc; onClose: () => void; r
             </select>
           </Field>
         )}
+        {types.data && (
+          <Field label="文件類型" hint="選了類型的文件要經過簽核才會生效，生效前只有編輯者看得到。">
+            <select name="type" defaultValue={doc.type?.id ?? ""}>
+              <option value="">一般文件，不需要簽核</option>
+              {types.data
+                .filter((t) => t.active || t.id === doc.type?.id)
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
         <PersonPicker label="責任人" value={responsible} onChange={setResponsible} peopleOnly />
         <Problem error={error} />
         <button className="primary" disabled={busy || !responsible}>
@@ -230,7 +436,7 @@ function EditDialog({ doc, onClose, reload }: { doc: Doc; onClose: () => void; r
 }
 
 /** What the page says while there is nothing to read. */
-function Blank({ version, children }: { version: Version; children: ReactNode }) {
+function Blank({ version, children }: { version: Version; children?: ReactNode }) {
   const [title, note] = {
     Checking: ["正在檢測這個檔案", "通過後會自動開放。你可以離開這一頁，不影響檢測。"],
     NeedsReview: ["等待人工查核", reasonText(version.reason)],
@@ -251,7 +457,7 @@ function Blank({ version, children }: { version: Version; children: ReactNode })
   );
 }
 
-function Preview({ version, children }: { version: Version; children: ReactNode }) {
+export function Preview({ version, children }: { version: Version; children?: ReactNode }) {
   const [number, setNumber] = useState(1);
   const ready = version.safety === "Available" && version.previewPages > 0;
   const { data: page, error } = useData<S<"PageView">>(ready ? `/api/versions/${version.id}/pages/${number}` : null);
@@ -275,20 +481,26 @@ function Preview({ version, children }: { version: Version; children: ReactNode 
         )}
       </div>
       {version.previewNotice && <p className="quiet">{version.previewNotice}</p>}
-      <div className="pager">
-        <button type="button" aria-label="上一頁" disabled={number <= 1} onClick={() => turn(-1)}>
-          <Icon of={ChevronLeft} />
-          <span>上一頁</span>
-        </button>
-        <span role="status">
-          第 {number} 頁，共 {version.previewPages} 頁
-        </span>
-        <button type="button" aria-label="下一頁" disabled={number >= version.previewPages} onClick={() => turn(1)}>
-          <span>下一頁</span>
-          <Icon of={ChevronRight} />
-        </button>
-      </div>
+      <Pager number={number} pages={version.previewPages} turn={turn} />
     </>
+  );
+}
+
+export function Pager({ number, pages, turn }: { number: number; pages: number; turn: (by: number) => void }) {
+  return (
+    <div className="pager">
+      <button type="button" aria-label="上一頁" disabled={number <= 1} onClick={() => turn(-1)}>
+        <Icon of={ChevronLeft} />
+        <span>上一頁</span>
+      </button>
+      <span role="status">
+        第 {number} 頁，共 {pages} 頁
+      </span>
+      <button type="button" aria-label="下一頁" disabled={number >= pages} onClick={() => turn(1)}>
+        <span>下一頁</span>
+        <Icon of={ChevronRight} />
+      </button>
+    </div>
   );
 }
 
@@ -316,9 +528,26 @@ const Watermark = ({ text }: { text: string }) => (
   </div>
 );
 
-function Side({ doc, version, choose, save, mine }: { doc: Doc; version: Version; choose: (id: string) => void; save?: (v: Version) => void; mine: boolean }) {
-  const tabs = ["版本", "分享", "紀錄"] as const;
-  const [tab, setTab] = useState<(typeof tabs)[number]>("版本");
+type Tab = "版本" | "簽核" | "分享" | "紀錄";
+function Side({
+  doc,
+  version,
+  about,
+  choose,
+  save,
+  mine,
+}: {
+  doc: Doc;
+  version: Version;
+  about: { data?: Case; error?: Refusal };
+  choose: (id: string) => void;
+  save?: (v: Version) => void;
+  mine: boolean;
+}) {
+  const tabs: Tab[] = doc.type ? ["版本", "簽核", "分享", "紀錄"] : ["版本", "分享", "紀錄"];
+  const [picked, setTab] = useState<Tab>("版本");
+  const tab = tabs.includes(picked) ? picked : "版本";
+  const stage = (v: Version) => (v.stage === "InReview" && v === version && about.data?.state === "Signing" ? "Sealing" : v.stage);
   const move = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!step) return;
@@ -329,6 +558,16 @@ function Side({ doc, version, choose, save, mine }: { doc: Doc; version: Version
   return (
     <aside aria-label="文件資訊">
       <dl>
+        {doc.type && (
+          <>
+            <dt>類型</dt>
+            <dd>{doc.type.name}</dd>
+            <dt>狀態</dt>
+            <dd>
+              <StageMark stage={stage(version)} />
+            </dd>
+          </>
+        )}
         <dt>分級</dt>
         <dd>{version.level ? <LevelMark level={version.level} /> : version.safety === "Checking" ? "檢測後決定" : "未定"}</dd>
         <dt>責任人</dt>
@@ -349,12 +588,13 @@ function Side({ doc, version, choose, save, mine }: { doc: Doc; version: Version
             {doc.versions.map((v) => (
               <li key={v.id} className={v === version ? "shown" : undefined}>
                 <div>
-                  <strong>v{v.number}</strong> <LevelMark level={v.level} /> {v.safety !== "Available" && <SafetyMark safety={v.safety} />}
-                  {v.number === doc.currentVersion && <span className="now">目前版本</span>}
+                  <strong>v{v.number}</strong> {doc.type ? <StageMark stage={stage(v)} /> : <LevelMark level={v.level} />} {v.safety !== "Available" && <SafetyMark safety={v.safety} />}
+                  {doc.type ? v === version && <span className="now">顯示中</span> : v.number === doc.currentVersion && <span className="now">目前版本</span>}
                 </div>
                 <small>
                   {v.uploadedBy}，{when(v.createdAt)}，{size(v.size)}
                 </small>
+                {doc.type && v.stage !== "Approved" && v.effectiveOn && <small>{period(v.effectiveOn, v.retiredOn)}</small>}
                 {v !== version && v.safety !== "Available" && v.safety !== "Checking" && <p>{reasonText(v.reason)}</p>}
                 {v.reviewNote && (v !== version || v.safety !== "Blocked") && <p>查核說明：{v.reviewNote}</p>}
                 <div className="line">
@@ -363,7 +603,7 @@ function Side({ doc, version, choose, save, mine }: { doc: Doc; version: Version
                       查看
                     </button>
                   )}
-                  {v.safety === "Available" && v.number !== doc.currentVersion && save && (
+                  {v.safety === "Available" && (v.number !== doc.currentVersion || v.signedAt) && save && (
                     <button type="button" className="plain" aria-label={`下載 v${v.number}`} onClick={() => save(v)}>
                       下載
                     </button>
@@ -372,6 +612,26 @@ function Side({ doc, version, choose, save, mine }: { doc: Doc; version: Version
               </li>
             ))}
           </ol>
+        ) : tab === "簽核" ? (
+          !version.approvalId ? (
+            <p className="quiet">v{version.number} 還沒有送審紀錄，或你沒有查看權限。</p>
+          ) : !about.data ? (
+            <Loading error={about.error} />
+          ) : (
+            <>
+              <dl>
+                <dt>案件</dt>
+                <dd>
+                  <Link href={`/approvals/${about.data.id}`}>{about.data.number}</Link>
+                </dd>
+                <dt>送出</dt>
+                <dd>
+                  {about.data.requester.name}，{when(about.data.createdAt)}
+                </dd>
+              </dl>
+              <Trail steps={stepsOf(about.data)} label="簽核進度" />
+            </>
+          )
         ) : tab === "分享" ? (
           <>
             <p className="quiet">「{doc.spaceName}」的成員依空間權限存取。這裡列出另外分享的對象，上傳新版後會自動沿用。</p>
@@ -383,6 +643,7 @@ function Side({ doc, version, choose, save, mine }: { doc: Doc; version: Version
             ) : (
               <p>{doc.currentVersion ? "只有可編輯的成員能查看與調整分享。" : "文件通過安全檢測後才能分享。"}</p>
             )}
+            {doc.actions.includes("edit") && <ExternalLinks documentId={doc.id} />}
           </>
         ) : doc.actions.includes("edit") ? (
           <Events id={doc.id} />

@@ -32,6 +32,8 @@ jobs:
         run: node tests/signing.cjs
       - name: Walk through the platform in a browser
         run: BROWSER_CHANNEL=chrome node tests/spaces.cjs
+      - name: Approve and share through the interface
+        run: BROWSER_CHANNEL=chrome node tests/approvals.cjs
   failover:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Files, Folder as FolderIcon, House, Lock, LogOut, Plus, Settings, Trash2, Users } from "lucide-react";
+import { Files, Folder as FolderIcon, House, Lock, LogOut, PenLine, Plus, Settings, Trash2, Users } from "lucide-react";
 import { request, type S } from "./api";
 import { administers } from "./pages/Admin";
 import { Brand } from "./pages/Login";
@@ -25,6 +25,7 @@ export const inOrder = (spaces: Space[] = []) => (Object.keys(SPACES) as Space["
 /** The way to every place. at is the space and folder on screen, or the one that holds the open document. */
 export function Side({
   me,
+  waiting,
   path,
   spaces,
   reloadSpaces,
@@ -33,6 +34,8 @@ export function Side({
   onSignOut,
 }: {
   me: S<"MeView">;
+  /** Cases that wait for this person. */
+  waiting: number;
   path: string;
   spaces?: Space[];
   reloadSpaces: () => void;
@@ -52,6 +55,11 @@ export function Side({
         <Link href="/" current={path === "/"}>
           <Icon of={House} />
           首頁
+        </Link>
+        <Link href="/approvals" current={path === "/approvals" || (path.startsWith("/approvals/") && "location")}>
+          <Icon of={PenLine} />
+          簽核
+          {waiting > 0 && <span className="count solid">{waiting}</span>}
         </Link>
         <Link href="/files" current={path === "/files"}>
           <Icon of={Files} />
@@ -117,12 +125,10 @@ export function Side({
         <div className="who">
           <span>
             <strong>{me.name}</strong>
-            {post && (
-              <small>
-                {post.departmentName}
-                {post.isManager && "主管"}
-              </small>
-            )}
+            <small>
+              {post && `${post.departmentName}${post.isManager ? "主管" : ""}，`}
+              <Link href="/me">個人設定</Link>
+            </small>
           </span>
           <button type="button" className="plain icon" aria-label="登出" onClick={onSignOut}>
             <Icon of={LogOut} />

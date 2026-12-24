@@ -7,7 +7,7 @@ using TraceCase.Core.Notices;
 
 namespace TraceCase.Api.Endpoints;
 
-public sealed record NoticeView(Guid Id, NoticeKind Kind, Guid? ApprovalId, string? Number, Guid? DocumentId, string? DocumentName, DateTimeOffset At, bool Read);
+public sealed record NoticeView(Guid Id, NoticeKind Kind, Guid? ApprovalId, ApprovalKind? About, string? Number, Guid? DocumentId, string? DocumentName, DateTimeOffset At, bool Read);
 public sealed record NoticesView(int Unread, IReadOnlyList<NoticeView> Items);
 /// <summary>Without ids, everything is marked.</summary>
 public sealed record ReadInput(Guid[]? Ids = null);
@@ -36,7 +36,7 @@ static class NoticeEndpoints
                 Document = db.Documents.Where(d => d.Id == (n.DocumentId ?? db.Approvals.Where(a => a.Id == n.ApprovalId).Select(a => (Guid?)a.DocumentId).FirstOrDefault())).Select(d => d.Name).FirstOrDefault(),
             }).AsNoTracking().ToListAsync();
             return new NoticesView(await mine.CountAsync(n => n.ReadAt == null),
-                [.. rows.Select(r => new NoticeView(r.Notice.Id, r.Notice.Kind, r.Notice.ApprovalId, r.Case?.Label(calendar), r.Notice.DocumentId, r.Document, r.Notice.At, r.Notice.ReadAt is not null))]);
+                [.. rows.Select(r => new NoticeView(r.Notice.Id, r.Notice.Kind, r.Notice.ApprovalId, r.Case?.Kind, r.Case?.Label(calendar), r.Notice.DocumentId, r.Document, r.Notice.At, r.Notice.ReadAt is not null))]);
         });
         app.MapPost("/api/notices/read", async (ReadInput input, TraceDb db, TimeProvider clock, HttpContext http) =>
         {

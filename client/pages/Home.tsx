@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Plus, TriangleAlert, Upload } from "lucide-react";
+import { PenLine, Plus, TriangleAlert, Upload } from "lucide-react";
 import type { S } from "../api";
 import { inOrder, NewProject } from "../Side";
-import { Dialog, Field, FileButton, FileMark, Icon, LevelMark, Link, Loading, navigate, Rings, SafetyMark, SPACES, today, useData, when } from "../ui";
+import { isLate } from "../Trail";
+import { Dialog, Field, FileButton, FileMark, Icon, LevelMark, Link, Loading, navigate, Rings, SafetyMark, SPACES, longToday, useData, when } from "../ui";
 import { add, useUploadProgress } from "../uploads";
 
 type Doc = S<"DocumentItem">;
@@ -11,18 +12,19 @@ type Space = S<"SpaceView">;
 export const canEdit = (role?: S<"SpaceRole"> | null) => role === "Editor" || role === "Manager";
 const greeting = (hour = new Date().getHours()) => (hour >= 5 && hour < 12 ? "早安" : hour >= 12 && hour < 18 ? "午安" : "晚安");
 
-export function Home({ me, spaces, reloadSpaces }: { me: S<"MeView">; spaces?: Space[]; reloadSpaces: () => void }) {
+export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView">; waiting?: S<"InboxItem">[]; spaces?: Space[]; reloadSpaces: () => void }) {
   const { data, error, reload } = useData<S<"PageOfDocumentItem">>("/api/documents", (d) => d.items.some((i) => i.pending === "Checking"));
-  const security = me.duties.includes("Security");
-  const reviews = useData<S<"ReviewItem">[]>(security ? "/api/reviews" : null);
   const progress = useUploadProgress();
   useEffect(reload, [progress, reload]);
   const [dialog, setDialog] = useState<"upload" | "project">();
   const blocked = data?.items.filter((d) => d.pending === "Blocked") ?? [];
-  const waiting = reviews.data?.filter((r) => !r.mine).length ?? 0;
+  const reviews = waiting.filter((i) => i.kind === "Inspection").length;
+  const cases = waiting.filter((i) => i.kind !== "Inspection");
+  const late = cases.filter((i) => i.dueAt && isLate(i.dueAt)).length;
   const own = inOrder(spaces);
   const editable = own.filter((s) => canEdit(s.role));
-  const count = blocked.length + waiting;
+  const files = blocked.length + reviews;
+  const todo = [cases.length && `${cases.length} 件簽核`, files && `${files} 份文件`].filter(Boolean).join("和 ");
   return (
     <main className="home">
       <header className="hero">
@@ -32,8 +34,8 @@ export function Home({ me, spaces, reloadSpaces }: { me: S<"MeView">; spaces?: S
             {me.name}，{greeting()}
           </h1>
           <p>
-            {today()}
-            {count > 0 && `，有 ${count} 份文件等你處理`}
+            {longToday()}
+            {todo && `，有 ${todo}等你處理`}
           </p>
         </div>
         {editable.length > 0 && (
@@ -65,14 +67,23 @@ export function Home({ me, spaces, reloadSpaces }: { me: S<"MeView">; spaces?: S
           </span>
         </button>
       </nav>
-      {count > 0 && (
+      {todo && (
         <section>
           <h2>等你處理</h2>
           <ul className="todo">
-            {waiting > 0 && (
+            {cases.length > 0 && (
+              <li className="sign">
+                <Icon of={PenLine} />
+                <span>
+                  <strong>{cases.length} 件簽核</strong>等你決定{late > 0 && `，其中 ${late} 件已超過期限`}。
+                </span>
+                <Link href="/approvals">前往簽核</Link>
+              </li>
+            )}
+            {reviews > 0 && (
               <li>
                 <Icon of={TriangleAlert} />
-                <span>有 {waiting} 個檔案等待人工查核。</span>
+                <span>有 {reviews} 個檔案等待人工查核。</span>
                 <Link href="/admin/reviews">開始查核</Link>
               </li>
             )}

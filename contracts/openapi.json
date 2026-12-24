@@ -3262,8 +3262,7 @@
           "stepName",
           "state",
           "dueAt",
-          "createdAt",
-          "onBehalf"
+          "createdAt"
         ],
         "type": "object",
         "properties": {
@@ -3306,8 +3305,42 @@
             "type": "string",
             "format": "date-time"
           },
-          "onBehalf": {
-            "type": "boolean"
+          "onBehalfOf": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "steps": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "currentStep": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "companySignature": {
+            "type": "boolean",
+            "default": false
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3574,6 +3607,7 @@
           "id",
           "kind",
           "approvalId",
+          "about",
           "number",
           "documentId",
           "documentName",
@@ -3595,6 +3629,16 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "about": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApprovalKind"
+              }
+            ]
           },
           "number": {
             "type": [
@@ -4008,7 +4052,8 @@
         "required": [
           "name",
           "mode",
-          "people"
+          "people",
+          "dueDays"
         ],
         "type": "object",
         "properties": {
@@ -4023,6 +4068,10 @@
             "items": {
               "$ref": "#/components/schemas/PersonRef"
             }
+          },
+          "dueDays": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

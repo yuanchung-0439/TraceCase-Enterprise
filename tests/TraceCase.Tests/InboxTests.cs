@@ -19,7 +19,8 @@ public class InboxTests(Fixture fixture) : ApprovalTest(fixture)
         var id = await Submit("member", (await Draft(Notice)).Version);
         Assert.Equal(($"{id}", $"{id}", "", ""), (await Listed("boss"), await Listed("hr"), await Listed("admin"), await Listed("member")));
         var item = (await Inbox("boss")).Single();
-        Assert.Equal(("Publish", "主管", "測試 member", false), (item.GetProperty("kind").GetString(), item.GetProperty("stepName").GetString(), item.GetProperty("requester").GetString(), item.GetProperty("onBehalf").GetBoolean()));
+        Assert.Equal(("Publish", "主管", "測試 member", false), (item.GetProperty("kind").GetString(), item.GetProperty("stepName").GetString(), item.GetProperty("requester").GetString(), item.GetProperty("onBehalfOf").ValueKind == JsonValueKind.String));
+        Assert.Equal((1, "主管 稽核", false), (item.GetProperty("currentStep").GetInt32(), string.Join(" ", item.GetProperty("steps").EnumerateArray().Select(s => s.GetString())), item.GetProperty("companySignature").GetBoolean()));
         Assert.Matches("^20\\d\\d-\\d{6}$", item.GetProperty("number").GetString());
         await Ok(Approve("boss", id));
         // Done with it, but the step still waits for the other manager.
@@ -71,8 +72,8 @@ public class InboxTests(Fixture fixture) : ApprovalTest(fixture)
     {
         var id = await Submit("member", (await Draft(Notice)).Version);
         await Delegate("boss", "hrboss");
-        Assert.True((await Inbox("hrboss")).Single().GetProperty("onBehalf").GetBoolean());
-        Assert.False((await Inbox("boss")).Single().GetProperty("onBehalf").GetBoolean());
+        Assert.Equal("測試 boss", (await Inbox("hrboss")).Single().GetProperty("onBehalfOf").GetString());
+        Assert.Null((await Inbox("boss")).Single().GetProperty("onBehalfOf").GetString());
         await Ok(Approve("hrboss", id));
         Assert.Equal(("", ""), (await Listed("hrboss"), await Listed("boss")));
     }

@@ -2,36 +2,18 @@
 // Two programs that share no code with the platform then check the result: pdfsig and OpenSSL.
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
-const { mkdirSync, writeFileSync } = require("node:fs");
+const { writeFileSync } = require("node:fs");
 const path = require("node:path");
 const {
   OPENSSL,
   client,
+  pdf,
+  pdfsig,
   secret,
   seed,
   start,
   until,
 } = require("./platform-stack.cjs");
-
-function pdf(...lines) {
-  const stream = `BT /F1 14 Tf 40 700 Td 20 TL ${lines.map((l) => `(${l}) Tj T*`).join(" ")} ET`;
-  const objects = [
-    "<</Type/Catalog/Pages 2 0 R>>",
-    "<</Type/Pages/Count 1/Kids[3 0 R]>>",
-    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>",
-    `<</Length ${stream.length}>>stream\n${stream}\nendstream`,
-  ];
-  let text = "%PDF-1.7\n";
-  const at = objects.map((body, i) => {
-    const offset = text.length;
-    text += `${i + 1} 0 obj\n${body}\nendobj\n`;
-    return String(offset).padStart(10, "0") + " 00000 n \n";
-  });
-  const xref = text.length;
-  return Buffer.from(
-    `${text}xref\n0 5\n0000000000 65535 f \n${at.join("")}trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`,
-  );
-}
 
 (async () => {
   const began = Date.now();
@@ -167,23 +149,7 @@ function pdf(...lines) {
     const signed = await download(first.versionId);
     assert.deepEqual(signed.subarray(0, source.length), source);
     writeFileSync(path.join(keys, "signed.pdf"), signed);
-    mkdirSync(path.join(keys, "nss"));
-    const nss = ["-d", "sql:nss"];
-    assert.ok(tool("certutil", "-N", ...nss, "--empty-password").ok);
-    assert.ok(
-      tool(
-        "certutil",
-        "-A",
-        ...nss,
-        "-n",
-        "ca",
-        "-t",
-        "CT,C,C",
-        "-i",
-        "root.pem",
-      ).ok,
-    );
-    const check = (name) => tool("pdfsig", "-nssdir", "sql:nss", name).text;
+    const check = (name) => pdfsig(keys, name);
     const report = check("signed.pdf");
     for (const word of [
       "Signature is Valid",

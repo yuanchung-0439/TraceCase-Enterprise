@@ -13,7 +13,7 @@ public sealed record ReturnInput(string Comment, int? ToStep = null);
 public sealed record TransferInput(Guid PersonId, string Comment);
 public sealed record AddInput(Guid PersonId);
 public sealed record ReassignInput(Guid PersonId, string Note);
-public sealed record PreviewStep(string Name, StepMode Mode, IReadOnlyList<PersonRef> People);
+public sealed record PreviewStep(string Name, StepMode Mode, IReadOnlyList<PersonRef> People, int DueDays);
 public sealed record DecisionView(PersonRef Person, PersonRef? OnBehalfOf, Verdict Verdict, string? Comment, DateTimeOffset At, bool Counts);
 public sealed record SeatView(Guid Id, PersonRef Person, PersonRef? AddedBy, bool Replaced, bool Approved, bool CanReassign, IReadOnlyList<DecisionView> Decisions);
 public sealed record StepView(int Order, string Name, StepMode Mode, IReadOnlyList<SeatView> Seats);
@@ -39,7 +39,7 @@ static class ApprovalEndpoints
         {
             var steps = await approvals.Preview(http.PersonId(), kind, versionId, amount);
             var names = await Names(db, steps.SelectMany(s => s.People));
-            return steps.Select(s => new PreviewStep(s.Name, s.Mode, [.. s.People.Select(p => names[p])])).ToList();
+            return steps.Select(s => new PreviewStep(s.Name, s.Mode, [.. s.People.Select(p => names[p])], s.DueDays)).ToList();
         });
         cases.MapGet("/{id:guid}", async (Guid id, ApprovalService approvals, AccessPolicy access, TraceDb db, OrganizationCalendar calendar, HttpContext http) =>
         {

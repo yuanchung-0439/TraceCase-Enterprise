@@ -2,7 +2,7 @@
 // the C# service and the Python engine as local processes. Everything is removed afterwards.
 const { spawn, spawnSync, execFileSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
-const { existsSync, mkdtempSync, rmSync } = require("node:fs");
+const { existsSync, mkdirSync, mkdtempSync, rmSync } = require("node:fs");
 const { createServer } = require("node:net");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
@@ -34,6 +34,10 @@ const freePort = () =>
   });
 
 exports.until = until;
+
+/** Chrome may start its own updater, and closing would wait minutes for that. Playwright ends the browser when we exit. */
+exports.close = (browser) =>
+  Promise.race([browser?.close(), new Promise((r) => setTimeout(r, 5000))]);
 exports.OPENSSL = OPENSSL;
 
 exports.start = async () => {
@@ -102,6 +106,8 @@ exports.start = async () => {
       Signing__RootsPath: path.join(keys, "root.pem"),
       Signing__TimestampUrl: "http://127.0.0.1:" + time,
       Signing__Notice: "測試憑證，不具效力",
+      External__Enabled: "true",
+      External__BaseUrl: "https://files.example.test",
       ASPNETCORE_URLS: `http://127.0.0.1:${web};http://127.0.0.1:${engine}`,
       Logging__LogLevel__Default: "Warning",
     };
@@ -151,6 +157,47 @@ exports.start = async () => {
     stop();
     throw error;
   }
+};
+
+/** A small PDF with one line of text per argument. */
+exports.pdf = (...lines) => {
+  const stream = `BT /F1 14 Tf 40 700 Td 20 TL ${lines.map((l) => `(${l}) Tj T*`).join(" ")} ET`;
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Count 1/Kids[3 0 R]>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>",
+    `<</Length ${stream.length}>>stream\n${stream}\nendstream`,
+  ];
+  let text = "%PDF-1.7\n";
+  const at = objects.map((body, i) => {
+    const offset = text.length;
+    text += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return String(offset).padStart(10, "0") + " 00000 n \n";
+  });
+  const xref = text.length;
+  return Buffer.from(
+    `${text}xref\n0 5\n0000000000 65535 f \n${at.join("")}trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`,
+  );
+};
+
+/** What pdfsig says about a file in the folder with the test certificates. */
+exports.pdfsig = (keys, name) => {
+  const nss = ["-d", "sql:nss"];
+  const run = (tool, ...args) =>
+    execFileSync(tool, args, { cwd: keys, encoding: "utf8", stdio: "pipe" });
+  if (!existsSync(path.join(keys, "nss"))) {
+    mkdirSync(path.join(keys, "nss"));
+    run("certutil", "-N", ...nss, "--empty-password");
+    const trust = ["-n", "ca", "-t", "CT,C,C", "-i", "root.pem"];
+    run("certutil", "-A", ...nss, ...trust);
+  }
+  // It also ends with an error when a signature is not valid. The caller reads what it says.
+  const done = spawnSync("pdfsig", ["-nssdir", "sql:nss", name], {
+    cwd: keys,
+    encoding: "utf8",
+  });
+  if (done.error) throw done.error; // A missing tool must not look like a pass.
+  return done.stdout + done.stderr;
 };
 
 /** A signed-in HTTP client, for preparing data without the browser. */

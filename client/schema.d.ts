@@ -2929,7 +2929,18 @@ export interface components {
             dueAt: null | string;
             /** Format: date-time */
             createdAt: string;
-            onBehalf: boolean;
+            onBehalfOf?: null | string;
+            /** Format: date-time */
+            closedAt?: null | string;
+            steps?: null | string[];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            currentStep: number;
+            /** @default false */
+            companySignature: boolean;
+            problem?: null | string;
         };
         /** @enum {unknown} */
         InboxKind: "Publish" | "Download" | "LowerLevel" | "External" | "Inspection";
@@ -3006,6 +3017,7 @@ export interface components {
             kind: components["schemas"]["NoticeKind"];
             /** Format: uuid */
             approvalId: null | string;
+            about: null | components["schemas"]["ApprovalKind"];
             number: null | string;
             /** Format: uuid */
             documentId: null | string;
@@ -3106,6 +3118,8 @@ export interface components {
             name: string;
             mode: components["schemas"]["StepMode"];
             people: components["schemas"]["PersonRef"][];
+            /** Format: int32 */
+            dueDays: number;
         };
         /** @enum {unknown} */
         PrincipalKind: "Person" | "Department" | "DepartmentManagers";
