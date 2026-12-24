@@ -212,7 +212,8 @@ const {
     await approve(two.id);
     said("the next version shows its one change and is signed too");
     if (process.env.KEEP)
-      execFileSync("cp", [path.join(keys, "signed.pdf"), process.env.KEEP]);
+      for (const name of ["signed.pdf", "root.pem"])
+        execFileSync("cp", [path.join(keys, name), process.env.KEEP]);
     console.log("Company signature works from upload to download.");
   } finally {
     stack.stop();

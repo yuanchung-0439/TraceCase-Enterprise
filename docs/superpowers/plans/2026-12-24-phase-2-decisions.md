@@ -1,0 +1,80 @@
+# 第二階段實作決定
+
+實作 [第二階段計畫](2026-12-24-phase-2-approvals-signing.md) 時，計畫沒有寫明或需要調整的地方。每項依序是：決定、理由、判斷錯誤的代價。
+
+- Pre-flight 2->3: Seat/Step/DueAt feed inbox and overdue; Task 2 needs Notices.Tell calls. → Task 2 leaves no hook, Task 3 adds the calls where the state changes — one place each — none
+- Pre-flight 2->6: ApprovalState.Preparing/Signing need jobs that only exist after Tasks 5-6. → in Task 2 a publish case goes straight to Open and S1/S2 both end Done through the outcome; Task 6 inserts Preparing and Signing — keeps each task testable — cost: Task 6 touches ApprovalService
+- Task 1: no Document.EffectiveVersion column; it is derived as the highest version that is Approved or Effective with EffectiveOn <= today — readers are right even when the timer is late, and there is nothing to keep in step — cost: one subquery per controlled document
+- Task 1: changing or removing the type of a document that already has an approved version needs a space manager — it would show drafts to viewers — cost: managers do it
+- Task 1: during review only the responsible person may still change; name, folder, type, delete and new versions are refused — a departure must not wait for a case
+- Task 1: client files are not prettier-formatted (no config); never run prettier --write on client/
+- Task 2: IApprovalOutcome has Open/Check/Apply/Close instead of Check/Apply — submitting and returning also change the document, and each kind owns that — one more method per kind
+- Task 2: only PublishOutcome now; Download/LowerLevel (Task 8) and External (Task 9) refuse with kind_not_available until then; Retry comes with Failed in Task 6 — nothing can fail before signing exists
+- Task 2: signers may read the version online but not download it through the signing right alone — the plan grants reading for the time of the step, a download would outlive it — cost: signers without a place in the space read online
+- Task 2: a step given to a duty can only be transferred, reassigned or delegated to someone with that duty — otherwise a transfer bypasses the control — cost: records staff must pick a duty holder
+- Task 2: one person can approve once per case, also as a delegate — two approvals by one person are not two pairs of eyes — cost: such a person transfers the second seat
+- Task 2: a route needs at least one unconditional step, and an amount is required when a step depends on it — otherwise leaving the amount out skips a signer
+- Task 2: a step with both a level and an amount applies when either is reached; due time is 18:00 on the Nth working day; signing in does not count as a confirmation
+- Task 2: a changed digest returns the case to the requester (state Returned, version Draft) and answers 409 content_changed
+- Task 3: a database trigger sends NOTIFY when a notice row is inserted — it fires only on commit, so no code can forget it or announce something that rolled back
+- Task 3: the event stream sends X-Accel-Buffering: no instead of a proxy.conf change — same effect in nginx and it travels with the code
+- Task 3: opening the event stream does not count as activity — otherwise an open tab would keep an idle session alive for 8 hours
+- Task 3: unread notices of one person go out as one message; Daily covers everything before 08:00 local time; notices older than 3 days are not mailed — a long mail outage must not end in a flood
+- Task 3: "finished" lists cases this person decided on plus their own closed ones — otherwise an approved case that is still moving would be in no list
+- Task 3: added view=stuck for records staff — the admin page in task 10 needs it
+- Task 4: no task produced data for "only the differences" although the spec draws it and task 10 tests it — task 5 will compare the text of the two final PDFs; without it signers would have to compare by eye
+- Task 4: delegate and mail settings share one personal page — two short forms do not need two pages
+- Task 5: a PDF that already carries signatures gets our signature without an added page — an added page would make other readers report the earlier signature as "changed afterwards"; the approval record stays on the platform
+- Task 5: rendering also rehearses the seal — a PDF whose structure cannot take a signature is reported before anyone approves, not after
+- Task 5: stamp rows are {step, person, at} and the stamp names the signer — a table reads better than loose lines
+- Task 5: only Office files and PDF become a final PDF; text, images and drawings report a notice — controlled documents are written in Office or PDF
+- Task 5: PUT output/{name}, and the engine asking for render/seal/verify jobs, move to Task 6 — the place they are stored in is made there, and an engine that asks for unknown kinds is refused
+- Task 5: a character missing from the font is printed as [U+XXXX] — dropping it would change a name on a signed page
+- Task 5: signed-file tests run in the `platform` CI job only and are skipped where pyHanko is absent — pyHanko needs cryptography ≥ 48 and the old platform pins 46.0.7; upgrading the old platform for this would be out of scope
+- Task 6: job steps lock job → document → case (the plan says document, case, job) — phase 1 already locks the job first; the case service only adds jobs and never locks one, so the two orders cannot meet
+- Task 6: every published file is rendered first, S1 too, and an S1 file that cannot become a PDF still goes on — section "狀態與規則" says so
+- Task 6: final pages and the diff are shown to whoever decides now, and to others only up to L2 — they are not masked, so an editor could otherwise read an L4 file without the approval a download needs
+- Task 6: files of a case live under approvals/{case}/{lease}/ — a server that lost its lease can then never overwrite what somebody approved
+- Task 6: platform administrators see failed cases and may retry them; records staff keep the other stuck cases
+- Task 6: a decision records the digest of the final PDF, not of the source — that is what the signer saw, and it is what gets signed
+- Task 6: the test platform uses OpenSSL 3 for its time stamps — LibreSSL signs them with SHA-1, which the engine refuses — costs a developer on macOS a Homebrew openssl
+- Task 6: a failed check records what the engine found in the audit log — administrators otherwise see only check_failed — costs one JSON object per failure
+- Task 7: TakeEffect and Retire live in a small service Publishing, not in static Lifecycle — they need the database, clock and audit log — none
+- Task 7: Stage, signature time and case are given per version, not once per document — every version has its own signed copy — none
+- Task 7: a version whose date is today becomes Effective together with the last approval, not up to a minute later — the page would otherwise say "approved" while readers already see it — none
+- Task 7: versions keep RetiredOn — the approved design shows the period each version was in force — one column
+- Task 8: only the current version is lowered; older versions keep their own level — nobody reviewed them — someone who needs an old one lowered must ask for it separately, which is not offered
+- Task 8: a case being moved uses the state Signing ("approved by everyone, work left") instead of a new state — same retry and failure handling — the interface must name it by kind
+- Task 8: publishing and lowering exclude each other (in_review, moving) — final PDFs move with the file — a requester may have to wait a minute
+- Task 8: an interrupted download still uses up the pass — otherwise a copy could be taken again and again by breaking off at the end — the person has to ask again
+- Task 8: an approval is refused with requester_access when the requester can no longer read the document — a pass would be useless — none
+- Task 9: the download is POST /s/{token} on the page itself, not POST /api/external/{token}/download — a plain form without script works everywhere and the page never has to contain the token — the address in the plan does not exist
+- Task 9: the approved address is fetched by the requester with POST /api/approvals/{id}/link, and fetching again replaces it — only its hash is stored, so it cannot be shown twice — whoever still has the old address must be sent the new one
+- Task 9: a link carries the level the signers agreed to and stops when the file counts as higher — a later finding or decision must win over an old approval — an outside partner may lose access without notice
+- Task 9: people outside get the signed PDF when the version has one — that is the official copy — someone who needs the original file must ask for it
+- Task 9: request lines of ASP.NET and nginx for /s/ are not logged — they contain the key to the file — fewer traces when debugging; the audit log has every download
+- Task 9: the limit of 20 a minute counts per server, so two servers allow 40 — the key has 256 bits, the limit only stops noise — none
+- Task 10: inbox and notice lists carry more fields (steps, current step, on behalf of, closed at, problem, purpose) — the confirmed design shows them and one request per row would be slow — cost if wrong: a few unused fields
+- Task 10: signed strip says "蓋章並通過驗證" with the time, not "checked just now" — the check runs once after signing, the page does not repeat it — cost if wrong: wording
+- Task 10: added client/{live,Trail}.ts(x) and pages/Personal.tsx, and moved 刪除, 廢止 and 申請調降分級 (below L4) into a 更多 menu — the design has them there; the plan did not list the files — cost if wrong: one more click to delete
+- Task 10: more than five sign-ins by one person in the same instant are refused for 15 minutes (existing rule, counts before checking) — kept, the journeys sign in one after another — cost if wrong: only scripts are affected
+- Task 10: browser tests stop the platform first and wait at most 5 s for Chrome — Google's updater, started by Chrome, kept a passing test open for minutes
+- Task 11: a waiting signature now records and shows why (Problem = dependency_unavailable), and problem codes become sentences on the server — the confirmed design shows a reason and people saw codes such as check_failed — one small mapping to maintain
+- Task 11: proxy starts a POST/PATCH over on the other server when no server was reached — measured 17 of 48 refused right after a server vanished, now 0 of 48; a request that was sent is never repeated — cost if wrong: a double action, guarded by $upstream_connect_time
+- Task 11: the proxy passes on X-Forwarded-For because only this computer can reach it, and the app trusts the last entry — without it an HTTPS server in front makes all outside visitors share one limit
+- Final: the outside link of a retired version stops too (reviewer: minor) — a partner would keep fetching a rule that no longer applies — a partner must be sent a new link after a new version
+- Final: a controlled document keeps the level of the version in force; shares with viewing rights wait only when the new version is in force, shares with editing rights at once because they see drafts — cost: lists show the level in force, the document page shows editors the draft's
+- Final: links already sent stay valid when their creator leaves — they were approved for the company, editors see and revoke them, 30 days at most — cost: someone has to check at handover; the guide says so
+- Final: everything the reviewer declined to judge stands for the reasons given there; signing near the size limit in the 768 MB container is not measured
+
+## 已知但未修的小問題
+
+- Task 11: POST /s/{token} is not started over in the 2 s after a server vanished — the visitor sees an error page and presses again
+- Final: UpdatedAt of a controlled document moves when a draft arrives
+- Final: the approver of an outside link sees a message meant for the requester when the requester lost the right to edit
+- Final: reassigning while the final PDF is being made tells the new signer too early
+- Final: the recipient field takes 200 characters, the server 100, so a long name is refused on sending
+- Final: a case without company signature whose rendering gave up after an outage keeps the outage text
+- Final: many any-one steps with a disabled signer can crowd out others in the reminder run (200 a minute)
+- Final: an ended delegation to a disabled person blocks saving new ones
+- Final: in an everyone-signs step a delegate with an own seat signs once; the absent person's seat then waits without a hint in the delegate's inbox
