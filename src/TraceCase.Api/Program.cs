@@ -38,6 +38,7 @@ builder.Services.AddScoped<JobRunner>();
 if (builder.Configuration.GetValue("Runner:Enabled", true)) builder.Services.AddHostedService<InternalRunner>();
 builder.Services.AddScoped<UploadService>();
 builder.Services.AddScoped<DocumentService>();
+builder.Services.AddScoped<DocumentTypes>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);

@@ -417,6 +417,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("space_id");
 
+                    b.Property<Guid?>("TypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("type_id");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -430,6 +434,9 @@ namespace TraceCase.Core.Migrations
                     b.HasIndex("ResponsibleId")
                         .HasDatabaseName("ix_documents_responsible_id");
 
+                    b.HasIndex("TypeId")
+                        .HasDatabaseName("ix_documents_type_id");
+
                     b.HasIndex("SpaceId", "FolderId")
                         .HasDatabaseName("ix_documents_space_id_folder_id");
 
@@ -438,6 +445,59 @@ namespace TraceCase.Core.Migrations
                         .HasDatabaseName("ix_documents_updated_at_id");
 
                     b.ToTable("documents", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Documents.DocumentType", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Signature")
+                        .HasColumnType("integer")
+                        .HasColumnName("signature");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_types");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_types_name");
+
+                    b.ToTable("document_types", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000001"),
+                            Active = true,
+                            Name = "制度",
+                            Signature = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000002"),
+                            Active = true,
+                            Name = "公告",
+                            Signature = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000003"),
+                            Active = true,
+                            Name = "內部表單",
+                            Signature = 1
+                        });
                 });
 
             modelBuilder.Entity("TraceCase.Core.Documents.Upload", b =>
@@ -546,6 +606,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("document_id");
 
+                    b.Property<DateOnly?>("EffectiveOn")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_on");
+
                     b.Property<JsonDocument>("Findings")
                         .HasColumnType("jsonb")
                         .HasColumnName("findings");
@@ -589,6 +653,10 @@ namespace TraceCase.Core.Migrations
                     b.Property<long>("Size")
                         .HasColumnType("bigint")
                         .HasColumnName("size");
+
+                    b.Property<int>("Stage")
+                        .HasColumnType("integer")
+                        .HasColumnName("stage");
 
                     b.Property<Guid>("UploadedById")
                         .HasColumnType("uuid")
@@ -833,6 +901,12 @@ namespace TraceCase.Core.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_documents_spaces_space_id");
+
+                    b.HasOne("TraceCase.Core.Documents.DocumentType", null)
+                        .WithMany()
+                        .HasForeignKey("TypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_documents_document_types_type_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Documents.UploadPart", b =>

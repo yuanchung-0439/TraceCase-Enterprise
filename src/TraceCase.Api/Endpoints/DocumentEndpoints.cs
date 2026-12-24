@@ -20,10 +20,11 @@ public sealed record DocumentItem(Guid Id, string Name, Guid SpaceId, string Spa
     DateTimeOffset UpdatedAt, string ResponsibleName, Safety? Pending, DateTimeOffset? DeletedAt);
 public sealed record PersonRef(Guid Id, string Name);
 public sealed record VersionView(Guid Id, int Number, long Size, string? Sha256, Level? Level, Safety Safety, string? Reason, string? ReviewNote,
-    PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt);
+    PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt, Stage Stage, DateOnly? EffectiveOn);
+public sealed record TypeRef(Guid Id, string Name, SignatureLevel Signature);
 public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string SpaceName, Guid? FolderId, Level Level, int? CurrentVersion,
     PersonRef Responsible, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Revision, DownloadRule DownloadRule,
-    IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions);
+    IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions, TypeRef? Type, int? EffectiveVersion);
 /// <summary>What the engine wrote for one page.</summary>
 public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice);
 public sealed record PageView(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, int Pages, string Watermark);
@@ -45,6 +46,9 @@ static class DocumentEndpoints
             await documents.Update(http.PersonId(), id, http.Revision(), change);
             return await View(db, access, http.PersonId(), id);
         });
+        app.MapGet("/api/document-types", (TraceDb db) => db.DocumentTypes.OrderBy(t => t.Name).AsNoTracking().ToListAsync());
+        app.MapPost("/api/admin/document-types", (DocumentTypeInput input, DocumentTypes types, HttpContext http) => types.Save(http.PersonId(), null, input)).RequireDuty(Duty.Records);
+        app.MapPatch("/api/admin/document-types/{id:guid}", (Guid id, DocumentTypeInput input, DocumentTypes types, HttpContext http) => types.Save(http.PersonId(), id, input)).RequireDuty(Duty.Records);
         app.MapDelete("/api/documents/{id:guid}", async (Guid id, DocumentService documents, HttpContext http) =>
         {
             await documents.Delete(http.PersonId(), id);
@@ -181,10 +185,14 @@ static class DocumentEndpoints
                 v.PreviewPages > 0 ? PreviewState.Ready
                     : db.Jobs.Any(j => j.VersionId == v.Id && j.Kind == JobKind.Preview && (j.State == JobState.Waiting || j.State == JobState.Running)) ? PreviewState.Rendering
                     : PreviewState.None,
-                v.PreviewPages, v.PreviewNotice, db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt)).ToListAsync();
-        return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, d.Level, d.CurrentVersion,
+                v.PreviewPages, v.PreviewNotice, db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt, v.Stage, v.EffectiveOn)).ToListAsync();
+        var type = await db.DocumentTypes.Where(t => t.Id == d.TypeId).Select(t => new TypeRef(t.Id, t.Name, t.Signature)).SingleOrDefaultAsync();
+        var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
+        // The page opens the current version, which for viewers of a controlled document is the one in force.
+        var current = type is not null && role < SpaceRole.Editor ? effective ?? d.CurrentVersion : d.CurrentVersion;
+        return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, d.Level, current,
             await db.People.Where(p => p.Id == d.ResponsibleId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(),
-            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), AccessPolicy.Actions(role, d), versions);
+            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), AccessPolicy.Actions(role, d), versions, type, effective);
     }
 
     static async Task<List<EventView>> Events(TraceDb db, IQueryable<AuditEvent> events, int limit)

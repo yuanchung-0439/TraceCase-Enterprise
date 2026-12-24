@@ -903,6 +903,121 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/document-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentType"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/document-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DocumentTypeInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentType"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/document-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DocumentTypeInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentType"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/api/documents/{id}/restore": {
         parameters: {
             query?: never;
@@ -1553,6 +1668,8 @@ export interface components {
             responsibleId: string;
             /** Format: uuid */
             folderId?: null | string;
+            /** Format: uuid */
+            typeId?: null | string;
         };
         DocumentItem: {
             /** Format: uuid */
@@ -1572,6 +1689,19 @@ export interface components {
             pending: null | components["schemas"]["Safety"];
             /** Format: date-time */
             deletedAt: null | string;
+        };
+        DocumentType: {
+            /** Format: uuid */
+            id?: string;
+            name: string;
+            signature: components["schemas"]["SignatureLevel"];
+            active?: boolean;
+        };
+        DocumentTypeInput: {
+            name: string;
+            signature: components["schemas"]["SignatureLevel"];
+            /** @default true */
+            active: boolean;
         };
         DocumentView: {
             /** Format: uuid */
@@ -1595,6 +1725,9 @@ export interface components {
             downloadRule: components["schemas"]["DownloadRule"];
             actions: string[];
             versions: components["schemas"]["VersionView"][];
+            type: null | components["schemas"]["TypeRef"];
+            /** Format: int32 */
+            effectiveVersion: null | number;
         };
         DownloadInput: {
             purpose?: null | string;
@@ -1812,6 +1945,8 @@ export interface components {
             /** Format: date-time */
             expiresAt?: null | string;
         };
+        /** @enum {unknown} */
+        SignatureLevel: "S1" | "S2";
         SignInOptions: {
             external: boolean;
         };
@@ -1833,6 +1968,14 @@ export interface components {
             kind: components["schemas"]["SpaceKind"];
             name: string;
             role: null | components["schemas"]["SpaceRole"];
+        };
+        /** @enum {unknown} */
+        Stage: "Draft" | "InReview" | "Approved" | "Effective" | "Retired";
+        TypeRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            signature: components["schemas"]["SignatureLevel"];
         };
         UploadedView: {
             /** Format: uuid */
@@ -1885,6 +2028,9 @@ export interface components {
             uploadedBy: string;
             /** Format: date-time */
             createdAt: string;
+            stage: components["schemas"]["Stage"];
+            /** Format: date */
+            effectiveOn: null | string;
         };
     };
     responses: never;

@@ -167,6 +167,17 @@ public class AccessTests(Fixture fixture) : ApiTest(fixture)
             var folder = random.Next(4) > 0 ? Pick(folders) : null;
             documents.Add(World.File(db, folder is null ? Pick(spaces) : spaces.Single(s => s.Id == folder.SpaceId), "D" + i, Pick(people), folder, random.Next(5) == 0 ? Safety.Checking : Safety.Available));
         }
+        // Half are controlled. Viewers may read those only after a version took effect.
+        var type = await db.DocumentTypes.FirstAsync();
+        HashSet<Guid> closed = [];
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+        foreach (var d in documents.Where((_, i) => i % 2 == 0))
+        {
+            d.TypeId = type.Id;
+            var version = db.Versions.Local.Single(v => v.DocumentId == d.Id);
+            (version.Stage, version.EffectiveOn) = random.Next(3) switch { 0 => (Stage.Effective, today.AddDays(-1)), 1 => (Stage.Approved, today.AddDays(1)), _ => (Stage.Draft, (DateOnly?)null) };
+            if (version.Stage != Stage.Effective) closed.Add(d.Id);
+        }
         List<Position> positions = [];
         foreach (var person in people)
             for (var i = random.Next(3); i >= 0; i--)
@@ -222,6 +233,7 @@ public class AccessTests(Fixture fixture) : ApiTest(fixture)
             foreach (var d in documents)
             {
                 var role = d.CurrentVersion is null && d.ResponsibleId != person ? null : Role(person, d.SpaceId, d.FolderId, d.Id);
+                if (role == SpaceRole.Viewer && closed.Contains(d.Id) && d.ResponsibleId != person) role = null;
                 seen += role is null ? 0 : 1;
                 Assert.Equal(role is not null, visible.Contains(d.Id));
                 var login = ids.Single(i => i.Value == person).Key;

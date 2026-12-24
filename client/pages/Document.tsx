@@ -202,7 +202,7 @@ function EditDialog({ doc, onClose, reload }: { doc: Doc; onClose: () => void; r
             "PATCH",
             `/api/documents/${doc.id}`,
             // Someone who only received a share cannot see the folders, so the place stays as it is.
-            { name: text(form, "name"), folderId: folders.data ? text(form, "folder") || null : doc.folderId, responsibleId: responsible.id },
+            { name: text(form, "name"), folderId: folders.data ? text(form, "folder") || null : doc.folderId, responsibleId: responsible.id, typeId: doc.type?.id ?? null },
             doc.revision,
           );
           reload();

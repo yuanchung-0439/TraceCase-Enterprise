@@ -16,7 +16,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     /// <summary>Documents this person may at least read. Compose filters and paging on top.</summary>
     public IQueryable<Document> Visible(Guid personId)
     {
-        var reaches = Reaches(personId);
+        var reaches = Readable(personId);
         return Candidates(personId, false).Where(d => reaches.Any(r => r.DocumentId == d.Id));
     }
 
@@ -27,11 +27,22 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
         return Candidates(personId, true).Where(d => reaches.Any(r => r.DocumentId == d.Id && r.Role >= SpaceRole.Editor));
     }
 
-    /// <summary>Viewers see the current version. Editors also see older ones. Unreleased ones stay with the people behind them.</summary>
-    public IQueryable<Version> Versions(Guid personId, Document document, SpaceRole role) =>
-        db.Versions.Where(v => v.DocumentId == document.Id
+    /// <summary>
+    /// Viewers see the current version, or the one in force when the document is controlled. Editors also see
+    /// older ones. Unreleased ones stay with the people behind them.
+    /// </summary>
+    public IQueryable<Version> Versions(Guid personId, Document document, SpaceRole role)
+    {
+        var inForce = InForce(document.Id);
+        return db.Versions.Where(v => v.DocumentId == document.Id
             && (v.UploadedById == personId || document.ResponsibleId == personId
-                || v.Safety == Safety.Available && (role >= SpaceRole.Editor || v.Number == document.CurrentVersion)));
+                || v.Safety == Safety.Available && (role >= SpaceRole.Editor
+                    || v.Number == (document.TypeId == null ? document.CurrentVersion : inForce.Max(x => (int?)x.Number)))));
+    }
+
+    /// <summary>Versions of a controlled document whose day has come. The highest number is the one to read.</summary>
+    public IQueryable<Version> InForce(Guid documentId) =>
+        db.Versions.Where(v => v.DocumentId == documentId).Where(Lifecycle.InForce(calendar.Today));
 
     /// <summary>A version whose content this person may open now. Never tracked, so a repeated check sees new facts.</summary>
     public async Task<Version> DemandContent(Guid personId, Guid versionId)
@@ -86,7 +97,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     public Task<SpaceRole?> RoleOn(Guid personId, Guid documentId)
     {
         var readable = Candidates(personId, false);
-        return Reaches(personId).Where(r => r.DocumentId == documentId && readable.Any(d => d.Id == documentId))
+        return Readable(personId).Where(r => r.DocumentId == documentId && readable.Any(d => d.Id == documentId))
             .MaxAsync(r => (SpaceRole?)r.Role);
     }
 
@@ -154,6 +165,18 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     {
         public Guid DocumentId { get; init; }
         public SpaceRole Role { get; init; }
+    }
+
+    /// <summary>Until a controlled document has a version in force, viewers do not know it exists.</summary>
+    IQueryable<Reach> Readable(Guid personId)
+    {
+        var inForce = db.Versions.Where(Lifecycle.InForce(calendar.Today));
+        return
+            from r in Reaches(personId)
+            join d in db.Documents on r.DocumentId equals d.Id
+            where r.Role >= SpaceRole.Editor || d.TypeId == null || d.ResponsibleId == personId
+                || db.Versions.Any(v => v.DocumentId == d.Id && v.UploadedById == personId) || inForce.Any(v => v.DocumentId == d.Id)
+            select r;
     }
 
     /// <summary>Same rule as <see cref="RoleIn"/> for the document's place, plus its own shares.</summary>

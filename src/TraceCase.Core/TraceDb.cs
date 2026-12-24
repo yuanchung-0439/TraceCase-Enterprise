@@ -23,6 +23,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<Grant> Grants => Set<Grant>();
     public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
     public DbSet<Documents.Version> Versions => Set<Documents.Version>();
     public DbSet<Upload> Uploads => Set<Upload>();
     public DbSet<UploadPart> UploadParts => Set<UploadPart>();
@@ -86,6 +87,15 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.ResponsibleId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DocumentType>().WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<DocumentType>(e =>
+        {
+            e.HasIndex(x => x.Name).IsUnique();
+            e.HasData(
+                new DocumentType { Id = new("0193f000-0000-7000-8000-000000000001"), Name = "制度", Signature = SignatureLevel.S2 },
+                new DocumentType { Id = new("0193f000-0000-7000-8000-000000000002"), Name = "公告", Signature = SignatureLevel.S2 },
+                new DocumentType { Id = new("0193f000-0000-7000-8000-000000000003"), Name = "內部表單", Signature = SignatureLevel.S1 });
         });
         model.Entity<Documents.Version>(e =>
         {

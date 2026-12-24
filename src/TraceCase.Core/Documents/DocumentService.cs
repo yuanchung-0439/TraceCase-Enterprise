@@ -6,7 +6,7 @@ using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core.Documents;
 
-public sealed record DocumentChange(string Name, Guid ResponsibleId, Guid? FolderId = null);
+public sealed record DocumentChange(string Name, Guid ResponsibleId, Guid? FolderId = null, Guid? TypeId = null);
 public sealed record ShareInput(PrincipalKind Kind, Guid PrincipalId, SpaceRole Role, DateTimeOffset? ExpiresAt = null);
 
 public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, AuditLog audit, TimeProvider clock)
@@ -18,6 +18,14 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
         var manages = await access.RoleOn(actor, id) == SpaceRole.Manager;
         var name = FileNames.Clean(change.Name);
         FileNames.SameType(document.Name, name);
+        if ((name, change.FolderId, change.TypeId) != (document.Name, document.FolderId, document.TypeId)) await Lifecycle.DemandEditable(db, id);
+        if (change.TypeId != document.TypeId)
+        {
+            if (change.TypeId is { } type && !await db.DocumentTypes.AnyAsync(t => t.Id == type && t.Active)) throw DocumentTypes.Missing();
+            // Viewers would see drafts, or lose the version they rely on.
+            if (!manages && await db.Versions.AnyAsync(v => v.DocumentId == id && v.Stage >= Stage.Approved))
+                throw new Fault("wider_access", "這份文件已經發布過，變更類型會影響誰看得到哪一版。請由空間管理者變更。", 403);
+        }
 
         var audienceChanges = false;
         if (change.FolderId != document.FolderId)
@@ -34,8 +42,9 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
             throw new Fault("responsible_access", "責任人必須在這個位置有編輯權限，請改選其他人。", 422);
         await CheckName(document, name, change.FolderId);
 
-        var before = new { document.Name, document.FolderId, document.ResponsibleId };
-        (document.Name, document.FolderId, document.ResponsibleId, document.UpdatedAt) = (name, change.FolderId, change.ResponsibleId, clock.GetUtcNow());
+        var before = new { document.Name, document.FolderId, document.ResponsibleId, document.TypeId };
+        (document.Name, document.FolderId, document.ResponsibleId, document.TypeId, document.UpdatedAt) =
+            (name, change.FolderId, change.ResponsibleId, change.TypeId, clock.GetUtcNow());
         Log(actor, "document.update", document, new { before, after = change with { Name = name } });
         await db.SaveChangesAsync();
     }
@@ -52,6 +61,7 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     public async Task Delete(Guid actor, Guid id)
     {
         var document = await access.Demand(actor, id, DocAction.Edit);
+        await Lifecycle.DemandEditable(db, id);
         document.DeletedAt = clock.GetUtcNow();
         Log(actor, "document.delete", document);
         await db.SaveChangesAsync();

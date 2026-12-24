@@ -725,6 +725,97 @@
         }
       }
     },
+    "/api/document-types": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentType"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/document-types": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentTypeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentType"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/document-types/{id}": {
+      "patch": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentTypeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentType"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/documents/{id}/restore": {
       "post": {
         "tags": [
@@ -1452,6 +1543,13 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "typeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -1528,6 +1626,47 @@
           }
         }
       },
+      "DocumentType": {
+        "required": [
+          "name",
+          "signature"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/SignatureLevel"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DocumentTypeInput": {
+        "required": [
+          "name",
+          "signature"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/SignatureLevel"
+          },
+          "active": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
       "DocumentView": {
         "required": [
           "id",
@@ -1543,7 +1682,9 @@
           "revision",
           "downloadRule",
           "actions",
-          "versions"
+          "versions",
+          "type",
+          "effectiveVersion"
         ],
         "type": "object",
         "properties": {
@@ -1607,6 +1748,23 @@
             "items": {
               "$ref": "#/components/schemas/VersionView"
             }
+          },
+          "type": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TypeRef"
+              }
+            ]
+          },
+          "effectiveVersion": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -2464,6 +2622,12 @@
           }
         }
       },
+      "SignatureLevel": {
+        "enum": [
+          "S1",
+          "S2"
+        ]
+      },
       "SignInOptions": {
         "required": [
           "external"
@@ -2547,6 +2711,35 @@
                 "$ref": "#/components/schemas/SpaceRole"
               }
             ]
+          }
+        }
+      },
+      "Stage": {
+        "enum": [
+          "Draft",
+          "InReview",
+          "Approved",
+          "Effective",
+          "Retired"
+        ]
+      },
+      "TypeRef": {
+        "required": [
+          "id",
+          "name",
+          "signature"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/SignatureLevel"
           }
         }
       },
@@ -2672,7 +2865,9 @@
           "previewPages",
           "previewNotice",
           "uploadedBy",
-          "createdAt"
+          "createdAt",
+          "stage",
+          "effectiveOn"
         ],
         "type": "object",
         "properties": {
@@ -2738,6 +2933,16 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/Stage"
+          },
+          "effectiveOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       }
