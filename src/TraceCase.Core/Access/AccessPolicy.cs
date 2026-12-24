@@ -153,7 +153,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
         var released = document.CurrentVersion is not null;
         return [.. new (string Name, bool Allowed)[]
         {
-            ("read", true), ("download", released && !onlyDeciding), ("edit", role >= SpaceRole.Editor), ("share", released && role >= SpaceRole.Editor),
+            ("read", true), ("download", released && !onlyDeciding), ("edit", role >= SpaceRole.Editor && document.ArchivedAt is null), ("share", released && role >= SpaceRole.Editor),
             ("shareOutside", released && role >= SpaceRole.Manager), ("manage", role >= SpaceRole.Manager),
         }.Where(a => a.Allowed).Select(a => a.Name)];
     }
@@ -200,7 +200,9 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     {
         var role = await RoleOn(personId, documentId) ?? throw Missing();
         if (role < Needed(action)) throw Forbidden();
-        return await db.Documents.SingleAsync(d => d.Id == documentId);
+        var document = await db.Documents.SingleAsync(d => d.Id == documentId);
+        if (action == DocAction.Edit && document.ArchivedAt is not null) throw new Fault("archived", "這份文件已經封存，只能閱讀。需要修改時，請空間管理者先解除封存。");
+        return document;
     }
 
     /// <summary>Hides spaces where the person has no role at all, not even in one folder.</summary>
@@ -250,8 +252,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
 
     /// <summary>Before a version passes inspection, only the people behind it know the document exists.</summary>
     IQueryable<Document> Candidates(Guid personId, bool deleted) =>
-        (deleted ? db.Documents.Where(d => d.DeletedAt != null) : db.Documents.Where(d => d.DeletedAt == null))
-        .Where(d => d.CurrentVersion != null || d.ResponsibleId == personId
+        db.Documents.Where(d => d.DestroyedAt == null && (deleted ? d.DeletedAt != null : d.DeletedAt == null)).Where(d => d.CurrentVersion != null || d.ResponsibleId == personId
             || db.Versions.Any(v => v.DocumentId == d.Id && v.UploadedById == personId));
 
     // Set through properties because EF cannot filter on a value passed to a constructor.

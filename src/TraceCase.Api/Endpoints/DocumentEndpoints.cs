@@ -8,6 +8,7 @@ using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Editing;
+using TraceCase.Core.Governance;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Sharing;
 using TraceCase.Core.Storage;
@@ -34,7 +35,8 @@ public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string Spa
     PersonRef Responsible, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Revision, DownloadRule DownloadRule,
     IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions, TypeRef? Type, int? EffectiveVersion, string? PrimaryAction, CheckOutView? CheckOut, EditingView? Editing,
     /// <summary>A newer version waits for inspection, also when this editor may not see it yet.</summary>
-    bool Pending);
+    bool Pending,
+    DateTimeOffset? ArchivedAt, DateOnly? NextReviewOn, DateOnly? RetainUntil, bool Held);
 /// <summary>What the engine wrote for one page. Search went to the index and is never sent to a browser.</summary>
 public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, string Search = "");
 public sealed record PageView(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, int Pages, string Watermark);
@@ -133,7 +135,7 @@ static class DocumentEndpoints
 
         app.MapGet("/api/documents/{id:guid}/events", async (Guid id, TraceDb db, AccessPolicy access, HttpContext http) =>
         {
-            var document = await access.Demand(http.PersonId(), id, DocAction.Edit);
+            var document = await access.Demand(http.PersonId(), id, DocAction.Share);
             var versions = access.Versions(http.PersonId(), document, (await access.RoleOn(http.PersonId(), id))!.Value);
             return await Events(db, db.AuditEvents.Where(e => e.DocumentId == id && (e.VersionId == null || versions.Any(v => v.Id == e.VersionId))), 200);
         });
@@ -220,7 +222,9 @@ static class DocumentEndpoints
                 .. role >= SpaceRole.Editor && versions.FirstOrDefault(v => v.Number == d.CurrentVersion) is { } newest && editing.Offered(d.Name, LevelRules.Highest(d.Level, newest.Level), newest.Size) ? ["editOnline"] : Array.Empty<string>()], versions, type, effective, type is null ? null : await Primary(),
             role >= SpaceRole.Editor && await checkOuts.Current(id) is { } held
                 ? new(await db.People.Where(p => p.Id == held.PersonId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(), held.Until, held.PersonId == me) : null,
-            work, role >= SpaceRole.Editor && await db.Versions.Where(v => v.DocumentId == id).AnyAsync(Lifecycle.Uninspected));
+            work, role >= SpaceRole.Editor && await db.Versions.Where(v => v.DocumentId == id).AnyAsync(Lifecycle.Uninspected),
+            d.ArchivedAt, d.NextReviewOn, role >= SpaceRole.Editor ? Retention.Until(await db.DocumentTypes.AsNoTracking().SingleOrDefaultAsync(t => t.Id == d.TypeId), await db.Versions.AsNoTracking().Where(v => v.DocumentId == id).ToListAsync()) : null,
+            role >= SpaceRole.Editor && await Retention.Held(db).ContainsAsync(id));
 
         async Task<string?> Primary()
         {
@@ -228,7 +232,7 @@ static class DocumentEndpoints
             if (open is not null && (await approvals.Actions(actor, await approvals.Find(me, open.Value))).Contains("approve")) return "sign";
             // While a newer upload is being inspected there is nothing to submit yet.
             // A refused one is out of the race.
-            if (role < SpaceRole.Editor || versions.FirstOrDefault(v => v.Safety != Safety.Blocked) is not { Safety: Safety.Available } latest
+            if (role < SpaceRole.Editor || d.ArchivedAt is not null || versions.FirstOrDefault(v => v.Safety != Safety.Blocked) is not { Safety: Safety.Available } latest
                 || await db.Versions.AnyAsync(v => v.DocumentId == id && v.Number > latest.Number && v.Safety != Safety.Blocked)) return null;
             return latest.Stage switch { Stage.Draft => work is null ? "submit" : null, Stage.Effective or Stage.Retired => "revise", _ => null };
         }

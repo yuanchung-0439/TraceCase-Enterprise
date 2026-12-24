@@ -77,7 +77,7 @@ public sealed class ExternalLinkService(TraceDb db, AccessPolicy access, AuditLo
     public async Task<IReadOnlyList<ExternalLink>> List(Guid actor, Guid documentId)
     {
         DemandOn();
-        await access.Demand(actor, documentId, DocAction.Edit);
+        await access.Demand(actor, documentId, DocAction.Share);
         return await db.ExternalLinks.AsNoTracking().Include(l => l.Version.Document).Where(l => l.Version.DocumentId == documentId).OrderByDescending(l => l.Id).Take(200).ToListAsync();
     }
 
@@ -85,7 +85,7 @@ public sealed class ExternalLinkService(TraceDb db, AccessPolicy access, AuditLo
     public async Task Revoke(Guid actor, Guid id)
     {
         var link = await db.ExternalLinks.Include(l => l.Version.Document).SingleOrDefaultAsync(l => l.Id == id) ?? throw AccessPolicy.Missing();
-        await access.Demand(actor, link.Version.DocumentId, DocAction.Edit);
+        await access.Demand(actor, link.Version.DocumentId, DocAction.Share);
         if (link.RevokedAt is not null) return;
         link.RevokedAt = calendar.Now;
         Log(actor, "link.revoke", link.Version, new { link = link.Id });

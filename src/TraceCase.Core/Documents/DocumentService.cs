@@ -3,6 +3,7 @@ using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Editing;
+using TraceCase.Core.Governance;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core.Documents;
@@ -22,6 +23,8 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
         if ((name, change.FolderId, change.TypeId) != (document.Name, document.FolderId, document.TypeId)) await checkOuts.DemandEditable(actor, id);
         if (change.TypeId != document.TypeId)
         {
+            await Retention.DemandFree(db, id);
+            await Retention.DemandNotShorter(db, document, change.TypeId);
             if (change.TypeId is { } type && !await db.DocumentTypes.AnyAsync(t => t.Id == type && t.Active)) throw DocumentTypes.Missing();
             // Viewers would see drafts, or lose the version they rely on.
             if (!manages && await db.Versions.AnyAsync(v => v.DocumentId == id && v.Stage >= Stage.Approved))
@@ -66,6 +69,7 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     {
         var document = await access.Demand(actor, id, DocAction.Edit);
         await checkOuts.DemandEditable(actor, id);
+        await Retention.DemandDeletable(db, document);
         document.DeletedAt = clock.GetUtcNow();
         Log(actor, "document.delete", document);
         await db.SaveChangesAsync();

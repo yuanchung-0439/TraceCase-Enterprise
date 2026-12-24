@@ -12,6 +12,7 @@ using TraceCase.Core.Directory;
 using TraceCase.Core.Discussion;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Editing;
+using TraceCase.Core.Governance;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
 using TraceCase.Core.Search;
@@ -55,6 +56,8 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Route> Routes => Set<Route>();
     public DbSet<Notice> Notices => Set<Notice>();
     public DbSet<Delegation> Delegations => Set<Delegation>();
+    public DbSet<LegalHold> LegalHolds => Set<LegalHold>();
+    public DbSet<HeldDocument> HeldDocuments => Set<HeldDocument>();
 
     static readonly JsonSerializerOptions StepJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -132,6 +135,18 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.UploadedById);
             e.HasOne(x => x.Document).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<LegalHold>(e =>
+        {
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.ReleasedById).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<HeldDocument>(e =>
+        {
+            e.HasKey(x => new { x.HoldId, x.DocumentId });
+            e.HasIndex(x => x.DocumentId);
+            e.HasOne(x => x.Hold).WithMany().HasForeignKey(x => x.HoldId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<Passage>(e =>
         {

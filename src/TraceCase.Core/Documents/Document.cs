@@ -23,6 +23,11 @@ public sealed class Document
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+    /// <summary>Out of daily use. It can still be read, but not changed.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+    /// <summary>Its files are gone. The row stays, so its history still has something to point at.</summary>
+    public DateTimeOffset? DestroyedAt { get; set; }
+    public DateOnly? NextReviewOn { get; set; }
     public uint Revision { get; private set; }
 }
 
