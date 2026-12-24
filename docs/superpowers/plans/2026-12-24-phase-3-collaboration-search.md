@@ -36,7 +36,17 @@
 
 搜尋實測使用合成資料與簡化的權限，只證明做法可行。正式的權限規則較複雜，由任務 4 重測。
 
-**線上編輯尚未實際執行過。** 這是本階段最大的風險，所以任務 1 先驗證，未通過就不進入任務 7。
+**線上編輯的驗證（任務 1，進行中）。** 映像為 `collabora/code@sha256:4bd55e0ce1d019bd491c661136c69eac51d8e2d0b273ce3d3da33f54f2fc798d`（26.04.7.1）：
+
+| # | 結果 |
+| --- | --- |
+| 1 | **通過。** 兩個瀏覽器同時輸入，存檔的 DOCX 含兩人各 50 段文字 |
+| 2 | 部分通過：arm64 可在唯讀、`cap-drop ALL`、`no-new-privileges`、無外部網路下執行，文件之間以 Landlock 隔離。**中文仍顯示成方框**，字型放在 `systemplate/usr/share/fonts/truetype` 與 `collaboraoffice/share/fonts/truetype` 都無效。amd64 未測 |
+| 3 | 指定的來源可以嵌入。其他來源會不會被拒，未測 |
+| 4 | 最後一人離開約 6 秒內送出 `X-COOL-WOPI-IsExitSave: true` 的存檔。只試過有修改的情況 |
+| 5–8 | 未測 |
+
+歡迎視窗會擋住輸入，以 `home_mode.enable=true` 關閉，代價是最多 20 個連線、10 份文件。未通過第 1 與第 3 項就不進入任務 7。
 
 ## Review Focus
 
