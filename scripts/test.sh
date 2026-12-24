@@ -40,6 +40,7 @@ for name in $names; do
   else
     failed=1
     echo "FAIL  $name"
+    grep -hE '^failed |^(FAIL|ERROR): |^✖ ' "$logs/$name" | sort -u
     tail -60 "$logs/$name"
   fi
 done
