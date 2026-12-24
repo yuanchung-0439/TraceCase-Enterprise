@@ -1622,6 +1622,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/working": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkView"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{id}/comments": {
         parameters: {
             query?: never;
@@ -1833,6 +1868,7 @@ export interface paths {
                     responsibleId?: string;
                     from?: string;
                     to?: string;
+                    shared?: boolean;
                     cursor?: string;
                 };
                 header?: never;
@@ -3422,6 +3458,8 @@ export interface components {
             reason?: null | string;
             /** Format: date-time */
             keptUntil?: null | string;
+            /** @default true */
+            mine: boolean;
         };
         EditorRef: {
             /** Format: uuid */
@@ -4014,6 +4052,17 @@ export interface components {
         };
         /** @enum {unknown} */
         Who: "RequesterManager" | "DepartmentManager" | "Duty" | "Person";
+        /** @enum {unknown} */
+        WorkKind: "CheckedOut" | "Editing" | "Held";
+        WorkView: {
+            /** Format: uuid */
+            documentId: string;
+            name: string;
+            kind: components["schemas"]["WorkKind"];
+            /** Format: date-time */
+            until: null | string;
+            with: string[];
+        };
     };
     responses: never;
     parameters: never;

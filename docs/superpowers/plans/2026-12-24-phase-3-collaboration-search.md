@@ -289,7 +289,7 @@ Question_text_is_not_logged_or_audited();
 **Files:**
 - Modify: 既有的[介面設計稿](https://claude.ai/artifact/Ca7mrN5HtnScfpsWLnDQFj)，沿用已確認的「青玉明亮」風格
 
-- [ ] **Step 1: 畫出以下畫面**
+- [x] **Step 1: 畫出以下畫面**
 
 | 分類 | 畫面 |
 | --- | --- |
@@ -300,8 +300,8 @@ Question_text_is_not_logged_or_audited();
 | 首頁 | 交辦給我、我正在編輯或簽出的文件 |
 | 手機 | 搜尋結果、討論。手機不提供線上編輯，改為說明 |
 
-- [ ] **Step 2: 檢查**：沒有內容超出畫面、對比至少 4.5:1、連結都有對應畫面。
-- [ ] **Step 3: 交給使用者確認。** 未確認前不寫介面程式。
+- [x] **Step 2: 檢查**：沒有內容超出畫面、對比至少 4.5:1、連結都有對應畫面。
+- [x] **Step 3: 交給使用者確認。** 未確認前不寫介面程式。
 
 ### Task 7: WOPI 主機與編輯場次
 
@@ -415,7 +415,7 @@ Higher_level_found_after_editing_suspends_shares_as_an_upload_does();
 **Interfaces:**
 - Consumes: 任務 2 至 8 的端點、`contracts/openapi.json` 產生的 `client/schema.d.ts`
 
-- [ ] **Step 1: 寫失敗的瀏覽器流程** `tests/collaboration.cjs`
+- [x] **Step 1: 寫失敗的瀏覽器流程** `tests/collaboration.cjs`
 
 ```text
 1 兩人同時編輯同一份 DOCX，離開後出現一個新版本，內容含兩人的文字
@@ -431,11 +431,11 @@ Higher_level_found_after_editing_suspends_shares_as_an_upload_does();
 11 只用鍵盤完成搜尋、留言與交辦；390 px 寬度完成搜尋與留言
 ```
 
-- [ ] **Step 2: 執行並確認失敗**
-- [ ] **Step 3: 依確認的設計稿實作**。
-- [ ] **Step 4: 對照設計稿逐張看截圖**，並檢查文字對比。
-- [ ] **Step 5: 測試通過**，與 `tests/spaces.cjs`、`tests/approvals.cjs` 同時執行。
-- [ ] **Step 6: Commit** `feat(client): edit together, discuss and search in one place`
+- [x] **Step 2: 執行並確認失敗**
+- [x] **Step 3: 依確認的設計稿實作**。
+- [x] **Step 4: 對照設計稿逐張看截圖**，並檢查文字對比。
+- [x] **Step 5: 測試通過**，與 `tests/spaces.cjs`、`tests/approvals.cjs` 同時執行。
+- [x] **Step 6: Commit** `feat(client): edit together, discuss and search in one place`
 
 ### Task 11: 階段驗收與說明
 

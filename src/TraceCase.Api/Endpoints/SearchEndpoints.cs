@@ -25,8 +25,8 @@ static class SearchEndpoints
 {
     public static void MapSearch(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/search", (string q, Guid? spaceId, Guid? typeId, string? extension, Guid? responsibleId, DateOnly? from, DateOnly? to, string? cursor, SearchService search, HttpContext http) =>
-            search.Find(http.PersonId(), new(q, spaceId, typeId, extension, responsibleId, from, to, cursor), http.RequestAborted));
+        app.MapGet("/api/search", (string q, Guid? spaceId, Guid? typeId, string? extension, Guid? responsibleId, DateOnly? from, DateOnly? to, bool? shared, string? cursor, SearchService search, HttpContext http) =>
+            search.Find(http.PersonId(), new(q, spaceId, typeId, extension, responsibleId, from, to, shared ?? false, cursor), http.RequestAborted));
         app.MapPost("/api/search/ask", (QuestionInput input, AnswerService answers, QuestionLimit limit, HttpContext http) =>
         {
             limit.Take(http.PersonId());

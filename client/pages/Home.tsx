@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { PenLine, Plus, TriangleAlert, Upload } from "lucide-react";
-import type { S } from "../api";
+import { Check, Lock, PenLine, Plus, SquarePen, TriangleAlert, Upload } from "lucide-react";
+import { request, type S } from "../api";
+import { announce, useChanges } from "../live";
 import { inOrder, NewProject } from "../Side";
 import { isLate } from "../Trail";
-import { Dialog, Field, FileButton, FileMark, Icon, LevelMark, Link, Loading, navigate, Rings, SafetyMark, SPACES, longToday, useData, when } from "../ui";
+import { Dialog, dueOn, Field, FileButton, FileMark, Icon, isOverdue, LevelMark, Link, Loading, navigate, Problem, Rings, SafetyMark, SPACES, longToday, useAction, useData, when } from "../ui";
 import { add, useUploadProgress } from "../uploads";
 
 type Doc = S<"DocumentItem">;
@@ -16,6 +17,10 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
   const { data, error, reload } = useData<S<"PageOfDocumentItem">>("/api/documents", (d) => d.items.some((i) => i.pending === "Checking"));
   const progress = useUploadProgress();
   useEffect(reload, [progress, reload]);
+  const tasks = useData<S<"TasksView">>("/api/tasks");
+  useChanges(tasks.reload);
+  const working = useData<S<"WorkView">[]>("/api/working");
+  useChanges(working.reload);
   const [dialog, setDialog] = useState<"upload" | "project">();
   const blocked = data?.items.filter((d) => d.pending === "Blocked") ?? [];
   const reviews = waiting.filter((i) => i.kind === "Inspection").length;
@@ -23,8 +28,12 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
   const late = cases.filter((i) => i.dueAt && isLate(i.dueAt)).length;
   const own = inOrder(spaces);
   const editable = own.filter((s) => canEdit(s.role));
-  const files = blocked.length + reviews;
-  const todo = [cases.length && `${cases.length} 件簽核`, files && `${files} 份文件`].filter(Boolean).join("和 ");
+  const given = tasks.data?.mine ?? [];
+  const held = working.data?.filter((w) => w.kind === "Held").length ?? 0;
+  const files = blocked.length + reviews + held;
+  const parts = [cases.length && `${cases.length} 件簽核`, given.length && `${given.length} 件交辦`, files && `${files} 份文件`].filter(Boolean);
+  const todo = parts.length > 1 ? `${parts.slice(0, -1).join("、")}和 ${parts.at(-1)}` : parts[0];
+  const waits = cases.length + reviews + blocked.length > 0;
   return (
     <main className="home">
       <header className="hero">
@@ -67,7 +76,7 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
           </span>
         </button>
       </nav>
-      {todo && (
+      {waits && (
         <section>
           <h2>等你處理</h2>
           <ul className="todo">
@@ -101,6 +110,12 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
           </ul>
         </section>
       )}
+      {(given.length > 0 || !!working.data?.length) && (
+        <div className="pair">
+          {given.length > 0 && <Tasks tasks={given} />}
+          {!!working.data?.length && <Working works={working.data} />}
+        </div>
+      )}
       <section>
         <h2>最近文件</h2>
         {!data ? (
@@ -114,6 +129,62 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
       {dialog === "upload" && <UploadTo spaces={editable} onClose={() => setDialog(undefined)} />}
       {dialog === "project" && <NewProject onClose={() => setDialog(undefined)} reload={reloadSpaces} />}
     </main>
+  );
+}
+
+function Tasks({ tasks }: { tasks: S<"TaskView">[] }) {
+  const { busy, error, run } = useAction();
+  return (
+    <section aria-label="交辦給你">
+      <h2>交辦給你</h2>
+      <ul className="panel tasks">
+        {tasks.map((t) => (
+          <li key={t.id}>
+            <Link href={`/documents/${t.documentId}?talk=1`}>
+              <strong>{t.body}</strong>
+              <small>
+                {t.person}交辦，{t.documentName}
+              </small>
+            </Link>
+            <span className={isOverdue(t.dueOn) ? "late" : "quiet"}>{dueOn(t.dueOn)}</span>
+            <button type="button" aria-label={`完成「${t.body}」`} disabled={busy} onClick={() => void run(() => request("PUT", `/api/comments/${t.id}/done`, { done: true }).then(announce))}>
+              <Icon of={Check} />
+              完成
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Problem error={error} />
+    </section>
+  );
+}
+
+function Working({ works }: { works: S<"WorkView">[] }) {
+  return (
+    <section aria-label="你正在處理的文件">
+      <h2>你正在處理的文件</h2>
+      <ul className="panel tasks">
+        {works.map((w) => {
+          const editing = w.kind === "Editing";
+          const act = w.kind === "Held" ? "查看原因" : editing ? "繼續編輯" : "查看";
+          return (
+            <li key={w.documentId + w.kind}>
+              <FileMark name={w.name} />
+              <span className="what">
+                <strong>{w.name}</strong>
+                <small className={w.kind === "Held" ? "late" : undefined}>
+                  {w.kind === "Held" ? `沒有成為新版本，保留到 ${when(w.until!, true).split(" ")[0]}` : w.kind === "Editing" ? `線上編輯中${w.with.length ? `，${w.with.join("、")}也在` : ""}` : `已簽出，${when(w.until!)} 自動歸還`}
+                </small>
+              </span>
+              <Link className="button" href={`/documents/${w.documentId}${editing ? "/edit" : ""}`} aria-label={`${act} ${w.name}`}>
+                <Icon of={editing ? SquarePen : w.kind === "Held" ? TriangleAlert : Lock} />
+                {act}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

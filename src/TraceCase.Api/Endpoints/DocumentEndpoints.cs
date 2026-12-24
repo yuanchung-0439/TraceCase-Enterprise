@@ -192,6 +192,8 @@ static class DocumentEndpoints
         var (me, now) = (actor.Id, calendar.Now);
         var d = await access.Demand(me, id, DocAction.Read);
         var role = (await access.RoleOn(me, id))!.Value;
+        // Before the versions: work that ends in between must show up as one or the other, never as neither.
+        var work = role >= SpaceRole.Editor ? await editing.Current(me, id) : null;
         var cases = (role >= SpaceRole.Editor ? db.Approvals : access.Cases(me)).Where(a => a.DocumentId == id && a.Kind == ApprovalKind.Publish);
         var versions = await access.Versions(me, d, role).OrderByDescending(v => v.Number)
             .Select(v => new VersionView(v.Id, v.Number, v.Size, v.Sha256, v.Level, v.Safety, v.Reason, v.ReviewNote,
@@ -216,7 +218,7 @@ static class DocumentEndpoints
                 .. role >= SpaceRole.Editor && versions.FirstOrDefault(v => v.Number == d.CurrentVersion) is { } newest && editing.Offered(d.Name, LevelRules.Highest(d.Level, newest.Level), newest.Size) ? ["editOnline"] : Array.Empty<string>()], versions, type, effective, type is null ? null : await Primary(),
             role >= SpaceRole.Editor && await checkOuts.Current(id) is { } held
                 ? new(await db.People.Where(p => p.Id == held.PersonId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(), held.Until, held.PersonId == me) : null,
-            role >= SpaceRole.Editor ? await editing.Current(me, id) : null);
+            work);
 
         async Task<string?> Primary()
         {

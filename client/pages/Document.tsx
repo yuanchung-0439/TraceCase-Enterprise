@@ -1,6 +1,8 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { BadgeCheck, Ban, Calendar, ChevronLeft, ChevronRight, Clock3, Download, History, Link2, Pencil, Send, ShieldCheck, Stamp, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { BadgeCheck, Ban, Calendar, ChevronLeft, ChevronRight, Clock3, Download, History, Link2, Lock, Monitor, Pencil, Send, ShieldCheck, SquarePen, Stamp, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { type Refusal, request, type S } from "../api";
+import { Discussion } from "../Discussion";
+import { CheckOutDialog, EditStrip, situation } from "../Editing";
 import { actionName, facts, resultName } from "../events";
 import { useChanges } from "../live";
 import { Members } from "../Members";
@@ -31,6 +33,7 @@ import {
   text,
   useAction,
   useData,
+  useNarrow,
   when,
 } from "../ui";
 import { add, useUploadProgress } from "../uploads";
@@ -41,9 +44,20 @@ import { FolderOptions } from "./Files";
 type Doc = S<"DocumentView">;
 type Version = S<"VersionView">;
 
-export function DocumentPage({ id, me, spaces, onPlace }: { id: string; me: string; spaces?: S<"SpaceView">[]; onPlace: (place?: Place) => void }) {
+interface Opening {
+  id: string;
+  me: S<"MeView">;
+  spaces?: S<"SpaceView">[];
+  onPlace: (place?: Place) => void;
+  /** Where a link leads inside the document: v and page, or talk. */
+  open: URLSearchParams;
+  /** Why the online editor sent this person back. */
+  refusal?: Refusal;
+  onSettled: () => void;
+}
+export function DocumentPage({ id, me, spaces, onPlace, open, refusal, onSettled }: Opening) {
   // A pass for one download ends by itself, so the page keeps looking while there is one.
-  const { data: doc, error, reload } = useData<Doc>(`/api/documents/${id}`, (d) => d.versions.some((v) => v.safety === "Checking" || v.preview === "Rendering" || v.downloadUntil));
+  const { data: doc, error, reload } = useData<Doc>(`/api/documents/${id}`, (d) => d.versions.some((v) => v.safety === "Checking" || v.preview === "Rendering" || v.downloadUntil) || d.editing?.state === "Open");
   useChanges(reload);
   const progress = useUploadProgress();
   useEffect(reload, [progress, reload]);
@@ -52,6 +66,10 @@ export function DocumentPage({ id, me, spaces, onPlace }: { id: string; me: stri
     onPlace({ spaceId, folderId });
     return () => onPlace(undefined);
   }, [spaceId, folderId, onPlace]);
+  // Said once. The next attempt has its own answer.
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
+  useEffect(() => () => settled.current(), []);
   if (error?.status === 404)
     return (
       <main className="lost">
@@ -69,14 +87,15 @@ export function DocumentPage({ id, me, spaces, onPlace }: { id: string; me: stri
         <Loading error={error} />
       </main>
     );
-  return <Opened doc={doc} mine={me === doc.responsible.id} reload={reload} inSpace={spaces?.some((s) => s.id === doc.spaceId) ?? false} />;
+  return <Opened doc={doc} me={me} open={open} refusal={refusal} reload={reload} inSpace={spaces?.some((s) => s.id === doc.spaceId) ?? false} />;
 }
 
-type Dialogs = "edit" | "delete" | "retire" | "withdraw" | S<"ApprovalKind">;
+type Dialogs = "edit" | "checkOut" | "delete" | "retire" | "withdraw" | S<"ApprovalKind">;
 
-function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reload: () => void; inSpace: boolean }) {
+function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"MeView">; open: URLSearchParams; refusal?: Refusal; reload: () => void; inSpace: boolean }) {
   const can = (action: string) => doc.actions.includes(action);
-  const [chosen, setChosen] = useState<string>();
+  const phone = useNarrow();
+  const [chosen, setChosen] = useState(() => doc.versions.find((v) => String(v.number) === open.get("v"))?.id);
   const [dialog, setDialog] = useState<Dialogs>();
   const [purposeFor, setPurposeFor] = useState<{ version: Version; signed: boolean }>();
   const [asked, setAsked] = useState("");
@@ -94,11 +113,18 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
 
   const needsPass = doc.downloadRule === "Approval" && !current?.downloadUntil;
   const reviewing = newest.stage === "InReview";
-  const edits = can("edit") && !reviewing;
+  const { blocked, joins, inside, fromEditor, pending } = situation(doc, me);
+  const edits = can("edit") && !reviewing && !blocked;
+  const taken = !!doc.checkOut?.mine;
+  const down = refusal?.code === "editor_down";
+  // On a phone the editor has no room, and while something is being inspected there is nothing to start from.
+  const online = can("edit") && can("editOnline") && !reviewing && !phone && !down && !taken && (joins || !blocked);
+  const borrows = edits && !taken && !!current && !pending;
   const signing = doc.primaryAction === "sign" && doc.versions.find((v) => v.stage === "InReview")?.approvalId;
   const submits = doc.primaryAction === "submit";
   // One main action: what waits for this person comes first, then the signed file, then the next version.
-  const takes = !signing && !submits && can("download") && (!!current?.signedAt || !edits || doc.downloadRule === "Approval");
+  const takes = !signing && !submits && !taken && can("download") && !(down && borrows) && (!!current?.signedAt || (!edits && !joins) || doc.downloadRule === "Approval");
+  const leads = !signing && !submits && !takes; // What changes the document is the main action.
   const stopped = !current && newest.safety === "Blocked";
   const upload = (second: boolean) =>
     edits && (
@@ -110,7 +136,7 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
           setChosen(undefined);
         }}
       >
-        上傳新版
+        {taken ? "上傳新版並歸還" : "上傳新版"}
       </FileButton>
     );
   const lowers = edits && !!current && doc.level !== "L1";
@@ -124,12 +150,6 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
           <FileMark name={doc.name} />
           <h1 tabIndex={-1}>{doc.name}</h1>
         </div>
-        {edits && (
-          <button type="button" onClick={() => setDialog("edit")}>
-            <Icon of={Pencil} />
-            文件資料
-          </button>
-        )}
         {lowers && doc.downloadRule === "Approval" && (
           <button type="button" onClick={() => setDialog("LowerLevel")}>
             <Icon of={ShieldCheck} />
@@ -144,6 +164,19 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
         )}
         {edits && (
           <More>
+            {borrows && !(down && leads) && (
+              <button type="button" onClick={() => setDialog("checkOut")}>
+                <Icon of={Lock} />
+                <span>
+                  簽出編輯
+                  <small>用自己電腦上的程式修改</small>
+                </span>
+              </button>
+            )}
+            <button type="button" onClick={() => setDialog("edit")}>
+              <Icon of={Pencil} />
+              文件資料
+            </button>
             {lowers && doc.downloadRule !== "Approval" && (
               <button type="button" onClick={() => setDialog("LowerLevel")}>
                 <Icon of={ShieldCheck} />
@@ -156,7 +189,7 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
                 廢止
               </button>
             )}
-            <button type="button" onClick={() => setDialog("delete")}>
+            <button type="button" className="danger" onClick={() => setDialog("delete")}>
               <Icon of={Trash2} />
               刪除
             </button>
@@ -175,7 +208,20 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
             {needsPass ? "申請下載" : current!.signedAt ? "下載已簽章 PDF" : "下載"}
           </button>
         )}
-        {!stopped && !takes && !submits && upload(!!signing)}
+        {!stopped && leads && upload(online || (down && borrows))}
+        {!stopped && signing && upload(true)}
+        {down && borrows && (
+          <button type="button" className={leads ? "primary" : undefined} onClick={() => setDialog("checkOut")}>
+            <Icon of={Lock} />
+            簽出編輯
+          </button>
+        )}
+        {(online || (doc.checkOut && !taken && can("editOnline") && !phone)) && (
+          <button type="button" className={leads && online ? "primary" : undefined} disabled={!online || (pending && !joins)} onClick={() => navigate(`/documents/${doc.id}/edit`)}>
+            <Icon of={SquarePen} />
+            {inside ? "繼續編輯" : joins && doc.editing!.editors.length ? "加入編輯" : "線上編輯"}
+          </button>
+        )}
         {submits && (
           <button type="button" className="primary" onClick={() => setDialog("Publish")}>
             <Icon of={Send} />
@@ -189,7 +235,14 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
           </Link>
         )}
       </header>
-      <Problem error={error} />
+      {phone && can("editOnline") && edits && (
+        <p className="quiet aside">
+          <Icon of={Monitor} />
+          線上編輯需要使用電腦。在手機上可以預覽、留言和上傳新版。
+        </p>
+      )}
+      <Problem error={error ?? (down ? undefined : refusal)} />
+      <EditStrip doc={doc} me={me} down={down} reload={reload} manages={can("manage")} onCheckOut={borrows ? () => setDialog("checkOut") : undefined} />
       <Situation doc={doc} version={version} about={about.data} choose={setChosen} />
       {doc.downloadRule === "Approval" &&
         can("download") &&
@@ -201,7 +254,7 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
           asked === "Download" && <Strip icon={Clock3}>下載申請已送出，核准後平台會通知你。</Strip>
         ))}
       {(asked === "LowerLevel" || asked === "External") && <Strip icon={Clock3}>申請已送出，可以在「簽核」的「我送出的」查看進度。</Strip>}
-      {version !== newest && newest.safety !== "Available" && (
+      {version !== newest && newest.safety !== "Available" && !fromEditor && !doc.editing && (
         <p className="notice">
           v{newest.number} <SafetyMark safety={newest.safety} /> {newest.safety !== "Checking" && reasonText(newest.reason)}
           {newest.reviewNote && ` 查核說明：${newest.reviewNote}`}
@@ -213,13 +266,25 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
             <span>{version.level ? levelName(version.level) : "分級未定"}</span>
             <span>{doc.type ? `v${version.number}` : doc.spaceName}</span>
           </header>
-          <Preview key={version.id + version.preview + version.safety} version={version}>
+          <Preview key={version.id + version.preview + version.safety} version={version} start={String(version.number) === open.get("v") ? Number(open.get("page")) : 1}>
             {stopped && upload(false)}
           </Preview>
         </section>
-        <Side doc={doc} version={version} about={about} choose={setChosen} save={can("download") && doc.downloadRule !== "Approval" ? save : undefined} mine={mine} />
+        <Side doc={doc} version={version} about={about} choose={setChosen} save={can("download") && doc.downloadRule !== "Approval" ? save : undefined} mine={me.id === doc.responsible.id} talk={open.has("talk")} />
       </div>
       {dialog === "edit" && <EditDialog doc={doc} onClose={close} reload={reload} />}
+      {dialog === "checkOut" && (
+        <CheckOutDialog
+          doc={doc}
+          onClose={close}
+          onDone={() => {
+            reload();
+            if (needsPass) return setDialog("Download");
+            close();
+            save(current!);
+          }}
+        />
+      )}
       {dialog === "delete" && (
         <Dialog title="刪除文件" onClose={close}>
           <p>「{doc.name}」與所有版本會移到回收桶，已分享的人也不能再開啟。有編輯權限的成員可以還原。</p>
@@ -462,8 +527,8 @@ function Blank({ version, children }: { version: Version; children?: ReactNode }
   );
 }
 
-export function Preview({ version, children }: { version: Version; children?: ReactNode }) {
-  const [number, setNumber] = useState(1);
+export function Preview({ version, start = 1, children }: { version: Version; start?: number; children?: ReactNode }) {
+  const [number, setNumber] = useState(Math.min(Math.max(1, Math.trunc(start) || 1), version.previewPages || 1));
   const ready = version.safety === "Available" && version.previewPages > 0;
   const { data: page, error } = useData<S<"PageView">>(ready ? `/api/versions/${version.id}/pages/${number}` : null);
   const stage = useRef<HTMLDivElement>(null);
@@ -533,7 +598,7 @@ const Watermark = ({ text }: { text: string }) => (
   </div>
 );
 
-type Tab = "版本" | "簽核" | "分享" | "紀錄";
+type Tab = "版本" | "討論" | "簽核" | "分享" | "紀錄";
 function Side({
   doc,
   version,
@@ -541,6 +606,7 @@ function Side({
   choose,
   save,
   mine,
+  talk,
 }: {
   doc: Doc;
   version: Version;
@@ -548,9 +614,11 @@ function Side({
   choose: (id: string) => void;
   save?: (v: Version) => void;
   mine: boolean;
+  /** Opened from a notice about the discussion. */
+  talk: boolean;
 }) {
-  const tabs: Tab[] = doc.type ? ["版本", "簽核", "分享", "紀錄"] : ["版本", "分享", "紀錄"];
-  const [picked, setTab] = useState<Tab>("版本");
+  const tabs: Tab[] = doc.type ? ["版本", "討論", "簽核", "分享", "紀錄"] : ["版本", "討論", "分享", "紀錄"];
+  const [picked, setTab] = useState<Tab>(talk ? "討論" : "版本");
   const tab = tabs.includes(picked) ? picked : "版本";
   const stage = (v: Version) => (v.stage === "InReview" && v === version && about.data?.state === "Signing" ? "Sealing" : v.stage);
   const move = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -597,7 +665,7 @@ function Side({
                   {doc.type ? v === version && <span className="now">顯示中</span> : v.number === doc.currentVersion && <span className="now">目前版本</span>}
                 </div>
                 <small>
-                  {v.uploadedBy}，{when(v.createdAt)}，{size(v.size)}
+                  {v.editors.length ? `${v.editors.join("、")}線上編輯` : v.uploadedBy}，{when(v.createdAt)}，{size(v.size)}
                 </small>
                 {doc.type && v.stage !== "Approved" && v.effectiveOn && <small>{period(v.effectiveOn, v.retiredOn)}</small>}
                 {v !== version && v.safety !== "Available" && v.safety !== "Checking" && <p>{reasonText(v.reason)}</p>}
@@ -617,6 +685,8 @@ function Side({
               </li>
             ))}
           </ol>
+        ) : tab === "討論" ? (
+          <Discussion documentId={doc.id} versionId={version.safety === "Available" ? version.id : doc.versions.find((v) => v.number === doc.currentVersion)?.id} />
         ) : tab === "簽核" ? (
           !version.approvalId ? (
             <p className="quiet">v{version.number} 還沒有送審紀錄，或你沒有查看權限。</p>

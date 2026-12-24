@@ -276,9 +276,17 @@ public class SearchTests(Fixture fixture) : ApprovalTest(fixture)
         Assert.Equal("盤點結果.pdf", await Found("member", "盤點結果", "&extension=pdf"));
         Assert.Equal("", await Found("member", "盤點結果", $"&spaceId={World.HrSpace.Id}"));
         Assert.Equal("", await Found("member", "盤點結果", $"&typeId={Notice.Id}"));
+        Assert.Equal("", await Found("member", "盤點結果", "&shared=true"));
         Assert.Equal("", await Found("member", "盤點結果", $"&responsibleId={Ids["hr"]}"));
         Assert.Equal("", await Found("member", "盤點結果", $"&to={Today.AddDays(-1):yyyy-MM-dd}"));
         Assert.Equal("盤點結果.pdf", await Found("member", "盤點結果", $"&extension=pdf&from={Today:yyyy-MM-dd}&to={Today:yyyy-MM-dd}"));
+        await using (var share = Db())
+        {
+            var theirs = await share.Documents.SingleAsync(d => d.Name == "人資.docx");
+            share.Add(new Grant { SpaceId = theirs.SpaceId, DocumentId = theirs.Id, Kind = PrincipalKind.Person, PrincipalId = Ids["member"], Role = SpaceRole.Viewer });
+            await share.SaveChangesAsync();
+        }
+        Assert.Equal("人資.docx:1", await Found("member", "盤點結果", "&shared=true"));
         await using var db = Db();
         var audit = await db.AuditEvents.Where(e => e.Action == "search.run").ToListAsync();
         Assert.NotEmpty(audit);

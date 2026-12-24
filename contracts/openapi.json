@@ -1352,6 +1352,28 @@
         }
       }
     },
+    "/api/working": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/documents/{id}/comments": {
       "get": {
         "tags": [
@@ -1585,6 +1607,13 @@
             "schema": {
               "type": "string",
               "format": "date"
+            }
+          },
+          {
+            "name": "shared",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -3830,6 +3859,10 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "mine": {
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -6148,6 +6181,48 @@
           "Duty",
           "Person"
         ]
+      },
+      "WorkKind": {
+        "enum": [
+          "CheckedOut",
+          "Editing",
+          "Held"
+        ]
+      },
+      "WorkView": {
+        "required": [
+          "documentId",
+          "name",
+          "kind",
+          "until",
+          "with"
+        ],
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkKind"
+          },
+          "until": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "with": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     }
   },

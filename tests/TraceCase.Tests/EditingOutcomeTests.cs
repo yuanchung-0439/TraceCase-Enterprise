@@ -219,7 +219,10 @@ public class EditingOutcomeTests(Fixture fixture) : EditingTest(fixture)
         var editing = (await View("boss", id)).GetProperty("editing");
         Assert.Equal(("Held", "secret"), (editing.GetProperty("state").GetString(), editing.GetProperty("reason").GetString()));
         Assert.Equal(7, Math.Round((editing.GetProperty("keptUntil").GetDateTimeOffset() - Clock.GetUtcNow()).TotalDays, 2));
-        Assert.Equal(JsonValueKind.Null, (await View("clerk", id)).GetProperty("editing").ValueKind);
+        // Others who may edit learn why they cannot, as the refusal below also says, but not what was found.
+        var others = (await View("clerk", id)).GetProperty("editing");
+        Assert.Equal((false, true, JsonValueKind.Null, editing.GetProperty("keptUntil").GetDateTimeOffset()),
+            (others.GetProperty("mine").GetBoolean(), editing.GetProperty("mine").GetBoolean(), others.GetProperty("reason").ValueKind, others.GetProperty("keptUntil").GetDateTimeOffset()));
         // Someone who took no part may not read what nobody has cleared.
         await Refused(409, "edit_held", TryJoin("clerk", id));
         await Refused(409, "edit_held", (await As("clerk")).PostAsync($"/api/documents/{id}/checkout", null));
@@ -248,6 +251,28 @@ public class EditingOutcomeTests(Fixture fixture) : EditingTest(fixture)
         await Tick();
         var session = await db.EditSessions.AsNoTracking().SingleAsync();
         Assert.Equal((EditState.Held, until, 2), (session.State, session.HeldUntil, (await Versions(id)).Count));
+    }
+
+    [Fact]
+    public async Task The_home_page_lists_what_a_person_is_working_on()
+    {
+        async Task<string> Working(string who) => string.Join(" ", (await Get(await As(who), "/api/working")).EnumerateArray().Select(w =>
+            $"{w.GetProperty("name").GetString()}:{w.GetProperty("kind").GetString()}:{string.Join("+", w.GetProperty("with").EnumerateArray().Select(n => n.GetString()!.Replace("測試 ", "")))}"));
+        var (held, _, _) = await HeldBack();
+        var open = await Office("共編.docx");
+        var (member, boss) = (await Join("member", open), await Join("boss", open));
+        await Ok((await As("member")).PostAsync($"/api/documents/{World.Budget.Id}/checkout", null));
+        var name = World.Budget.Name;
+        Assert.Equal($"規章.docx:Held: 共編.docx:Editing:boss {name}:CheckedOut:", await Working("member"));
+        Assert.Equal("規章.docx:Held: 共編.docx:Editing:member", await Working("boss"));
+        Assert.Equal("", await Working("clerk"));
+        await Seen("boss", boss, left: true);
+        Assert.Equal("規章.docx:Held:", await Working("boss"));
+        // Returned, or no longer allowed: nothing is left to go on with.
+        await Ok((await As("member")).DeleteAsync($"/api/documents/{World.Budget.Id}/checkout"));
+        Assert.Equal("規章.docx:Held: 共編.docx:Editing:", await Working("member"));
+        await Remove("member");
+        Assert.Equal("", await Working("member"));
     }
 
     [Theory, InlineData("boss", 204), InlineData("member", 204), InlineData("clerk", 403)]

@@ -31,6 +31,7 @@ static class EditingEndpoints
             await editing.Seen(http.PersonId(), id, input.Seat, input.Left);
             return await editing.Current(http.PersonId(), id);
         });
+        app.MapGet("/api/working", (EditingService editing, HttpContext http) => editing.Working(http.PersonId()));
         app.MapDelete("/api/documents/{id:guid}/edit", async (Guid id, EditingService editing, HttpContext http) =>
         {
             await editing.GiveUp(http.PersonId(), id);

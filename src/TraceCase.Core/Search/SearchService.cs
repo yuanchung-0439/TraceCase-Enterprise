@@ -8,7 +8,7 @@ using TraceCase.Core.Jobs;
 
 namespace TraceCase.Core.Search;
 
-public sealed record SearchInput(string Q, Guid? SpaceId = null, Guid? TypeId = null, string? Extension = null, Guid? ResponsibleId = null, DateOnly? From = null, DateOnly? To = null, string? Cursor = null);
+public sealed record SearchInput(string Q, Guid? SpaceId = null, Guid? TypeId = null, string? Extension = null, Guid? ResponsibleId = null, DateOnly? From = null, DateOnly? To = null, bool Shared = false, string? Cursor = null);
 /// <summary>Plain text. The page decides how a match looks, so nothing from a file is ever treated as markup.</summary>
 public sealed record Piece(string Text, bool Match);
 /// <summary>Page is null when only the name matched.</summary>
@@ -32,7 +32,7 @@ public sealed class SearchService(TraceDb db, AccessPolicy access, OrganizationC
         // shortcut: reads the whole list each time, about 100 ms for every 10,000 documents one person may open. Keep it in a table when that passes 40,000.
         var open = await (
             from s in access.Shown(me)
-            join d in Filter(input) on s.DocumentId equals d.Id
+            join d in Filter(me, input) on s.DocumentId equals d.Id
             join v in db.Versions on s.VersionId equals v.Id
             select new Candidate(d.Id, v.Id, d.Name, d.SpaceId, d.Level, v.Level, v.Number, d.UpdatedAt)).ToListAsync(stop);
         var rows = open.Select(c => (Hit: c, ByName: words.All(c.Named)));
@@ -113,10 +113,15 @@ public sealed class SearchService(TraceDb db, AccessPolicy access, OrganizationC
 
     static Fault Bad(string message) => new("bad_search", message, 422);
 
-    IQueryable<Document> Filter(SearchInput input)
+    IQueryable<Document> Filter(Guid me, SearchInput input)
     {
         var documents = db.Documents.AsNoTracking();
         if (input.SpaceId is { } space) documents = documents.Where(d => d.SpaceId == space);
+        if (input.Shared)
+        {
+            var held = access.Held(me);
+            documents = documents.Where(d => held.Any(g => g.DocumentId == d.Id));
+        }
         if (input.TypeId is { } type) documents = documents.Where(d => d.TypeId == type);
         if (input.ResponsibleId is { } person) documents = documents.Where(d => d.ResponsibleId == person);
         if (!string.IsNullOrWhiteSpace(input.Extension))

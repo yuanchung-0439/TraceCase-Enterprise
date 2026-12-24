@@ -17,9 +17,15 @@ namespace TraceCase.Core.Editing;
 /// <summary>The token goes to the editor in a form, never in an address. TokenTtl is when it ends, in milliseconds since 1970.</summary>
 public sealed record EditTicket(Guid Seat, string Action, string Token, long TokenTtl);
 public sealed record EditorRef(Guid Id, string Name, DateTimeOffset JoinedAt);
-/// <summary>Removed lists people who are still in the editor but lost their rights. The pages of the others send them away.</summary>
+/// <summary>
+/// Removed lists people who are still in the editor but lost their rights. The pages of the others send them away.
+/// Mine is false for held content of others: this person may know until when it blocks the document, not why it was held.
+/// </summary>
 public sealed record EditingView(EditState State, DateTimeOffset SavedAt, IReadOnlyList<EditorRef> Editors, IReadOnlyList<Guid> Removed,
-    string? Reason = null, DateTimeOffset? KeptUntil = null);
+    string? Reason = null, DateTimeOffset? KeptUntil = null, bool Mine = true);
+public enum WorkKind { CheckedOut, Editing, Held }
+/// <summary>A document this person has begun to change. With names the others who are in the editor.</summary>
+public sealed record WorkView(Guid DocumentId, string Name, WorkKind Kind, DateTimeOffset? Until, IReadOnlyList<string> With);
 /// <summary>What the editor may know about the file and the person.</summary>
 public sealed record EditFile(EditSession Session, Document Document, Version Base, Person Person);
 
@@ -304,8 +310,11 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
     {
         if (await db.EditSessions.AsNoTracking().SingleOrDefaultAsync(s => s.DocumentId == documentId && (s.State == EditState.Open || s.State == EditState.Held)) is not { } session) return null;
         if (session.State == EditState.Held)
-            return await TookPart(me, session.Id)
-                ? new(session.State, session.SavedAt, [], [], await db.Versions.Where(v => v.Id == session.VersionId).Select(v => v.Reason).SingleOrDefaultAsync(), session.HeldUntil) : null;
+        {
+            var mine = await TookPart(me, session.Id);
+            var reason = mine ? await db.Versions.Where(v => v.Id == session.VersionId).Select(v => v.Reason).SingleOrDefaultAsync() : null;
+            return new(session.State, session.SavedAt, [], [], reason, session.HeldUntil, mine);
+        }
         var present = await Live(session.Id).GroupBy(s => s.PersonId).Select(g => new { Id = g.Key, At = g.Min(s => s.JoinedAt) })
             .Join(db.People, s => s.Id, p => p.Id, (s, p) => new EditorRef(p.Id, p.Name, s.At)).ToListAsync();
         List<EditorRef> editors = [];
@@ -314,5 +323,30 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
             if (await access.RoleOn(person.Id, documentId) >= SpaceRole.Editor) editors.Add(person);
             else removed.Add(person.Id);
         return new(session.State, session.SavedAt, editors, removed);
+    }
+
+    /// <summary>What this person has begun and may still finish, the most urgent first.</summary>
+    public async Task<IReadOnlyList<WorkView>> Working(Guid me)
+    {
+        var (now, since) = (calendar.Now, calendar.Now - EditSeat.Present);
+        var sessions = await db.EditSessions.AsNoTracking().Where(s =>
+                s.State == EditState.Held && db.EditSeats.Any(x => x.SessionId == s.Id && x.PersonId == me && x.Changed)
+                || s.State == EditState.Open && db.EditSeats.Any(x => x.SessionId == s.Id && x.PersonId == me && !x.Left && x.SeenAt > since))
+            .Join(access.Visible(me), s => s.DocumentId, d => d.Id, (s, d) => new
+            {
+                s.State, s.HeldUntil, d.Id, d.Name,
+                With = db.People.Where(p => p.Id != me && db.EditSeats.Any(x => x.SessionId == s.Id && x.PersonId == p.Id && !x.Left && x.SeenAt > since)).OrderBy(p => p.Name).Select(p => p.Name).ToList(),
+            }).ToListAsync();
+        var held = await db.CheckOuts.AsNoTracking().Where(c => c.PersonId == me && c.Until > now)
+            .Join(access.Visible(me), c => c.DocumentId, d => d.Id, (c, d) => new { d.Id, d.Name, c.Until }).ToListAsync();
+        List<WorkView> all =
+        [
+            .. sessions.Select(s => s.State == EditState.Held ? new WorkView(s.Id, s.Name, WorkKind.Held, s.HeldUntil, []) : new WorkView(s.Id, s.Name, WorkKind.Editing, null, s.With)),
+            .. held.Select(c => new WorkView(c.Id, c.Name, WorkKind.CheckedOut, c.Until, [])),
+        ];
+        List<WorkView> able = [];
+        foreach (var work in all.OrderByDescending(w => w.Kind).ThenBy(w => w.Until).ThenBy(w => w.Name))
+            if (await access.RoleOn(me, work.DocumentId) >= SpaceRole.Editor) able.Add(work);
+        return able;
     }
 }

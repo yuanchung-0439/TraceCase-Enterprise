@@ -77,7 +77,8 @@ export function Notices() {
 
 function Item({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }) {
   const { icon, tone, says } = TEXT[n.kind];
-  const href = n.approvalId ? `/approvals/${n.approvalId}` : n.documentId ? `/documents/${n.documentId}` : "/";
+  const talk = ["Mentioned", "Replied", "Assigned", "TaskDue", "TaskDone"].includes(n.kind) ? "?talk=1" : "";
+  const href = n.approvalId ? `/approvals/${n.approvalId}` : n.documentId ? `/documents/${n.documentId}${talk}` : "/";
   return (
     <li className={n.read ? undefined : "new"} onClick={onOpen}>
       <Link href={href}>
