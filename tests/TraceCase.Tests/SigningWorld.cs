@@ -134,10 +134,12 @@ public sealed class TestKeys(Authority authority) : SignatureKeys(null)
 public sealed class TimestampLine(Authority authority) : HttpMessageHandler
 {
     public bool Down;
+    public HttpStatusCode Status = HttpStatusCode.OK;
     public Func<byte[], byte[]> Change = query => query;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
     {
         if (Down) throw new HttpRequestException("no route");
+        if (Status != HttpStatusCode.OK) return new(Status);
         Assert.Equal("application/timestamp-query", request.Content!.Headers.ContentType!.MediaType);
         var answer = authority.Stamp(Change(await request.Content.ReadAsByteArrayAsync(stop)));
         return new(HttpStatusCode.OK) { Content = new ByteArrayContent(answer) { Headers = { ContentType = new MediaTypeHeaderValue("application/timestamp-reply") } } };

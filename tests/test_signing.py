@@ -268,6 +268,28 @@ class Signing(unittest.TestCase):
         self.assertIn("不允許", result["notice"])
         self.assertEqual({}, out)
 
+    def test_a_long_term_signature_with_its_own_time_stamp_stays_valid(self):
+        w = IncrementalPdfFileWriter(io.BytesIO(self.other_signature(self.source)))
+        stamper = signers.PdfTimeStamper(Authority().timestamper)
+        body = stamper.timestamp_pdf(w, "sha256").getvalue()
+        rendered, out = run("render", {}, final=body)
+        self.assertIsNone(rendered["notice"])
+        place, out = run("seal", dict(stamp=STAMP), rendition=body)
+        result = self.verify(self.ours.fill(out["prepared.pdf"], place))
+        self.assertTrue(result["valid"] and result["earlierSignaturesValid"])
+        self.assertTrue(result["wholeFile"] and result["timestamp"])
+
+    def test_a_signature_that_is_already_broken_is_reported_before_anyone_approves(
+        self,
+    ):
+        signed = self.other_signature(self.source)
+        spot = signed.index(b"First page")
+        changed = signed[:spot] + b"G" + signed[spot + 1 :]
+        for body in (changed, rewrite(signed, add_page)):
+            result, out = run("render", {}, final=body)
+            self.assertIn("原有的簽章", result["notice"] or "")
+            self.assertEqual({}, out)
+
     def test_verify_rejects_one_changed_byte_an_added_page_and_an_unknown_root(self):
         spot = self.signed.index(b"First page")
         changed = self.signed[:spot] + b"G" + self.signed[spot + 1 :]

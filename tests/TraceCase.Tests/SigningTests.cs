@@ -171,6 +171,22 @@ public class SigningTests(Fixture fixture) : SigningTest(fixture)
         Assert.Equal((ApprovalState.Done, 1, Stage.Effective), await Now(id));
     }
 
+    /// <summary>A wrong address or an ended contract does not mend itself, so an administrator has to hear of it.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, ApprovalState.Failed)]
+    [InlineData(HttpStatusCode.NotFound, ApprovalState.Failed)]
+    [InlineData(HttpStatusCode.TooManyRequests, ApprovalState.Signing)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ApprovalState.Signing)]
+    public async Task Refusal_by_the_timestamp_service_is_not_an_outage(HttpStatusCode status, ApprovalState expected)
+    {
+        var (id, _, _) = await Approved();
+        await Seal();
+        line.Status = status;
+        await RunInternal();
+        Assert.Equal((expected, expected == ApprovalState.Failed ? "timestamp_refused" : "dependency_unavailable"), ((await Case(id)).State, await Problem(id)));
+        Assert.Equal(expected == ApprovalState.Failed ? 1 : 0, await Told("admin", NoticeKind.Stuck));
+    }
+
     [Fact]
     public async Task Timestamp_for_another_digest_is_refused()
     {

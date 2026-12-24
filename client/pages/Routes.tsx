@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pencil, Plus, Repeat, Stamp } from "lucide-react";
+import { CircleX, Pencil, Plus, Repeat, Stamp } from "lucide-react";
 import { type Refusal, request, type S } from "../api";
 import { announce } from "../live";
 import { PersonPicker, type Principal } from "../PersonPicker";
@@ -389,6 +389,7 @@ export function Stuck({ data, error, reload, me }: StuckCases & { me: S<"MeView"
   // The count in the tabs may be older than this visit.
   useEffect(reload, [reload]);
   const [open, setOpen] = useState<string>();
+  const [ending, setEnding] = useState<{ id: string; name: string }>();
   const { busy, error: refused, run } = useAction();
   const retry = (id: string) => run(() => request("POST", `/api/admin/approvals/${id}/retry`).then(announce));
   return (
@@ -431,12 +432,18 @@ export function Stuck({ data, error, reload, me }: StuckCases & { me: S<"MeView"
                           改派
                         </button>
                       ) : me.duties.includes("PlatformAdmin") ? (
-                        <button type="button" className="primary" aria-label={`重試 ${i.documentName}`} disabled={busy} onClick={() => void retry(i.id)}>
-                          <Icon of={Stamp} />
-                          重試
-                        </button>
+                        <span className="line">
+                          <button type="button" className="primary" aria-label={`重試 ${i.documentName}`} disabled={busy} onClick={() => void retry(i.id)}>
+                            <Icon of={Stamp} />
+                            重試
+                          </button>
+                          <button type="button" aria-label={`結束 ${i.documentName}`} disabled={busy} onClick={() => setEnding({ id: i.id, name: i.documentName })}>
+                            <Icon of={CircleX} />
+                            結束
+                          </button>
+                        </span>
                       ) : (
-                        <span className="quiet">由平台管理員重試</span>
+                        <span className="quiet">由平台管理員處理</span>
                       )}
                     </td>
                   </tr>
@@ -449,7 +456,39 @@ export function Stuck({ data, error, reload, me }: StuckCases & { me: S<"MeView"
         <p className="quiet">目前沒有無法繼續的案件。</p>
       )}
       {open && <Reassign id={open} onClose={() => setOpen(undefined)} />}
+      {ending && <End {...ending} onClose={() => setEnding(undefined)} />}
     </main>
+  );
+}
+
+function End({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
+  const { busy, error, onSubmit } = useAction();
+  return (
+    <Dialog title={`結束「${name}」的案件`} onClose={onClose}>
+      <form
+        className="stack"
+        onSubmit={onSubmit(async (form) => {
+          await request("POST", `/api/admin/approvals/${id}/close`, { note: text(form, "note") });
+          announce();
+          onClose();
+        })}
+      >
+        <p>重試也無法完成時使用。案件會退回，已有的核准不再算數，文件可以重新修改和送審。</p>
+        <Field label="結束原因" hint="會寫入稽核紀錄。">
+          <textarea name="note" required maxLength={1000} rows={2} />
+        </Field>
+        <Problem error={error} />
+        <div className="line">
+          <button className="danger" disabled={busy}>
+            <Icon of={CircleX} />
+            結束案件
+          </button>
+          <button type="button" onClick={onClose}>
+            取消
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

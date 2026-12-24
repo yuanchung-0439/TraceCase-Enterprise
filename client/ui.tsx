@@ -51,11 +51,15 @@ export function useData<T>(path: string | null, busy?: (data: T) => boolean) {
   const [turn, setTurn] = useState(0);
   const isBusy = useRef(busy);
   isBusy.current = busy;
+  const opened = useRef<string | null>(null);
   useEffect(() => {
     if (!path) return;
     let live = true;
     let timer = 0;
-    request<T>("GET", path).then(
+    // Only opening something counts as activity. What follows a click has the click's own request.
+    const again = opened.current === path;
+    opened.current = path;
+    request<T>("GET", path, undefined, undefined, again).then(
       (data) => {
         if (!live) return;
         setState({ path, data });

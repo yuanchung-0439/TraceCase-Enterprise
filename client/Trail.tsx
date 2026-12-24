@@ -131,4 +131,4 @@ export const Strip = ({ icon, tone = "", children, action }: { icon: LucideIcon;
   </div>
 );
 
-export const period = (from: string | null, to: string | null) => (from && to ? `${day(from)} 至 ${day(to)}` : from ? `自 ${day(from)} 起` : "");
+export const period = (from: string | null, to: string | null) => (from && to ? from > to ? "未曾生效" : `${day(from)} 至 ${day(to)}` : from ? `自 ${day(from)} 起` : "");

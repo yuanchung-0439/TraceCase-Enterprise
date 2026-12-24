@@ -13,6 +13,7 @@ public sealed record ReturnInput(string Comment, int? ToStep = null);
 public sealed record TransferInput(Guid PersonId, string Comment);
 public sealed record AddInput(Guid PersonId);
 public sealed record ReassignInput(Guid PersonId, string Note);
+public sealed record CloseInput(string Note);
 public sealed record PreviewStep(string Name, StepMode Mode, IReadOnlyList<PersonRef> People, int DueDays);
 public sealed record DecisionView(PersonRef Person, PersonRef? OnBehalfOf, Verdict Verdict, string? Comment, DateTimeOffset At, bool Counts);
 public sealed record SeatView(Guid Id, PersonRef Person, PersonRef? AddedBy, bool Replaced, bool Approved, bool CanReassign, IReadOnlyList<DecisionView> Decisions);
@@ -95,6 +96,11 @@ static class ApprovalEndpoints
         app.MapPost("/api/admin/approvals/{id:guid}/retry", async (Guid id, ApprovalService approvals, HttpContext http) =>
         {
             await approvals.Retry(http.PersonId(), id);
+            return Results.NoContent();
+        }).RequireDuty(Duty.PlatformAdmin);
+        app.MapPost("/api/admin/approvals/{id:guid}/close", async (Guid id, CloseInput input, ApprovalService approvals, HttpContext http) =>
+        {
+            await approvals.GiveUp(http.PersonId(), id, input.Note);
             return Results.NoContent();
         }).RequireDuty(Duty.PlatformAdmin);
         app.MapPost("/api/admin/seats/{id:guid}/reassign", async (Guid id, ReassignInput input, ApprovalService approvals, HttpContext http) =>

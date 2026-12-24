@@ -49,7 +49,7 @@ public class LifecycleTests(Fixture fixture) : PipelineTest(fixture)
     [Fact]
     public void Stage_moves_only_along_the_diagram()
     {
-        (Stage, Stage)[] allowed = [(Stage.Draft, Stage.InReview), (Stage.InReview, Stage.Draft), (Stage.InReview, Stage.Approved), (Stage.Approved, Stage.Effective), (Stage.Effective, Stage.Retired)];
+        (Stage, Stage)[] allowed = [(Stage.Draft, Stage.InReview), (Stage.InReview, Stage.Draft), (Stage.InReview, Stage.Approved), (Stage.Approved, Stage.Effective), (Stage.Approved, Stage.Retired), (Stage.Effective, Stage.Retired)];
         foreach (var from in Enum.GetValues<Stage>())
             foreach (var to in Enum.GetValues<Stage>())
             {

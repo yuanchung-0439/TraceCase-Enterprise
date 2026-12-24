@@ -44,7 +44,7 @@ public sealed class Relocation(TraceDb db, JobQueue jobs, ObjectStore objects, A
                 audit.Append(new(null, "document.lower", "ok", document.SpaceId, document.Id, version.Id, new { approval = approval.Id, from = version.Level.ToString(), to = level.ToString(), version.Sha256 }));
                 version.Level = level;
                 // A newer version keeps the document at its own level.
-                if (document.CurrentVersion == version.Number) document.Level = level;
+                if (document.CurrentVersion == version.Number && !await Lifecycle.Waits(db, version)) document.Level = level;
                 if (version.ClearedById is null)
                 {
                     // What a page may show depends on the level, so the pages are drawn again.

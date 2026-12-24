@@ -139,6 +139,19 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         await tx.CommitAsync();
     }
 
+    /// <summary>For administrators, when trying again cannot help. The requester may have left, and the document must not stay locked.</summary>
+    public async Task GiveUp(Guid actor, Guid id, string note)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var (approval, version) = await Load(actor, id);
+        var why = Organization.Text(note, "結束原因", 1000, lines: true);
+        if (approval.State != ApprovalState.Failed) throw Closed();
+        await Close(approval, version, ApprovalState.Returned);
+        Log(actor, "close", approval, version, new { approval.Problem, note = why });
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
     /// <summary>To an earlier step, or to the requester when no step is given.</summary>
     public async Task Return(Guid actor, Guid id, int? toStep, string comment)
     {
@@ -219,7 +232,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     public async Task<IReadOnlyList<string>> Actions(Actor actor, Approval approval)
     {
         List<string> actions = [];
-        if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.Add("retry");
+        if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.AddRange(["retry", "close"]);
         if (approval.RequesterId == actor.Id) return CanWithdraw(approval) ? ["withdraw", .. actions] : await HasLink(approval) ? ["link", .. actions] : actions;
         if (approval.State == ApprovalState.Open && await Waiting(actor.Id, approval) is not null) actions.AddRange(["approve", "return", "transfer", "add"]);
         if (actor.Duties.HasFlag(Duty.Records) && approval.Steps.Any(s => s.Seats.Any(x => CanReassign(approval, s, x)))) actions.Add("reassign");

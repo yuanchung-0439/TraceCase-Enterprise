@@ -152,7 +152,10 @@ exports.start = async () => {
         stdio: "inherit",
       }),
     );
-    return { origin, admin, stop, keys };
+    /** For states a test cannot reach in a reasonable time. */
+    const sql = (query) =>
+      docker("exec", db, "psql", "-U", "postgres", "-Atc", query);
+    return { origin, admin, stop, keys, sql };
   } catch (error) {
     stop();
     throw error;

@@ -3,14 +3,35 @@
 import io
 
 
+def check(signature, roots=()):
+    from pyhanko.sign.validation import validate_pdf_signature, validate_pdf_timestamp
+    from pyhanko_certvalidator import ValidationContext
+
+    context = ValidationContext(trust_roots=list(roots), allow_fetching=False)
+    # A long-term signature is followed by a time stamp for the whole document.
+    if signature.sig_object_type == "/DocTimeStamp":
+        return validate_pdf_timestamp(signature, context)
+    return validate_pdf_signature(signature, context)
+
+
+def untouched(status):
+    """Whether the signed bytes are the same, and nothing later altered the content."""
+    from pyhanko.sign.diff_analysis import ModificationLevel
+    from pyhanko.sign.validation.status import DocumentTimestampStatus
+
+    level = status.modification_level
+    allowed = level is None or level <= ModificationLevel.FORM_FILLING
+    # A time stamp grants no permissions, so there are none to exceed.
+    permitted = status.docmdp_ok or isinstance(status, DocumentTimestampStatus)
+    return status.intact and status.valid and allowed and permitted
+
+
 def run(args, inside, out):
     from asn1crypto import pem, x509
     from pyhanko.pdf_utils.misc import PdfError
     from pyhanko.pdf_utils.reader import PdfFileReader
-    from pyhanko.sign.diff_analysis import ModificationLevel
-    from pyhanko.sign.validation import SignatureCoverageLevel, validate_pdf_signature
+    from pyhanko.sign.validation import SignatureCoverageLevel
     from pyhanko.sign.validation.errors import SignatureValidationError
-    from pyhanko_certvalidator import ValidationContext
 
     result = dict(
         valid=False,
@@ -26,20 +47,10 @@ def run(args, inside, out):
         for _, _, der in pem.unarmor(text.encode(), multiple=True)
     ]
 
-    def check(signature):
-        context = ValidationContext(trust_roots=roots, allow_fetching=False)
-        return validate_pdf_signature(signature, context)
-
-    def untouched(status):
-        """Whether the signed bytes are the same, and nothing later altered the content."""
-        level = status.modification_level
-        allowed = level is None or level <= ModificationLevel.FORM_FILLING
-        return status.intact and status.valid and allowed and status.docmdp_ok
-
     try:
         reader = PdfFileReader(io.BytesIO((inside / "signed").read_bytes()))
         *earlier, ours = reader.embedded_signatures
-        status = check(ours)
+        status = check(ours, roots)
         time = status.timestamp_validity
         result.update(
             valid=untouched(status),

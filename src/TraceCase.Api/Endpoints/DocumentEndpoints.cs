@@ -205,9 +205,11 @@ static class DocumentEndpoints
         var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
         // The page opens the current version, which for viewers of a controlled document is the one in force.
         var current = type is not null && role < SpaceRole.Editor ? effective ?? d.CurrentVersion : d.CurrentVersion;
-        return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, d.Level, current,
+        // A draft can be more sensitive than the document, which keeps the level of the version in force.
+        var level = LevelRules.Highest(d.Level, versions.FirstOrDefault(v => v.Number == current)?.Level);
+        return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, level, current,
             await db.People.Where(p => p.Id == d.ResponsibleId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(),
-            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), [.. AccessPolicy.Actions(role, d, await access.OnlyDeciding(me, id)),
+            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(level), [.. AccessPolicy.Actions(role, d, await access.OnlyDeciding(me, id)),
                 .. external.On && role >= SpaceRole.Editor && d.CurrentVersion is not null && d.Level <= Level.L3 ? ["shareExternal"] : Array.Empty<string>()], versions, type, effective, type is null ? null : await Primary());
 
         async Task<string?> Primary()

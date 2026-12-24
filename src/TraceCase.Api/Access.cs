@@ -39,6 +39,9 @@ static class Access
     public static AuthenticationProperties Confirmation(Actor actor, string to) =>
         new OpenIdConnectChallengeProperties { RedirectUri = to, Prompt = "login", MaxAge = TimeSpan.Zero, Items = { [ConfirmItem] = actor.SessionId.ToString() } };
 
+    /// <summary>What a page asks for by itself. It must not keep the session of someone who has left the desk.</summary>
+    static bool Unattended(HttpRequest request) => request.Path == Endpoints.NoticeEndpoints.EventsPath || request.Headers.ContainsKey("X-Background");
+
     public static void AddPlatformAccess(this WebApplicationBuilder builder)
     {
         var signIn = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
@@ -52,7 +55,7 @@ static class Access
             o.Events.OnValidatePrincipal = async context =>
             {
                 var actor = Guid.TryParse(context.Principal?.FindFirstValue(SessionClaim), out var id)
-                    ? await context.HttpContext.RequestServices.GetRequiredService<SignIn>().Resume(id, context.HttpContext.Request.Path != Endpoints.NoticeEndpoints.EventsPath)
+                    ? await context.HttpContext.RequestServices.GetRequiredService<SignIn>().Resume(id, !Unattended(context.HttpContext.Request))
                     : null;
                 if (actor is null) context.RejectPrincipal();
                 else context.HttpContext.Items[typeof(Actor)] = actor;

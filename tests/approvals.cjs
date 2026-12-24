@@ -537,12 +537,23 @@ if (shots) mkdirSync(shots, { recursive: true });
       await editor.route("**/api/events", (r) => r.abort());
       await editor.reload();
       await editor.getByText(/審核中，等待.*決定/).waitFor();
+      // Nobody touches the page from here on, so nothing it asks for may count as activity.
+      const asked = [];
+      editor.on("request", (r) => {
+        if (r.url().includes("/api/") && !r.url().endsWith("/events"))
+          asked.push([r.url(), r.headers()["x-background"]]);
+      });
       await agree(fin, id);
       await editor
         .getByRole("complementary")
         .locator("dl")
         .getByText("生效中")
         .waitFor({ timeout: 25000 });
+      assert.ok(asked.length > 0);
+      assert.deepEqual(
+        asked.filter(([, background]) => background !== "1"),
+        [],
+      );
       console.log("11 updates without the event stream");
     };
 
@@ -605,7 +616,23 @@ if (shots) mkdirSync(shots, { recursive: true });
       await row(page, "改派單.txt").waitFor({ state: "detached" });
       const waiting = await ga.call("GET", "/api/inbox");
       assert.ok(waiting.items.some((i) => i.id === id));
-      console.log("12 types, routes and reassigning");
+      const broken = await upload("失敗單.txt", text("無法完成"), form);
+      const stuck = await send(broken.versionId);
+      stack.sql(
+        `update approvals set state = 6, problem = 'check_failed' where id = '${stuck}'`,
+      );
+      const chief = await visit(admin);
+      await chief.goto("/admin/stuck");
+      await row(chief, "失敗單.txt").getByText("簽章沒有通過驗證。").waitFor();
+      await button(chief, "結束 失敗單.txt").click();
+      ask = chief.getByRole("dialog");
+      await ask.getByLabel("結束原因").fill("原檔已損壞");
+      await shot(chief, "28-end-case");
+      await button(ask, "結束案件").click();
+      await row(chief, "失敗單.txt").waitFor({ state: "detached" });
+      const freed = await call("GET", "/api/documents/" + broken.documentId);
+      assert.equal(freed.versions[0].stage, "Draft");
+      console.log("12 types, routes and stuck cases");
     };
 
     const only = process.env.ONLY?.split(",");

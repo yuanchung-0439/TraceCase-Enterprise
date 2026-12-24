@@ -17,6 +17,8 @@ public sealed class TimestampClient(HttpClient http, IConfiguration configuratio
         try
         {
             using var response = await http.PostAsync(configuration["Signing:TimestampUrl"] ?? throw new InvalidOperationException("Signing:TimestampUrl is not set."), body, stop);
+            // A wrong address or an ended contract does not mend itself. Too many requests or a slow answer does.
+            if ((int)response.StatusCode is >= 400 and < 500 and not (408 or 429)) throw new SealRefused("timestamp_refused");
             answer = await response.EnsureSuccessStatusCode().Content.ReadAsByteArrayAsync(stop);
         }
         catch (TaskCanceledException e) when (!stop.IsCancellationRequested) { throw new HttpRequestException("The time-stamping service did not answer in time.", e); }

@@ -67,6 +67,7 @@ public sealed class ExternalLinkService(TraceDb db, AccessPolicy access, AuditLo
         var link = await db.ExternalLinks.Include(l => l.Version.Document).SingleOrDefaultAsync(l => l.ApprovalId == approvalId) ?? throw AccessPolicy.Missing();
         if (link.CreatedById != actor) throw new Fault("forbidden", "只有申請人可以取得連結。", 403);
         if (!Live(link)) throw new Fault("link_ended", "這個連結已經到期、用完或被停用，請重新申請。");
+        await Demand(actor, link.Version); // Whoever lost the document must not get at it this way.
         var url = Address(link);
         Log(actor, "link.address", link.Version, new { link = link.Id });
         await db.SaveChangesAsync();
@@ -111,7 +112,7 @@ public sealed class ExternalLinkService(TraceDb db, AccessPolicy access, AuditLo
 
     public bool Live(ExternalLink link, bool taken = false) =>
         link.RevokedAt is null && link.ExpiresAt > calendar.Now && (taken || link.Downloads < link.MaxDownloads)
-        && link.Version is { Safety: Safety.Available, Document.DeletedAt: null } && LevelRules.Of(link.Version) <= link.Level;
+        && link.Version is { Safety: Safety.Available, Stage: not Stage.Retired, Document.DeletedAt: null } && LevelRules.Of(link.Version) <= link.Level;
 
     string Address(ExternalLink link)
     {

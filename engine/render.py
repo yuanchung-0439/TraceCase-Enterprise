@@ -11,6 +11,7 @@ MAX_BYTES = 40 * 1024**2
 UNREADABLE = "這份 PDF 無法開啟，或設有密碼。"
 FORM = "這份 PDF 使用動態表單（XFA），無法固定內容。請另存為一般 PDF。"
 LOCKED = "這份 PDF 的簽章不允許再加入內容，無法加上公司簽章。"
+BROKEN = "這份 PDF 原有的簽章已經失效，簽署後可能被改過。請改用原始檔案。"
 UNSEALABLE = "這份 PDF 的結構無法加入簽章。請重新匯出後再上傳。"
 
 
@@ -24,8 +25,9 @@ def run(args, inside, out):
     from pyhanko.pdf_utils.reader import PdfFileReader
     from pyhanko.sign.fields import MDPPerm
     from pyhanko.sign.general import SigningError
+    from pyhanko.sign.validation.errors import SignatureValidationError
 
-    from . import seal
+    from . import seal, verify
 
     body = (inside / "final").read_bytes()
     if len(body) > MAX_BYTES:
@@ -45,6 +47,11 @@ def run(args, inside, out):
     if any(s.docmdp_level == MDPPerm.NO_CHANGES for s in signatures):
         return failed(LOCKED)
     # Fails now rather than after everybody has approved.
+    try:
+        if not all(verify.untouched(verify.check(s)) for s in signatures):
+            return failed(BROKEN)
+    except (PdfError, SignatureValidationError, ValueError):
+        return failed(BROKEN)
     try:
         seal.prepare(body, seal.REHEARSAL)
     except (PdfError, SigningError, ValueError, TypeError, KeyError):

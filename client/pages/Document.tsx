@@ -114,7 +114,7 @@ function Opened({ doc, mine, reload, inSpace }: { doc: Doc; mine: boolean; reloa
       </FileButton>
     );
   const lowers = edits && !!current && doc.level !== "L1";
-  const retires = can("manage") && doc.effectiveVersion !== null && !reviewing;
+  const retires = can("manage") && (doc.effectiveVersion !== null || doc.versions.some((v) => v.stage === "Approved")) && !reviewing;
 
   return (
     <main className="document">
@@ -319,6 +319,7 @@ const SeeVersion = ({ doc, number, choose, label }: { doc: Doc; number: number; 
 
 function Retire({ doc, onClose, reload }: { doc: Doc; onClose: () => void; reload: () => void }) {
   const { busy, error, onSubmit } = useAction();
+  const later = doc.versions.filter((v) => v.stage === "Approved" && v.number !== doc.effectiveVersion).map((v) => `v${v.number}`);
   return (
     <Dialog title={`廢止「${doc.name}」`} onClose={onClose}>
       <form
@@ -329,7 +330,11 @@ function Retire({ doc, onClose, reload }: { doc: Doc; onClose: () => void; reloa
           onClose();
         })}
       >
-        <p>v{doc.effectiveVersion} 會立即失效，其他成員不能再閱讀。需要恢復時，要重新送審新版。</p>
+        <p>
+          {doc.effectiveVersion && `v${doc.effectiveVersion} 會立即失效，其他成員不能再閱讀，對外連結也會停止。`}
+          {later.length > 0 && `已核准、尚未生效的 ${later.join("、")} 會取消。`}
+          需要恢復時，要重新送審新版。
+        </p>
         <Field label="廢止原因" hint="會寫入文件紀錄。">
           <textarea name="reason" required maxLength={200} rows={2} />
         </Field>
