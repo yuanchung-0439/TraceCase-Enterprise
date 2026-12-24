@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TraceCase.Core;
 
 namespace TraceCase.Api;
@@ -13,6 +15,9 @@ sealed class FaultHandler(ILogger<FaultHandler> log) : IExceptionHandler
         {
             Fault f => f,
             BadHttpRequestException b => new Fault("bad_request", "請求格式或欄位內容不符，請檢查後再試。", b.StatusCode),
+            DbUpdateConcurrencyException => new Fault("stale", "資料已被其他人更新，請重新整理後再修改。", 412),
+            DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } =>
+                new Fault("duplicate", "已有相同的帳號、代碼或名稱，請改用其他名稱。"),
             _ => null,
         };
         if (fault is null)
@@ -20,13 +25,18 @@ sealed class FaultHandler(ILogger<FaultHandler> log) : IExceptionHandler
             log.LogError(error, "Unhandled failure in request {Request}", http.TraceIdentifier);
             fault = new Fault("unexpected", $"系統發生未預期的錯誤，請稍後再試，或提供編號 {http.TraceIdentifier} 給管理員。", 500);
         }
+        await Write(http, fault, stop);
+        return true;
+    }
+
+    public static Task Write(HttpContext http, Fault fault, CancellationToken stop = default)
+    {
         http.Response.StatusCode = fault.Status;
-        await http.Response.WriteAsJsonAsync(new ProblemDetails
+        return http.Response.WriteAsJsonAsync(new ProblemDetails
         {
             Status = fault.Status,
             Detail = fault.Message,
             Extensions = { ["code"] = fault.Code },
         }, (System.Text.Json.JsonSerializerOptions?)null, "application/problem+json", stop);
-        return true;
     }
 }

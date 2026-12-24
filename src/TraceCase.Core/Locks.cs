@@ -1,0 +1,7 @@
+namespace TraceCase.Core;
+
+/// <summary>PostgreSQL advisory lock numbers, listed together so none is used twice.</summary>
+public static class Locks
+{
+    public const long DepartmentTree = 1;
+}

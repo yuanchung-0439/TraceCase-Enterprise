@@ -1,11 +1,15 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using TraceCase.Core;
+using TraceCase.Core.Directory;
 
 [assembly: AssemblyFixture(typeof(TraceCase.Tests.Fixture))]
 
@@ -41,10 +45,20 @@ public sealed class Fixture : IAsyncLifetime
     public ValueTask DisposeAsync() => postgres.DisposeAsync();
 }
 
+/// <summary>Real time plus an offset the test controls.</summary>
+public sealed class TestClock : TimeProvider
+{
+    public TimeSpan Offset { get; set; }
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Offset;
+}
+
 public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
 {
     readonly string name = "t_" + Guid.NewGuid().ToString("n");
     readonly List<WebApplicationFactory<Program>> hosts = [];
+    protected const string Password = "correct horse battery";
+    static readonly string Hash = new PasswordHasher<Person>().HashPassword(null!, Password);
+    protected TestClock Clock { get; } = new();
     protected Fixture Fixture => fixture;
     protected string Url => fixture.Url(name);
 
@@ -57,6 +71,7 @@ public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
         {
             b.UseSetting("ConnectionStrings:Main", url ?? Url);
             b.UseSetting("Logging:LogLevel:Default", "None");
+            b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(Clock));
             Configure(b);
         });
         hosts.Add(host);
@@ -79,6 +94,45 @@ public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
         var client = api.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
         client.DefaultRequestHeaders.Add("X-TraceCase", "1");
         return client;
+    }
+
+    protected async Task<Person> Person(string login, Duty duties = Duty.None)
+    {
+        await using var db = Db();
+        var person = new Person { Login = login, Name = "測試 " + login, PasswordHash = Hash, Duties = duties };
+        db.Add(person);
+        await db.SaveChangesAsync();
+        return person;
+    }
+
+    protected static async Task<HttpClient> SignedIn(WebApplicationFactory<Program> api, string login, string password = Password)
+    {
+        var client = Browser(api);
+        var response = await client.PostAsJsonAsync("/api/auth/login", new { login, password });
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        return client;
+    }
+
+    protected static async Task<JsonElement> Json(HttpResponseMessage response)
+    {
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    protected static async Task<JsonElement> Get(HttpClient client, string path) => await Json(await client.GetAsync(path));
+
+    /// <summary>Asserts a refusal by status and stable code.</summary>
+    protected static async Task Refused(int status, string code, Task<HttpResponseMessage> call)
+    {
+        var response = await call;
+        Assert.Equal((status, code), ((int)response.StatusCode, await Code(response)));
+    }
+
+    protected static Task<HttpResponseMessage> Send(HttpClient client, HttpMethod method, string path, object body, uint? revision = null)
+    {
+        var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+        if (revision is not null) request.Headers.TryAddWithoutValidation("If-Match", $"\"{revision}\"");
+        return client.SendAsync(request);
     }
 
     protected static async Task<string?> Code(HttpResponseMessage response) =>

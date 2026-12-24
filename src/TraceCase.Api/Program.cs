@@ -1,26 +1,39 @@
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Api;
+using TraceCase.Api.Endpoints;
 using TraceCase.Core;
 using TraceCase.Core.Audit;
+using TraceCase.Core.Directory;
 
 var builder = WebApplication.CreateBuilder(args);
-var database = builder.Configuration.GetConnectionString("Main")
-    ?? "Host=127.0.0.1;Database=tracecase;Username=tracecase_app";
 
-builder.Services.AddDbContext<TraceDb>(o => o.UseTraceCase(database));
+// Read lazily so tests and deployments can override it after this line.
+builder.Services.AddDbContext<TraceDb>((services, o) => o.UseTraceCase(
+    services.GetRequiredService<IConfiguration>().GetConnectionString("Main") ?? "Host=127.0.0.1;Database=tracecase;Username=tracecase_app"));
+builder.Services.AddDataProtection().SetApplicationName("TraceCase").PersistKeysToDbContext<TraceDb>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<RequestInfo>();
 builder.Services.AddScoped<AuditLog>();
+builder.Services.AddScoped<SignIn>();
+builder.Services.AddScoped<Organization>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
+builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
+builder.Services.ConfigureHttpJsonOptions(o =>
+{
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+    o.SerializerOptions.RespectNullableAnnotations = true;
+    o.SerializerOptions.RespectRequiredConstructorParameters = true;
+});
+builder.AddPlatformAccess();
 
 var app = builder.Build();
-
-if (args is ["migrate"])
+if (args is ["migrate"] or ["admin", "create", _])
 {
     await using var scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<TraceDb>().Database.MigrateAsync();
-    return;
+    return await Commands.Run(args, scope.ServiceProvider);
 }
 
 app.UseExceptionHandler();
@@ -34,11 +47,25 @@ app.Use((http, next) =>
         throw new Fault("marker_required", "請求來源無法確認，請重新整理頁面後再試。", 403);
     return next();
 });
+app.UseAuthentication();
+app.UseAuthorization();
+app.Use((http, next) =>
+{
+    var path = http.Request.Path;
+    if (http.Items[typeof(Actor)] is Actor { PasswordTemporary: true }
+        && path != AuthEndpoints.PasswordPath && path != AuthEndpoints.LogoutPath && path != AuthEndpoints.MePath
+        && path.StartsWithSegments("/api"))
+        throw new Fault("password_change_required", "請先將臨時密碼改成自己的密碼。", 403);
+    return next();
+});
 
-app.MapGet("/health/live", () => Results.Ok());
+app.MapGet("/health/live", () => Results.Ok()).AllowAnonymous();
 app.MapGet("/health/ready", async (TraceDb db, CancellationToken stop) =>
-    await db.Database.CanConnectAsync(stop) ? Results.Ok() : Results.StatusCode(503));
+    await db.Database.CanConnectAsync(stop) ? Results.Ok() : Results.StatusCode(503)).AllowAnonymous();
+app.MapAuth();
+app.MapAdmin();
 
 app.Run();
+return 0;
 
 public partial class Program;
