@@ -40,9 +40,11 @@ async function until(check, what, seconds = 60) {
   }
   throw Error("Waited too long: " + what);
 }
+// Asks at the entrance meanwhile, as people do. It rests a server that refused for 5 seconds, so its answer counts too.
 const healthy = (service) =>
   until(
-    () =>
+    async () =>
+      (await fetch(BASE_URL + "/health/ready")).ok &&
       docker(
         "inspect",
         "-f",

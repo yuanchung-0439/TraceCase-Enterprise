@@ -35,7 +35,8 @@ if (shots) mkdirSync(shots, { recursive: true });
         ...options,
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      // Waits may include work by the engine, which takes its time on a busy machine.
+      page.setDefaultTimeout(25000);
       page.on("pageerror", (e) => errors.push(String(e)));
       page.on("console", (m) => {
         // The browser logs every refused request. The tests below expect those.

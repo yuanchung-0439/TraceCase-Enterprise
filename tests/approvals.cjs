@@ -126,7 +126,8 @@ if (shots) mkdirSync(shots, { recursive: true });
         ...options,
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      // Waits may include work by the engine, which takes its time on a busy machine.
+      page.setDefaultTimeout(25000);
       page.on("pageerror", (e) => errors.push(String(e)));
       page.on("console", (m) => {
         if (m.type() === "error" && !/Failed to load resource/.test(m.text()))
@@ -235,7 +236,7 @@ if (shots) mkdirSync(shots, { recursive: true });
         .getByRole("complementary")
         .locator("dl")
         .getByText("生效中")
-        .waitFor({ timeout: 25000 });
+        .waitFor();
       await editor.getByRole("tab", { name: "簽核" }).click();
       await progress(editor)
         .getByText(/蓋章，已驗證/)
@@ -391,7 +392,7 @@ if (shots) mkdirSync(shots, { recursive: true });
         await approve(page, person);
       }
       const plain = button(editor, "下載");
-      await plain.waitFor({ timeout: 25000 });
+      await plain.waitFor();
       assert.equal(
         (await saved(editor, () => plain.click())).toString(),
         "甲公司",
@@ -548,7 +549,7 @@ if (shots) mkdirSync(shots, { recursive: true });
         .getByRole("complementary")
         .locator("dl")
         .getByText("生效中")
-        .waitFor({ timeout: 25000 });
+        .waitFor();
       assert.ok(asked.length > 0);
       assert.deepEqual(
         asked.filter(([, background]) => background !== "1"),
