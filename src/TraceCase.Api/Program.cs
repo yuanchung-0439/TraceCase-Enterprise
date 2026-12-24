@@ -28,7 +28,11 @@ builder.Services.AddSingleton(services => new OrganizationCalendar(services.GetR
 builder.Services.AddScoped<AccessPolicy>();
 builder.Services.AddScoped<SpaceService>();
 builder.Services.AddSingleton<ObjectStore>();
+builder.Services.AddSingleton(services => services.GetRequiredService<IConfiguration>().GetSection("Policy").Get<Policy>() ?? new());
 builder.Services.AddScoped<JobQueue>();
+builder.Services.AddScoped<InspectionOutcome>();
+builder.Services.AddScoped<JobRunner>();
+if (builder.Configuration.GetValue("Runner:Enabled", true)) builder.Services.AddHostedService<InternalRunner>();
 builder.Services.AddScoped<UploadService>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
@@ -49,13 +53,14 @@ if (args is ["migrate"] or ["admin", "create", _])
 }
 
 app.UseExceptionHandler();
+app.UsePortSeparation();
 app.Use((http, next) =>
 {
     http.RequestServices.GetRequiredService<RequestInfo>().Id = http.TraceIdentifier;
     http.Response.Headers["X-Request-Id"] = http.TraceIdentifier;
     // A cross-site form cannot add a custom header, so this stops forged writes.
     if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method)
-        && http.Request.Headers["X-TraceCase"] != "1")
+        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal"))
         throw new Fault("marker_required", "請求來源無法確認，請重新整理頁面後再試。", 403);
     return next();
 });
@@ -78,6 +83,7 @@ app.MapAuth();
 app.MapAdmin();
 app.MapSpaces();
 app.MapUploads();
+app.MapInternal();
 
 app.Run();
 return 0;

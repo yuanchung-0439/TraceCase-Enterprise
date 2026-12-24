@@ -1,0 +1,14 @@
+{
+  "result": {
+    "verdict": "ok",
+    "level": "L4",
+    "fields": {
+      "salary": 3
+    },
+    "method": "text",
+    "antivirus": "clean",
+    "displayOnly": false,
+    "displayDigest": null,
+    "reason": null
+  }
+}

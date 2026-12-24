@@ -1,4 +1,5 @@
 using System.Text.Json;
+using TraceCase.Core.Storage;
 
 namespace TraceCase.Core.Documents;
 
@@ -26,6 +27,8 @@ public sealed class Document
 /// <summary>The bytes never change after upload. Only the inspection outcome is filled in.</summary>
 public sealed class Version
 {
+    public const int MaxPages = 100;
+
     public Guid Id { get; init; } = Guid.CreateVersion7();
     public required Guid DocumentId { get; init; }
     public Document Document { get; init; } = null!;
@@ -39,6 +42,12 @@ public sealed class Version
     public JsonDocument? Findings { get; set; }
     public string? ObjectKey { get; set; }
     public int PreviewPages { get; set; }
+    /// <summary>Why there is no preview, or why it is incomplete.</summary>
+    public string? PreviewNotice { get; set; }
+    /// <summary>The person who released a file the engine could not judge.</summary>
+    public Guid? ClearedById { get; set; }
     public required Guid UploadedById { get; init; }
+    public Zone Zone => Safety == Safety.Available ? ObjectStore.ZoneOf(Level!.Value) : Zone.Q;
+    public string PageKey(int number) => $"previews/{Id:n}/{number}.json";
     public DateTimeOffset CreatedAt { get; init; }
 }

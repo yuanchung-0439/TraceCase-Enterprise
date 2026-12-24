@@ -530,6 +530,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("chosen");
 
+                    b.Property<Guid?>("ClearedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cleared_by_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -553,6 +557,10 @@ namespace TraceCase.Core.Migrations
                     b.Property<string>("ObjectKey")
                         .HasColumnType("text")
                         .HasColumnName("object_key");
+
+                    b.Property<string>("PreviewNotice")
+                        .HasColumnType("text")
+                        .HasColumnName("preview_notice");
 
                     b.Property<int>("PreviewPages")
                         .HasColumnType("integer")
@@ -633,6 +641,10 @@ namespace TraceCase.Core.Migrations
                     b.Property<Guid>("VersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("version_id");
+
+                    b.Property<int>("Waits")
+                        .HasColumnType("integer")
+                        .HasColumnName("waits");
 
                     b.HasKey("Id")
                         .HasName("pk_jobs");

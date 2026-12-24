@@ -4,4 +4,5 @@ namespace TraceCase.Core;
 public static class Locks
 {
     public const long DepartmentTree = 1;
+    public const long CleanUp = 2;
 }

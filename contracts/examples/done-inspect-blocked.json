@@ -1,0 +1,14 @@
+{
+  "result": {
+    "verdict": "blocked",
+    "level": "L5",
+    "fields": {
+      "private_key": 1
+    },
+    "method": "text",
+    "antivirus": "clean",
+    "displayOnly": false,
+    "displayDigest": null,
+    "reason": "secret"
+  }
+}

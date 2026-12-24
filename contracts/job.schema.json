@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tracecase-job-1",
+  "title": "Work handed to the document engine, and its reports",
+  "$defs": {
+    "inspection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "level",
+        "fields",
+        "method",
+        "antivirus",
+        "displayOnly",
+        "displayDigest",
+        "reason"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "ok",
+            "opaque",
+            "blocked"
+          ]
+        },
+        "level": {
+          "enum": [
+            "L1",
+            "L2",
+            "L3",
+            "L4",
+            "L5"
+          ]
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "method": {
+          "type": "string"
+        },
+        "antivirus": {
+          "enum": [
+            "off",
+            "clean",
+            "infected"
+          ]
+        },
+        "displayOnly": {
+          "type": "boolean"
+        },
+        "displayDigest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "secret",
+            "restricted",
+            "malware",
+            "unreadable",
+            null
+          ]
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "schema",
+        "lease",
+        "input",
+        "policy",
+        "scan"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "enum": [
+            "inspect",
+            "preview"
+          ]
+        },
+        "schema": {
+          "const": 1
+        },
+        "lease": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "sha256",
+            "size",
+            "name"
+          ],
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "revision",
+            "terms",
+            "threshold",
+            "hold",
+            "publicPrefix"
+          ],
+          "properties": {
+            "revision": {
+              "type": "integer"
+            },
+            "terms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "threshold": {
+              "type": "number"
+            },
+            "hold": {
+              "enum": [
+                "L1",
+                "L2",
+                "L3",
+                "L4",
+                "L5"
+              ]
+            },
+            "publicPrefix": {
+              "type": "string"
+            }
+          }
+        },
+        "scan": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/inspection"
+            }
+          ]
+        }
+      }
+    },
+    "done-inspect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result"
+      ],
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/inspection"
+        }
+      }
+    },
+    "done-preview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result"
+      ],
+      "properties": {
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pages",
+            "notice"
+          ],
+          "properties": {
+            "pages": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "notice": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "fail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "retry"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

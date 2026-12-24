@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -77,10 +78,25 @@ public sealed class TestClock : TimeProvider
     public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Offset;
 }
 
+/// <summary>The in-memory server has no ports, so a header stands in for the listener that took the call.</summary>
+sealed class PortFilter : IStartupFilter
+{
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+    {
+        app.Use((http, go) =>
+        {
+            http.Connection.LocalPort = int.Parse(http.Request.Headers["Test-Port"].FirstOrDefault() ?? "8080");
+            return go();
+        });
+        next(app);
+    };
+}
+
 public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
 {
     readonly string name = "t_" + Guid.NewGuid().ToString("n");
     readonly List<WebApplicationFactory<Program>> hosts = [];
+    protected const string EngineToken = "engine-token-for-tests";
     protected const string Password = "correct horse battery";
     static readonly string Hash = new PasswordHasher<Person>().HashPassword(null!, Password);
     protected TestClock Clock { get; } = new();
@@ -99,6 +115,9 @@ public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
             b.UseSetting("Logging:LogLevel:Default", "None");
             b.UseSetting("Logging:LogLevel:TraceCase.Api.FaultHandler", "Error");
             b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(Clock));
+            b.UseSetting("Engine:Token", EngineToken);
+            b.UseSetting("Runner:Enabled", "false"); // Tests run background steps themselves, one at a time.
+            b.ConfigureTestServices(s => s.AddTransient<IStartupFilter, PortFilter>());
             Configure(b);
         });
         hosts.Add(host);

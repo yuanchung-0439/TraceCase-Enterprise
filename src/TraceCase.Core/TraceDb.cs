@@ -103,6 +103,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         model.Entity<Job>(e =>
         {
             e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });
+            e.HasIndex(x => x.VersionId);
             e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
         });
     }
