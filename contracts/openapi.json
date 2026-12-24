@@ -1196,6 +1196,69 @@
         }
       }
     },
+    "/api/versions/{id}/signed": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadLink"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/approvals/{id}/retry": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/admin/seats/{id}/reassign": {
       "post": {
         "tags": [
@@ -1938,6 +2001,68 @@
           }
         }
       }
+    },
+    "/api/approvals/{id}/pages/{number}": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/diff": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiffView"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2018,7 +2143,10 @@
           "createdAt",
           "closedAt",
           "steps",
-          "actions"
+          "actions",
+          "companySignature",
+          "rendition",
+          "problem"
         ],
         "type": "object",
         "properties": {
@@ -2112,6 +2240,25 @@
             "items": {
               "type": "string"
             }
+          },
+          "companySignature": {
+            "type": "boolean"
+          },
+          "rendition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RenditionView"
+              }
+            ]
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2308,6 +2455,58 @@
           "revision": {
             "type": "integer",
             "format": "uint32"
+          }
+        }
+      },
+      "DiffChange": {
+        "required": [
+          "page",
+          "parts"
+        ],
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiffPart"
+            }
+          }
+        }
+      },
+      "DiffPart": {
+        "required": [
+          "kind",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "DiffView": {
+        "required": [
+          "changes",
+          "truncated"
+        ],
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiffChange"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },
@@ -3589,6 +3788,39 @@
           },
           "note": {
             "type": "string"
+          }
+        }
+      },
+      "RenditionView": {
+        "required": [
+          "pages",
+          "changes",
+          "signatures",
+          "signedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "changes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "signatures": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "signedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

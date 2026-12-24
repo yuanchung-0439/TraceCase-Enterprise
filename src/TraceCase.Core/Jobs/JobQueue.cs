@@ -12,8 +12,8 @@ public sealed class JobQueue(TraceDb db, Policy policy, TimeProvider clock)
     public const int MaxAttempts = 3;
 
     /// <summary>Joins the caller's unit of work, so a version never exists without its next step.</summary>
-    public void Add(JobKind kind, Guid versionId) =>
-        db.Jobs.Add(new() { Kind = kind, VersionId = versionId, AvailableAt = clock.GetUtcNow() });
+    public void Add(JobKind kind, Guid versionId, Guid? approvalId = null) =>
+        db.Jobs.Add(new() { Kind = kind, VersionId = versionId, ApprovalId = approvalId, AvailableAt = clock.GetUtcNow() });
 
     /// <summary>Null when nothing became ready within <paramref name="wait"/>.</summary>
     public async Task<Job?> Claim(JobKind[] kinds, TimeSpan wait, CancellationToken stop = default)

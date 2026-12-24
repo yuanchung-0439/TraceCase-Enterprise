@@ -4,6 +4,7 @@ using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -15,7 +16,7 @@ public sealed record SubmitInput(ApprovalKind Kind, Guid VersionId, string Reaso
 /// The only place that moves a case. Every change locks the document first, then the case, so two
 /// people acting at once are handled one after the other and each sees what the first one did.
 /// </summary>
-public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolver routes, IEnumerable<IApprovalOutcome> outcomes, Notifier notices, AuditLog audit, OrganizationCalendar calendar)
+public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolver routes, IEnumerable<IApprovalOutcome> outcomes, JobQueue jobs, Notifier notices, AuditLog audit, OrganizationCalendar calendar)
 {
     public static readonly TimeSpan ConfirmationLasts = TimeSpan.FromMinutes(5);
 
@@ -49,7 +50,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         foreach (var (step, order) in (await routes.Resolve(input.Kind, version.Document, LevelOf(version), actor, input.Amount)).Select((s, i) => (s, i + 1)))
             approval.Steps.Add(new()
             { Order = order, Name = step.Name, Mode = step.Mode, Duty = step.Duty, DueDays = step.DueDays, Seats = [.. step.People.Select(p => new Seat { PersonId = p })] });
-        await Enter(approval, 1);
+        if (approval.State == ApprovalState.Open) await Enter(approval, 1);
         db.Approvals.Add(approval);
         Log(actor, "submit", approval, version, new { kind = approval.Kind.ToString(), approval.Sha256, terms = approval.Terms, steps = approval.Steps.Select(s => new { s.Name, people = s.Seats.Select(x => x.PersonId) }) });
         await db.SaveChangesAsync();
@@ -83,14 +84,59 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (step.Complete)
         {
             if (approval.Steps.Any(s => s.Order == step.Order + 1)) await Enter(approval, step.Order + 1);
-            else
-            {
-                await outcome.Apply(approval, version);
-                (approval.State, approval.DueAt, approval.ClosedAt) = (ApprovalState.Done, null, calendar.Now);
-                notices.Tell(approval.RequesterId, NoticeKind.Finished, approval.Id);
-            }
+            else await Complete(approval, version);
         }
         Log(actor.Id, "approve", approval, version, new { step = step.Order, onBehalfOf = OnBehalf(seat, actor.Id), approval.Sha256, state = approval.State.ToString() });
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
+    /// <summary>For background work that already holds the document. Null when the case is no longer in this state.</summary>
+    internal async Task<Approval?> Working(Guid id, ApprovalState expected)
+    {
+        await db.Database.ExecuteSqlAsync($"select 1 from approvals where id = {id} for update");
+        return await Whole(db.Approvals.Where(a => a.Id == id && a.State == expected)).SingleOrDefaultAsync();
+    }
+
+    internal async Task Ready(Approval approval)
+    {
+        approval.State = ApprovalState.Open;
+        await Enter(approval, 1);
+    }
+
+    /// <summary>After the last approval, and again after the signature.</summary>
+    internal async Task Complete(Approval approval, Version version)
+    {
+        (approval.State, approval.DueAt) = (await Outcome(approval.Kind).Apply(approval, version), null);
+        if (approval.State != ApprovalState.Done) return;
+        approval.ClosedAt = calendar.Now;
+        notices.Tell(approval.RequesterId, NoticeKind.Finished, approval.Id);
+    }
+
+    internal async Task Refuse(Approval approval, Version version, string problem)
+    {
+        approval.Problem = problem;
+        await Close(approval, version, ApprovalState.Returned);
+        Log(null, "refuse", approval, version, new { problem });
+    }
+
+    internal async Task Fail(Approval approval, Version version, string problem, object? found = null)
+    {
+        (approval.State, approval.Problem, approval.StuckAt) = (ApprovalState.Failed, problem, calendar.Now);
+        foreach (var person in await notices.With(Duty.PlatformAdmin)) notices.Tell(person, NoticeKind.Stuck, approval.Id);
+        Log(null, "fail", approval, version, new { problem, found });
+    }
+
+    /// <summary>For administrators, once the cause is gone. Everybody's approval still counts.</summary>
+    public async Task Retry(Guid actor, Guid id)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var (approval, version) = await Load(actor, id);
+        if (approval.State != ApprovalState.Failed) throw Closed();
+        var signing = approval.Rendition is not null;
+        (approval.State, approval.Problem, approval.StuckAt) = (signing ? ApprovalState.Signing : ApprovalState.Preparing, null, null);
+        jobs.Add(signing ? JobKind.Seal : JobKind.Render, version.Id, approval.Id);
+        Log(actor, "retry", approval, version);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
@@ -175,7 +221,8 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     public async Task<IReadOnlyList<string>> Actions(Actor actor, Approval approval)
     {
         List<string> actions = [];
-        if (approval.RequesterId == actor.Id) return CanWithdraw(approval) ? ["withdraw"] : [];
+        if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.Add("retry");
+        if (approval.RequesterId == actor.Id) return CanWithdraw(approval) ? ["withdraw", .. actions] : actions;
         if (approval.State == ApprovalState.Open && await Waiting(actor.Id, approval) is not null) actions.AddRange(["approve", "return", "transfer", "add"]);
         if (actor.Duties.HasFlag(Duty.Records) && approval.Steps.Any(s => s.Seats.Any(x => CanReassign(approval, s, x)))) actions.Add("reassign");
         return actions;
@@ -196,7 +243,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     }
 
     internal static IQueryable<Approval> Whole(IQueryable<Approval> approvals) =>
-        approvals.Include(a => a.Steps.OrderBy(s => s.Order)).ThenInclude(s => s.Seats).ThenInclude(s => s.Decisions).AsSplitQuery();
+        approvals.Include(a => a.Rendition).Include(a => a.Steps.OrderBy(s => s.Order)).ThenInclude(s => s.Seats).ThenInclude(s => s.Decisions).AsSplitQuery();
 
     async Task<(Approval, Version)> Load(Guid actor, Guid id)
     {
@@ -264,7 +311,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         var decision = new Decision
         {
             SeatId = seat.Id, PersonId = actor, OnBehalfOfId = OnBehalf(seat, actor), Verdict = verdict, Round = step.Round,
-            Comment = comment, Sha256 = approval.Sha256, At = calendar.Now,
+            Comment = comment, Sha256 = approval.Rendition?.Sha256 ?? approval.Sha256, At = calendar.Now,
         };
         seat.Decisions.Add(decision);
         db.Decisions.Add(decision); // Its key is already set, so without this it would be taken for an existing row.
@@ -294,6 +341,6 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (state == ApprovalState.Returned) notices.Tell(approval.RequesterId, NoticeKind.Returned, approval.Id);
     }
 
-    void Log(Guid actor, string action, Approval approval, Version version, object? detail = null) =>
+    void Log(Guid? actor, string action, Approval approval, Version version, object? detail = null) =>
         audit.Append(new(actor, "approval." + action, "ok", version.Document.SpaceId, version.DocumentId, version.Id, new { approval = approval.Id, detail }));
 }

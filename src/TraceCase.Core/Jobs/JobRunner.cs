@@ -9,19 +9,20 @@ using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
 
 namespace TraceCase.Core.Jobs;
 
 /// <summary>The steps that move bytes without reading their meaning, so they stay in C#.</summary>
-public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outcome, ObjectStore objects, RequestInfo request,
+public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outcome, SealOutcome seals, ObjectStore objects, RequestInfo request,
     IServiceScopeFactory scopes, TimeProvider clock, ILogger<JobRunner> log)
 {
     /// <summary>False when nothing was ready.</summary>
     public async Task<bool> RunOne(CancellationToken stop)
     {
         if (await outcome.CloseAbandoned()) return true;
-        if (await jobs.Claim([JobKind.Finalize, JobKind.Release], TimeSpan.Zero, stop) is not { } claimed) return false;
+        if (await jobs.Claim([JobKind.Finalize, JobKind.Release, JobKind.Sign], TimeSpan.Zero, stop) is not { } claimed) return false;
         request.Id = "job:" + claimed.Id;
         var lease = claimed.Lease!.Value;
         using var lost = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -29,7 +30,8 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
         try
         {
             var version = (await jobs.Check(claimed.Id, lease)).Version;
-            if (claimed.Kind == JobKind.Finalize)
+            if (claimed.Kind == JobKind.Sign) await seals.Sign(claimed.Id, lease, lost.Token);
+            else if (claimed.Kind == JobKind.Finalize)
                 await outcome.Hashed(claimed.Id, lease, await Hash(Zone.Q, version.ObjectKey!, lost.Token));
             else
             {
@@ -54,7 +56,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
             log.LogError(e, "Job {Job} failed", claimed.Id);
             var outage = e is AmazonServiceException or HttpRequestException or IOException;
             await using var scope = scopes.CreateAsyncScope(); // This context may hold half-made changes.
-            await scope.ServiceProvider.GetRequiredService<InspectionOutcome>().Fail(claimed.Id, lease, outage ? InspectionOutcome.Outage : "error", true);
+            await scope.ServiceProvider.GetRequiredService<InspectionOutcome>().Fail(claimed.Id, lease, outage ? InspectionOutcome.Outage : (e as SealRefused)?.Code ?? "error", e is not SealRefused);
         }
         finally
         {

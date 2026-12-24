@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using TraceCase.Core;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
 
 namespace TraceCase.Api.Endpoints;
@@ -39,31 +41,48 @@ static class InternalEndpoints
             return next(call);
         });
 
-        jobs.MapPost("/claim", async (HttpContext http, JobQueue queue) =>
+        jobs.MapPost("/claim", async (HttpContext http, JobQueue queue, SealOutcome seals, IServiceScopeFactory scopes, ILogger<JobTicket> log) =>
         {
             var request = await Read<ClaimRequest>(http);
-            if (request.Kinds.Length == 0 || request.Kinds.Any(k => k is not ("inspect" or "preview")) || request.Wait is < 0 or > 30)
-                throw new Fault("bad_claim", "引擎只能領取 inspect 與 preview，等待時間為 0 到 30 秒。", 422);
-            var kinds = request.Kinds.Select(k => k == "inspect" ? JobKind.Inspect : JobKind.Preview).ToArray();
+            var kinds = Kinds.Where(k => request.Kinds.Contains(Name(k))).ToArray();
+            if (kinds.Length == 0 || kinds.Length != request.Kinds.Distinct().Count() || request.Wait is < 0 or > 30)
+                throw new Fault("bad_claim", $"引擎只能領取 {string.Join("、", Kinds.Select(Name))}，等待時間為 0 到 30 秒。", 422);
             if (await queue.Claim(kinds, TimeSpan.FromSeconds(request.Wait), http.RequestAborted) is not { } claimed) return Results.NoContent();
             var job = await queue.Check(claimed.Id, claimed.Lease!.Value);
             var policy = http.RequestServices.GetRequiredService<Policy>();
             // A preview follows the final level, which may be higher than what inspection found.
             var scan = job.Kind == JobKind.Preview ? job.Version.Findings?.Deserialize<InspectResult>(Contract.Json) : null;
-            return Results.Json(new JobTicket(job.Id, job.Kind.ToString().ToLowerInvariant(), Contract.Schema, job.Lease!.Value,
+            var ticket = new JobTicket(job.Id, Name(job.Kind), Contract.Schema, job.Lease!.Value,
                 new($"/internal/jobs/{job.Id}/input", job.Version.Sha256!, job.Version.Size, job.Version.Document.Name), policy.ForEngine(),
-                scan is null ? null : scan with { Level = job.Version.Level!.Value }, null, null, null), Contract.Json);
+                scan is null ? null : scan with { Level = job.Version.Level!.Value }, null, null, null);
+            if (job.ApprovalId is null) return Results.Json(ticket, Contract.Json);
+            try { return Results.Json(await seals.Ticket(job, ticket), Contract.Json); }
+            catch (Exception e) when (e is IOException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
+            {
+                // The certificate files cannot be read right now. Not the document's fault, so the case waits.
+                log.LogError(e, "Cannot prepare job {Job}", job.Id);
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<InspectionOutcome>().Fail(job.Id, job.Lease!.Value, InspectionOutcome.Outage, true);
+                return Results.NoContent();
+            }
         });
         jobs.MapPost("/{id:guid}/beat", async (Guid id, HttpContext http, JobQueue queue) =>
         {
             await queue.Beat(id, Lease(http));
             return Results.NoContent();
         });
-        jobs.MapPost("/{id:guid}/done", async (Guid id, HttpContext http, JobQueue queue, InspectionOutcome outcome) =>
+        jobs.MapPost("/{id:guid}/done", async (Guid id, HttpContext http, JobQueue queue, InspectionOutcome outcome, SealOutcome seals) =>
         {
             var lease = Lease(http);
-            if ((await queue.Check(id, lease)).Kind == JobKind.Preview) await outcome.Previewed(id, lease, (await Read<DoneReport<PreviewResult>>(http)).Result);
-            else await outcome.Apply(id, lease, (await Read<DoneReport<InspectResult>>(http)).Result);
+            async Task<T> Result<T>() => (await Read<DoneReport<T>>(http)).Result;
+            await ((await queue.Check(id, lease)).Kind switch
+            {
+                JobKind.Preview => outcome.Previewed(id, lease, await Result<PreviewResult>()),
+                JobKind.Render => seals.Rendered(id, lease, await Result<RenderResult>()),
+                JobKind.Seal => seals.SealPrepared(id, lease, await Result<SealResult>()),
+                JobKind.Verify => seals.Verified(id, lease, await Result<VerifyResult>()),
+                _ => outcome.Apply(id, lease, await Result<InspectResult>()),
+            });
             return Results.NoContent();
         });
         jobs.MapPost("/{id:guid}/fail", async (Guid id, HttpContext http, InspectionOutcome outcome) =>
@@ -73,13 +92,21 @@ static class InternalEndpoints
             await outcome.Fail(id, lease, report.Code, report.Retry);
             return Results.NoContent();
         });
-        jobs.MapGet("/{id:guid}/input", async (Guid id, HttpContext http, JobQueue queue, ObjectStore objects) =>
+        jobs.MapGet("/{id:guid}/{what:regex(^(input|previous)$)}", async (Guid id, string what, HttpContext http, JobQueue queue, SealOutcome seals, ObjectStore objects) =>
         {
-            var version = (await queue.Check(id, Lease(http))).Version;
+            var (zone, key) = await seals.Source(await queue.Check(id, Lease(http)), what == "previous");
             // Tells a lost file apart from storage that is down for a moment.
-            try { return Results.Stream(await objects.Open(version.Zone, version.ObjectKey!, http.RequestAborted)); }
+            try { return Results.Stream(await objects.Open(zone, key, http.RequestAborted)); }
             catch (ObjectMissing) { throw new Fault("object_missing", "儲存區找不到這個檔案。", 410); }
         });
+        jobs.MapPut("/{id:guid}/output/{name}", async (Guid id, string name, HttpContext http, JobQueue queue, ObjectStore objects) =>
+        {
+            var job = await queue.Check(id, Lease(http));
+            var (key, limit) = SealOutcome.Output(job, name);
+            if (http.Request.ContentLength is not { } size || size <= 0 || size > limit) throw new Fault("bad_output", "檔案太大，或沒有內容。", 413);
+            await objects.Write(job.Version.Zone, key, http.Request.Body, http.RequestAborted);
+            return Results.NoContent();
+        }).WithMetadata(new RequestSizeLimitAttribute(SealOutcome.PdfLimit));
         jobs.MapPut("/{id:guid}/parts/{number:int}", async (Guid id, int number, HttpContext http, JobQueue queue, ObjectStore objects) =>
         {
             var job = await queue.Check(id, Lease(http));
@@ -93,6 +120,9 @@ static class InternalEndpoints
             return Results.NoContent();
         });
     }
+
+    static readonly JobKind[] Kinds = [JobKind.Inspect, JobKind.Preview, JobKind.Render, JobKind.Seal, JobKind.Verify];
+    static string Name(JobKind kind) => kind.ToString().ToLowerInvariant();
 
     static Fault BadPart(int status) => new("bad_part", "預覽頁需為 8 MB 以內的 JSON，編號 1 到 100。", status);
 

@@ -2,7 +2,6 @@
 
 import asyncio
 import datetime
-import glob
 import hashlib
 import io
 import json
@@ -31,8 +30,9 @@ from pyhanko.pdf_utils import generic
 from pyhanko.sign import signers, timestamps
 from pyhanko_certvalidator.registry import SimpleCertificateStore
 
-from engine import font, office, render, sandbox, seal, worker
+from engine import office, render, sandbox, seal, worker
 from engine.errors import Unavailable
+import sign_font
 from test_engine import CONTRACTS, pdf, valid
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
@@ -43,35 +43,8 @@ def setUpModule():
     """The image carries one extracted face. Take the same step here, from whatever this machine has."""
     global FONT
     FONT = tempfile.TemporaryDirectory()
-    target = FONT.name + "/sign.otf"
-    for path, name in (
-        ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "Noto Sans CJK TC"),
-        ("/System/Library/Fonts/STHeiti Medium.ttc", "Heiti TC Medium"),
-    ):
-        if glob.glob(path):
-            font.extract(path, name, target)
-            shrink(target)
-            os.environ["TRACECASE_SIGN_FONT"] = target
-            return
-    raise RuntimeError("install fonts-noto-cjk")
-
-
-def shrink(path):
-    """Keep only what these tests write. Reading a whole Chinese font for every page takes seconds."""
-    from fontTools import subset
-
-    options = subset.Options(
-        ignore_missing_unicodes=True,
-        notdef_outline=True,
-        name_IDs=["*"],
-        name_languages=["*"],
-        name_legacy=True,
-    )
-    face = subset.load_font(path, options)
-    keep = subset.Subsetter(options)
-    keep.populate(text="".join(Path(p).read_text() for p in (__file__, seal.__file__)))
-    keep.subset(face)
-    subset.save_font(face, path, options)
+    os.environ["TRACECASE_SIGN_FONT"] = FONT.name + "/sign.otf"
+    sign_font.build(os.environ["TRACECASE_SIGN_FONT"])
 
 
 def tearDownModule():

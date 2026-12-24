@@ -4,6 +4,7 @@ using TraceCase.Core;
 using TraceCase.Core.Access;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Signing;
 
 namespace TraceCase.Api.Endpoints;
 
@@ -19,8 +20,14 @@ public sealed record StepView(int Order, string Name, StepMode Mode, IReadOnlyLi
 /// <summary>CanRead is false for people who only see the case, such as records staff.</summary>
 public sealed record ApprovalView(Guid Id, string Number, ApprovalKind Kind, ApprovalState State, Guid DocumentId, string DocumentName, Guid VersionId, int VersionNumber, string Sha256, bool CanRead,
     PersonRef Requester, string Reason, decimal? Amount, JsonElement? Terms, int CurrentStep, DateTimeOffset? DueAt, DateTimeOffset CreatedAt, DateTimeOffset? ClosedAt,
-    IReadOnlyList<StepView> Steps, IReadOnlyList<string> Actions);
+    IReadOnlyList<StepView> Steps, IReadOnlyList<string> Actions, bool CompanySignature, RenditionView? Rendition, string? Problem);
+/// <summary>Changes counts the differences from the version in force, or is null when there is none.</summary>
+public sealed record RenditionView(int Pages, int? Changes, int Signatures, DateTimeOffset? SignedAt);
 public sealed record Submitted(Guid Id);
+/// <summary>Written by the engine. Kind is same, removed or added.</summary>
+public sealed record DiffView(IReadOnlyList<DiffChange> Changes, bool Truncated);
+public sealed record DiffChange(int Page, IReadOnlyList<DiffPart> Parts);
+public sealed record DiffPart(string Kind, string Text);
 
 static class ApprovalEndpoints
 {
@@ -47,7 +54,8 @@ static class ApprovalEndpoints
                 [.. a.Steps.OrderBy(s => s.Order).Select(s => new StepView(s.Order, s.Name, s.Mode, [.. s.Seats.OrderBy(x => x.Id).Select(x =>
                     new SeatView(x.Id, names[x.PersonId], x.AddedById is { } by ? names[by] : null, x.ReplacedById is not null, s.Approved(x), ApprovalService.CanReassign(a, s, x),
                         [.. x.Decisions.OrderBy(d => d.At).Select(d => new DecisionView(names[d.PersonId], d.OnBehalfOfId is { } of ? names[of] : null, d.Verdict, d.Comment, d.At, d.Round == s.Round))]))]))],
-                await approvals.Actions(http.Actor(), a));
+                await approvals.Actions(http.Actor(), a), a.CompanySignature,
+                a.Rendition is { } r ? new(r.Pages, r.Changes, r.Signatures, r.SignedAt) : null, a.Problem);
         });
         cases.MapPost("/{id:guid}/approve", async (Guid id, ApproveInput input, ApprovalService approvals, HttpContext http) =>
         {
@@ -74,6 +82,21 @@ static class ApprovalEndpoints
             await approvals.AddSigner(http.PersonId(), id, input.PersonId);
             return Results.NoContent();
         });
+        cases.MapGet("/{id:guid}/pages/{number:int}", async (Guid id, int number, RenditionFiles files, HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Stream(await files.Page(http.PersonId(), id, number), "image/webp");
+        }).Produces(200, contentType: "image/webp");
+        cases.MapGet("/{id:guid}/diff", async (Guid id, RenditionFiles files, HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Stream(await files.Diff(http.PersonId(), id), "application/json");
+        }).Produces<DiffView>();
+        app.MapPost("/api/admin/approvals/{id:guid}/retry", async (Guid id, ApprovalService approvals, HttpContext http) =>
+        {
+            await approvals.Retry(http.PersonId(), id);
+            return Results.NoContent();
+        }).RequireDuty(Duty.PlatformAdmin);
         app.MapPost("/api/admin/seats/{id:guid}/reassign", async (Guid id, ReassignInput input, ApprovalService approvals, HttpContext http) =>
         {
             await approvals.Reassign(http.PersonId(), id, input.PersonId, input.Note);

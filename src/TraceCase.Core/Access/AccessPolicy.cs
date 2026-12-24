@@ -58,13 +58,13 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     /// <summary>Whether this person reads the document only because they are deciding about it now.</summary>
     public async Task<bool> OnlyDeciding(Guid personId, Guid documentId) => !await Placed(personId).AnyAsync(r => r.DocumentId == documentId);
 
-    /// <summary>Cases this person takes part in. Records staff see all of them, but not the files.</summary>
+    /// <summary>Cases this person takes part in. Records staff see all of them and administrators the failed ones, but not the files.</summary>
     public IQueryable<Approval> Cases(Guid personId)
     {
         var deciding = Deciding(personId);
         return db.Approvals.Where(a => a.RequesterId == personId || deciding.Any(d => d.Id == a.Id)
             || a.Steps.Any(s => s.Seats.Any(x => x.PersonId == personId || x.Decisions.Any(d => d.PersonId == personId)))
-            || db.People.Any(p => p.Id == personId && (p.Duties & Duty.Records) != 0));
+            || db.People.Any(p => p.Id == personId && ((p.Duties & Duty.Records) != 0 || a.State == ApprovalState.Failed && (p.Duties & Duty.PlatformAdmin) != 0)));
     }
 
     /// <summary>Cases whose current step this person belongs to, or stands in for today. It gives reading until the step ends.</summary>

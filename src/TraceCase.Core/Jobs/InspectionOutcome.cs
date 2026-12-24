@@ -4,13 +4,14 @@ using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
 
 namespace TraceCase.Core.Jobs;
 
 /// <summary>The only place that moves a version between safety states. The engine reports facts; this decides.</summary>
-public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, Policy policy, AuditLog audit, TimeProvider clock)
+public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, Policy policy, SealOutcome seals, AuditLog audit, TimeProvider clock)
 {
     public const string Outage = "dependency_unavailable";
 
@@ -47,7 +48,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
             job.Error = "policy_changed";
             jobs.Add(JobKind.Inspect, version.Id);
         }
-        else if (policy.RequireAntivirus && result.Antivirus == "off") Retry(job, Outage, true);
+        else if (policy.RequireAntivirus && result.Antivirus == "off") await Retry(job, Outage, true);
         else
         {
             job.State = JobState.Done;
@@ -133,7 +134,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
     public async Task Fail(Guid id, Guid lease, string code, bool retry)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
-        Retry(await jobs.Hold(id, lease), code, retry);
+        await Retry(await jobs.Hold(id, lease), code, retry);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
@@ -143,13 +144,13 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         if (await jobs.HoldAbandoned() is not { } job) return false;
-        Retry(job, "crash", false);
+        await Retry(job, "crash", false);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return true;
     }
 
-    void Retry(Job job, string code, bool retry)
+    async Task Retry(Job job, string code, bool retry)
     {
         var now = clock.GetUtcNow();
         job.Error = code.Length > 100 ? code[..100] : code;
@@ -170,6 +171,11 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         else
         {
             job.State = JobState.Failed;
+            if (job.ApprovalId is not null)
+            {
+                await seals.GaveUp(job);
+                return;
+            }
             if (job.Kind == JobKind.Preview)
             {
                 job.Version.PreviewNotice = "無法產生預覽。";

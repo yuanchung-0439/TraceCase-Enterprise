@@ -129,7 +129,7 @@ def fetch(client, job, source):
     """One small file, checked before anything reads it. Only this job's own address on the core is allowed."""
     if not source["url"].startswith("/internal/jobs/" + job["id"] + "/"):
         raise ValueError("url")
-    if source["size"] > render.MAX_BYTES:
+    if source["size"] > render.MAX_BYTES + (8 << 20):  # A signed file is a little larger.
         raise ValueError("size")
     with client.stream(
         "GET", source["url"], headers={"X-Lease": job["lease"]}
@@ -230,7 +230,7 @@ def run_one(client, kinds, wait=20):
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    kinds = os.getenv("TRACECASE_ENGINE_KINDS", "inspect,preview").split(",")
+    kinds = os.getenv("TRACECASE_ENGINE_KINDS", "inspect,preview,render,seal,verify").split(",")
     stopping = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stopping.set())

@@ -1452,6 +1452,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/versions/{id}/signed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DownloadInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DownloadLink"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/approvals/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/seats/{id}/reassign": {
         parameters: {
             query?: never;
@@ -2303,6 +2379,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/approvals/{id}/pages/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    number: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiffView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2352,6 +2501,9 @@ export interface components {
             closedAt: null | string;
             steps: components["schemas"]["StepView"][];
             actions: string[];
+            companySignature: boolean;
+            rendition: null | components["schemas"]["RenditionView"];
+            problem: null | string;
         };
         ApproveInput: {
             comment?: null | string;
@@ -2407,6 +2559,19 @@ export interface components {
             parentId: null | string;
             /** Format: uint32 */
             revision: number;
+        };
+        DiffChange: {
+            /** Format: int32 */
+            page: number;
+            parts: components["schemas"]["DiffPart"][];
+        };
+        DiffPart: {
+            kind: string;
+            text: string;
+        };
+        DiffView: {
+            changes: components["schemas"]["DiffChange"][];
+            truncated: boolean;
         };
         DirectoryView: {
             people: components["schemas"]["Colleague"][];
@@ -2730,6 +2895,16 @@ export interface components {
             /** Format: uuid */
             personId: string;
             note: string;
+        };
+        RenditionView: {
+            /** Format: int32 */
+            pages: number;
+            /** Format: int32 */
+            changes: null | number;
+            /** Format: int32 */
+            signatures: number;
+            /** Format: date-time */
+            signedAt: null | string;
         };
         ReturnInput: {
             comment: string;

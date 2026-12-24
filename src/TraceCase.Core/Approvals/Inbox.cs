@@ -32,7 +32,8 @@ public sealed class Inbox(TraceDb db, AccessPolicy access, OrganizationCalendar 
         {
             InboxView.Sent => db.Approvals.Where(a => a.RequesterId == me && a.ClosedAt == null),
             InboxView.Finished => db.Approvals.Where(a => a.RequesterId == me && a.ClosedAt != null || a.Steps.Any(s => s.Seats.Any(x => x.Decisions.Any(d => d.PersonId == me)))),
-            _ => actor.Duties.HasFlag(Duty.Records) ? Stuck() : throw new Fault("duty_required", "此功能需要對應的平台職責，請洽平台管理員。", 403),
+            _ => actor.Duties.HasFlag(Duty.Records) ? Stuck()
+                : actor.Duties.HasFlag(Duty.PlatformAdmin) ? db.Approvals.Where(a => a.State == ApprovalState.Failed) : throw new Fault("duty_required", "此功能需要對應的平台職責，請洽平台管理員。", 403),
         };
         if (before is not null) approvals = approvals.Where(a => a.Number < before);
         var numbers = await approvals.OrderByDescending(a => a.Number).Take(size + 1).Select(a => a.Number).ToListAsync();

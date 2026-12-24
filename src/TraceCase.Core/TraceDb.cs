@@ -11,6 +11,7 @@ using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core;
@@ -37,6 +38,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<Decision> Decisions => Set<Decision>();
+    public DbSet<Rendition> Renditions => Set<Rendition>();
     public DbSet<Route> Routes => Set<Route>();
     public DbSet<Notice> Notices => Set<Notice>();
     public DbSet<Delegation> Delegations => Set<Delegation>();
@@ -129,6 +131,13 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });
             e.HasIndex(x => x.VersionId);
             e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Rendition>(e =>
+        {
+            e.HasIndex(x => x.VersionId);
+            e.HasOne<Approval>().WithOne(x => x.Rendition).HasForeignKey<Rendition>(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<Approval>(e =>
         {

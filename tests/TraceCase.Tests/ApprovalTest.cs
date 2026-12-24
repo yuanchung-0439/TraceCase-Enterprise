@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Jobs;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Tests;
@@ -20,6 +21,8 @@ public abstract class ApprovalTest(Fixture fixture) : PipelineTest(fixture)
     {
         await base.InitializeAsync();
         await using var db = Db();
+        // Company signatures have their own tests. Here a case is done with its last approval.
+        await db.DocumentTypes.ExecuteUpdateAsync(t => t.SetProperty(x => x.Signature, SignatureLevel.S1));
         Notice = await db.DocumentTypes.SingleAsync(t => t.Name == "公告");
         Policy = await db.DocumentTypes.SingleAsync(t => t.Name == "制度");
     }
@@ -51,8 +54,19 @@ public abstract class ApprovalTest(Fixture fixture) : PipelineTest(fixture)
     protected async Task<HttpResponseMessage> TrySubmit(string who, Guid version, decimal? amount = null, object? terms = null) =>
         await (await As(who)).PostAsJsonAsync("/api/approvals", new { kind = "Publish", versionId = version, reason = "年度修訂", amount, terms });
 
-    protected async Task<Guid> Submit(string who, Guid version, decimal? amount = null, object? terms = null) =>
-        (await Json(await TrySubmit(who, version, amount, terms))).GetProperty("id").GetGuid();
+    protected async Task<Guid> Submit(string who, Guid version, decimal? amount = null, object? terms = null)
+    {
+        var id = (await Json(await TrySubmit(who, version, amount, terms))).GetProperty("id").GetGuid();
+        await Prepared();
+        return id;
+    }
+
+    /// <summary>The engine looks at the file before anyone is asked. Here it finds nothing it can turn into a PDF.</summary>
+    protected virtual async Task Prepared()
+    {
+        var engine = Engine(Main);
+        await Done(engine, (await Claim(engine, "render"))!, new RenderResult(0, 0, null, "no pdf"));
+    }
 
     protected async Task Confirm(string who) =>
         Assert.True((await (await As(who)).PostAsJsonAsync("/api/auth/confirm", new { password = Password })).IsSuccessStatusCode);

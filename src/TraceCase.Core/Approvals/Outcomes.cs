@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Jobs;
+using TraceCase.Core.Signing;
 using Version = TraceCase.Core.Documents.Version;
 
 namespace TraceCase.Core.Approvals;
@@ -15,15 +17,15 @@ public interface IApprovalOutcome
     Task Open(Approval approval, Version version, JsonElement? terms);
     /// <summary>Whether it still makes sense. Runs when submitting and before every approval.</summary>
     Task Check(Approval approval, Version version);
-    /// <summary>Runs together with the last approval.</summary>
-    Task Apply(Approval approval, Version version);
+    /// <summary>Runs together with the last approval. Anything but Done means that work is left, and it runs again afterwards.</summary>
+    Task<ApprovalState> Apply(Approval approval, Version version);
     /// <summary>Returned to the requester or withdrawn.</summary>
     Task Close(Approval approval, Version version);
 }
 
 public sealed record PublishTerms(DateOnly? EffectiveOn = null);
 
-public sealed class PublishOutcome(TraceDb db, AccessPolicy access, OrganizationCalendar calendar) : IApprovalOutcome
+public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, OrganizationCalendar calendar) : IApprovalOutcome
 {
     public ApprovalKind Kind => ApprovalKind.Publish;
 
@@ -35,6 +37,11 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, Organization
         var chosen = Read(terms, new PublishTerms());
         if (chosen.EffectiveOn < calendar.Today) throw new Fault("bad_terms", "生效日不可早於今天。", 422);
         approval.Terms = JsonSerializer.SerializeToDocument(chosen, JsonSerializerOptions.Web);
+        approval.CompanySignature = await db.DocumentTypes.AnyAsync(t => t.Id == document.TypeId && t.Signature == SignatureLevel.S2);
+        if (approval.CompanySignature && !keys.Ready) throw new Fault("signing_off", "這類文件需要公司簽章，但平台還沒有設定公司憑證。請洽平台管理員。", 422);
+        // Signers decide about a final PDF, so nobody is asked before it exists.
+        approval.State = ApprovalState.Preparing;
+        jobs.Add(JobKind.Render, version.Id, approval.Id);
         Lifecycle.Move(version, Stage.InReview);
         // Also changes the revision, so an edit that was already on its way is refused.
         document.UpdatedAt = calendar.Now;
@@ -46,12 +53,17 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, Organization
         return version.Safety == Safety.Available ? Task.CompletedTask : throw AccessPolicy.NotReady();
     }
 
-    public Task Apply(Approval approval, Version version)
+    public Task<ApprovalState> Apply(Approval approval, Version version)
     {
+        if (approval.CompanySignature && approval.Rendition!.SignedAt is null)
+        {
+            jobs.Add(JobKind.Seal, version.Id, approval.Id);
+            return Task.FromResult(ApprovalState.Signing);
+        }
         Lifecycle.Move(version, Stage.Approved);
         var chosen = approval.Terms!.Deserialize<PublishTerms>(JsonSerializerOptions.Web)!.EffectiveOn;
         version.EffectiveOn = chosen > calendar.Today ? chosen : calendar.Today;
-        return Task.CompletedTask;
+        return Task.FromResult(ApprovalState.Done);
     }
 
     public Task Close(Approval approval, Version version)

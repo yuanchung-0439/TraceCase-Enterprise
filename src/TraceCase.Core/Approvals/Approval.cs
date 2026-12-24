@@ -1,5 +1,6 @@
 using System.Text.Json;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Signing;
 
 namespace TraceCase.Core.Approvals;
 
@@ -26,6 +27,11 @@ public sealed class Approval
     /// <summary>What exactly is asked for. Each kind has its own fields.</summary>
     public JsonDocument? Terms { get; set; }
     public ApprovalState State { get; set; }
+    /// <summary>Fixed when it is submitted, so changing the document type later does not change open cases.</summary>
+    public bool CompanySignature { get; set; }
+    public Rendition? Rendition { get; set; }
+    /// <summary>Why it failed, as a code, or what the engine says about a file that cannot become a PDF.</summary>
+    public string? Problem { get; set; }
     public int CurrentStep { get; set; } = 1;
     public DateTimeOffset? DueAt { get; set; }
     /// <summary>What was already sent about the current step.</summary>
