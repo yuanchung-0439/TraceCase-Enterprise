@@ -56,10 +56,3 @@ static class AdminEndpoints
 
     static PersonView View(Person p) => new(p.Id, p.Login, p.Name, p.Active, AuthEndpoints.Split(p.Duties), p.Subject is not null, AuthEndpoints.Positions(p), p.Revision, p.Email);
 }
-
-static class Like
-{
-    /// <summary>A pattern that treats the user's % and _ as ordinary characters.</summary>
-    public static string Contains(string text) =>
-        "%" + text.Normalize().Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-}

@@ -34,6 +34,16 @@ def scan(name, body, policy=POLICY):
     return result
 
 
+def picture(text):
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (900, 200), "white")
+    ImageDraw.Draw(image).text((40, 50), text, "black", ImageFont.load_default(72))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
 def pdf(*texts):
     """A small text PDF, one page per string."""
     objects, kids = [], []
@@ -166,7 +176,7 @@ class Preview(unittest.TestCase):
         notices = []
         found = list(preview.pages(name, body, result, POLICY, notices.append))
         for page in found:
-            self.assertEqual({"mode", "text", "rows", "image", "notice"}, page.keys())
+            valid("part", page)
         return found, notices
 
     def test_sensitive_rows_are_masked(self):
@@ -196,6 +206,40 @@ class Preview(unittest.TestCase):
             found = list(preview.pages("a.docx", b"x", clean, POLICY, print))
         self.assertEqual(3, len(found))
         convert.assert_called_once()
+
+    def test_page_text_is_exactly_what_the_mask_left(self):
+        found, _ = self.pages("a.pdf", pdf("Budget for spring", "World"))
+        self.assertEqual(["Budget for spring", "World"], [p["search"].strip() for p in found])
+        found, _ = self.pages("說明.txt", "請聯絡 A123456789 處理採購".encode())
+        self.assertEqual(found[0]["text"], found[0]["search"])
+        self.assertIn("處理採購", found[0]["search"])
+        self.assertNotIn("A123456789", found[0]["search"])
+        found, _ = self.pages("清冊.csv", "姓名,身分證\n王小明,A123456789\n採購,1\n".encode())
+        self.assertIn("採購", found[0]["search"])
+        self.assertNotIn("A123456789", found[0]["search"])
+        found, _ = self.pages("scan.png", picture("INVOICE 2026"))
+        self.assertEqual("image", found[0]["mode"])
+        self.assertIn("INVOICE", found[0]["search"])
+
+    def test_words_across_two_text_pages_can_be_found(self):
+        found, _ = self.pages("a.txt", ("x" * 3498 + "採購管理辦法").encode())
+        self.assertEqual("採購", found[0]["text"][-2:])
+        self.assertIn("採購管理辦法", found[0]["search"])
+
+    def test_hidden_page_has_no_text(self):
+        clean = dict(level="L2", fields={}, displayOnly=False)
+        secret = Policy(revision=1, terms=("獵鷹計畫",))
+        with patch("engine.preview.inspect") as reader:
+            reader.return_value = dict(
+                evidence="獵鷹計畫\n", layer_length=5, image="data:x", pages=1
+            )
+            [page] = preview.pages("a.pdf", b"x", clean, secret, print)
+        self.assertEqual(("masked", ""), (page["mode"], page["search"]))
+        # A picture is only shown when it is clean. If its words suddenly are not, they stay out.
+        with patch("engine.preview.inspect") as reader:
+            reader.side_effect = [dict(image="data:x"), dict(text="獵鷹計畫")]
+            [page] = preview.pages("a.png", b"x", clean, secret, print)
+        self.assertEqual("", page["search"])
 
     def test_long_text_has_no_pages_but_says_why(self):
         found, notices = self.pages("a.txt", b"word " * 10000)
@@ -249,6 +293,7 @@ class Worker(unittest.TestCase):
     def test_a_preview_sends_pages_then_the_count(self):
         calls = self.run_job("姓名,薪資\n王小明,83210\n".encode(), "preview", name="薪資.csv")
         self.assertEqual(["1", "done"], [verb for verb, _ in calls])
+        valid("part", calls[0][1])
         valid("done-preview", calls[-1][1])
         self.assertEqual(1, calls[-1][1]["result"]["pages"])
 

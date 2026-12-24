@@ -64,7 +64,7 @@
 | 方案 | 本計畫 | 原因 |
 | --- | --- | --- |
 | 內文搜尋用 OpenSearch（第 4 節） | 先用 PostgreSQL | 權限與內容在同一個查詢判斷，不會出現索引和權限不同步。上述實測足夠起步，也少一套服務。文件超過 100 萬份或 P95 超過 500 ms 時再換 |
-| 向量搜尋（第 4 節） | 先不做，由任務 5 的 20 題測驗決定 | 關鍵字加上模型挑選可能已足夠。答對少於 16 題就加入向量，另寫計畫 |
+| 向量搜尋（第 4 節） | 先不做，由任務 5 的 20 題測驗決定 | 關鍵字加上模型挑選可能已足夠。答對少於 16 題就加入向量，另寫計畫。結果：不用模型 12 題，本機模型 15 題，等使用者決定 |
 | 問答由 Python 處理（第 5 節） | C# 直接呼叫模型 | 只送已遮罩的文字，不解析檔案。Python 仍負責從檔案取出並遮罩文字 |
 | 索引是獨立工作（第 5.3 節） | 併入預覽工作 | 文字與預覽來自同一次遮罩，兩者不會不一致，也不用解析兩次 |
 
@@ -223,7 +223,7 @@ Mail_and_audit_never_contain_the_comment();
   - `Hit(Guid DocumentId, string Name, string SpaceName, Level Level, int Version, int? Page, IReadOnlyList<Piece> Snippet)`，`Piece(string Text, bool Match)`
   - 端點：`GET /api/search`。指令 `reindex`：為尚無索引的現有版本重新排入預覽工作
 
-- [ ] **Step 1: 寫失敗測試**
+- [x] **Step 1: 寫失敗測試**
 
 ```csharp
 Finds_chinese_words_inside_a_sentence_and_names_the_page();
@@ -244,11 +244,11 @@ test_page_text_is_exactly_what_the_mask_left()             # 圖片頁、文字�
 test_hidden_page_has_no_text()
 ```
 
-- [ ] **Step 2: 執行並確認失敗**
-- [ ] **Step 3: 實作**。先以 `Terms @>` 縮小範圍，再以遮罩文字確認原詞存在。檔名相符的排在前面，其餘依更新時間。
-- [ ] **Step 4: 重測速度**：以正式的 `Visible` 與 `Shown` 查詢、20 萬份文件、100 萬個段落執行 100 次，P95 須低於 500 ms。未達成先檢查查詢計畫，仍未達成就停下來重新評估 OpenSearch。結果寫入 `docs/performance/search.json`。
-- [ ] **Step 5: 測試通過**，再執行 `scripts/test.sh`。
-- [ ] **Step 6: Commit** `feat(search): find documents by what they say, within what each person may read`
+- [x] **Step 2: 執行並確認失敗**
+- [x] **Step 3: 實作**。先以 `Terms @>` 縮小範圍，再以遮罩文字確認原詞存在。檔名相符的排在前面，其餘依更新時間。
+- [x] **Step 4: 重測速度**：以正式的 `Visible` 與 `Shown` 查詢、20 萬份文件、100 萬個段落執行 100 次，P95 須低於 500 ms。未達成先檢查查詢計畫，仍未達成就停下來重新評估 OpenSearch。結果寫入 `docs/performance/search.json`。
+- [x] **Step 5: 測試通過**，再執行 `scripts/test.sh`。
+- [x] **Step 6: Commit** `feat(search): find documents by what they say, within what each person may read`
 
 ### Task 5: 問文件
 
@@ -264,7 +264,7 @@ test_hidden_page_has_no_text()
   - `ModelClient.Pick(string question, IReadOnlyList<string> sentences): Task<int[]?>`。設定 `Model:Url`、`Model:Name`，未設定時直接摘錄
   - 端點：`POST /api/search/ask`
 
-- [ ] **Step 1: 寫失敗測試**
+- [x] **Step 1: 寫失敗測試**
 
 ```csharp
 Every_quote_is_copied_from_a_passage_this_person_may_read();
@@ -276,11 +276,11 @@ Nothing_relevant_says_so_instead_of_guessing();
 Question_text_is_not_logged_or_audited();
 ```
 
-- [ ] **Step 2: 執行並確認失敗**
-- [ ] **Step 3: 實作**。取任一詞相符、相符最多的 12 個段落，切成句子並編號，模型只能回傳編號。
-- [ ] **Step 4: 20 題測驗**：`tests/questions.json` 放虛構的制度文件與 20 個中文問題，其中 8 題刻意不用原文字詞。`scripts/ask_check.sh` 分別測摘錄與本機模型，正確句子出現在引文中才算答對。結果如實寫入 `docs/platform.md`。使用模型時答對少於 16 題，就向使用者提出加入向量搜尋。
-- [ ] **Step 5: 測試通過**，再執行 `scripts/test.sh`。
-- [ ] **Step 6: Commit** `feat(search): answer questions with quotes and their source`
+- [x] **Step 2: 執行並確認失敗**
+- [x] **Step 3: 實作**。取任一詞相符、相符最多的 12 個段落，切成句子並編號，模型只能回傳編號。
+- [x] **Step 4: 20 題測驗**：`tests/questions.json` 放虛構的制度文件與 20 個中文問題，其中 8 題刻意不用原文字詞。`scripts/ask_check.sh` 分別測摘錄與本機模型，正確句子出現在引文中才算答對。結果如實寫入 `docs/platform.md`。使用模型時答對少於 16 題，就向使用者提出加入向量搜尋。
+- [x] **Step 5: 測試通過**，再執行 `scripts/test.sh`。
+- [x] **Step 6: Commit** `feat(search): answer questions with quotes and their source`
 
 ### Task 6: 新畫面設計稿（需要使用者確認）
 

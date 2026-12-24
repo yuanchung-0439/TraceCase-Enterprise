@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Directory;
@@ -6,6 +7,13 @@ using TraceCase.Core.Documents;
 using Version = TraceCase.Core.Documents.Version;
 
 namespace TraceCase.Core.Access;
+
+/// <summary>The one version of a document that a person gets when they open it.</summary>
+public sealed class Shown
+{
+    public Guid DocumentId { get; init; }
+    public Guid VersionId { get; init; }
+}
 
 public enum DocAction { Read, Edit, Share, ShareOutsideSpace, Manage }
 
@@ -41,6 +49,42 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
                 || v.Safety == Safety.Available && (role >= SpaceRole.Editor || deciding.Any(a => a.VersionId == v.Id)
                     || placed.Any(r => r.DocumentId == document.Id)
                         && v.Number == (document.TypeId == null ? document.CurrentVersion : inForce.Max(x => (int?)x.Number)))));
+    }
+
+    /// <summary>
+    /// The version each document opens with: the newest one for editors, the one in force for readers of a controlled
+    /// document. Nothing when that version is not one <see cref="Versions"/> would give them.
+    /// </summary>
+    public IQueryable<Shown> Shown(Guid personId)
+    {
+        var inForce = db.Versions.Where(Lifecycle.InForce(calendar.Today));
+        var (placed, deciding) = (Placed(personId), Deciding(personId));
+        // Grouped first, so the database works out the places once and not again for every document.
+        var held =
+            from r in placed.GroupBy(r => r.DocumentId).Select(g => new { DocumentId = g.Key, Role = g.Max(r => r.Role) })
+            join d in Candidates(personId, false) on r.DocumentId equals d.Id
+            join v in db.Versions.Where(v => v.Safety == Safety.Available) on d.Id equals v.DocumentId
+            where d.TypeId == null || r.Role >= SpaceRole.Editor
+                ? v.Number == d.CurrentVersion
+                : v.Number == (inForce.Where(x => x.DocumentId == d.Id).Max(x => (int?)x.Number) ?? d.CurrentVersion)
+                    && (d.ResponsibleId == personId || v.UploadedById == personId || inForce.Any(x => x.Id == v.Id))
+            select new Shown { DocumentId = d.Id, VersionId = v.Id };
+        var asked =
+            from v in db.Versions.Where(v => v.Safety == Safety.Available && deciding.Any(a => a.VersionId == v.Id))
+            join d in Candidates(personId, false) on v.DocumentId equals d.Id
+            where !placed.Any(r => r.DocumentId == d.Id)
+                && v.Number == (d.TypeId == null ? d.CurrentVersion : inForce.Where(x => x.DocumentId == d.Id).Max(x => (int?)x.Number) ?? d.CurrentVersion)
+            select new Shown { DocumentId = d.Id, VersionId = v.Id };
+        return held.Concat(asked);
+    }
+
+    /// <summary>Pages were drawn for the level the version had. When the document was raised to L3 or above since, less may be shown.</summary>
+    public static readonly Expression<Func<Version, bool>> PreviewAllowed = v => v.Document.Level < Level.L3 || v.Level >= v.Document.Level;
+    static readonly Func<Version, bool> previewAllowed = PreviewAllowed.Compile();
+
+    public static void DemandPreview(Version version)
+    {
+        if (!previewAllowed(version)) throw new Fault("level_raised", "這份文件的分級已提高，舊版的預覽不再提供。請改看最新版本。", 403);
     }
 
     /// <summary>Versions of a controlled document whose day has come. The highest number is the one to read.</summary>

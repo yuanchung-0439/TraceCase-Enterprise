@@ -16,6 +16,7 @@ using TraceCase.Core.Documents;
 using TraceCase.Core.Editing;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Search;
 using TraceCase.Core.Sharing;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
@@ -48,6 +49,11 @@ builder.Services.AddScoped<CheckOutService>();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<DocumentTypes>();
 builder.Services.AddScoped<CommentService>();
+builder.Services.AddScoped<SearchService>();
+builder.Services.AddScoped<AnswerService>();
+builder.Services.AddSingleton<QuestionLimit>();
+// Document text goes to the configured address only, never through a proxy or to where a redirect points.
+builder.Services.AddHttpClient<ModelClient>(c => c.Timeout = TimeSpan.FromSeconds(20)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
 builder.Services.AddScoped<RouteResolver>();
 builder.Services.AddScoped<Routes>();
 builder.Services.AddScoped<Delegations>();
@@ -95,7 +101,7 @@ builder.AddOutside();
 if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
 
 var app = builder.Build();
-if (args is ["migrate"] or ["admin", "create", _])
+if (args is ["migrate"] or ["reindex"] or ["admin", "create", _])
 {
     await using var scope = app.Services.CreateAsyncScope();
     return await Commands.Run(args, scope.ServiceProvider);
@@ -138,6 +144,7 @@ app.MapUploads();
 app.MapDocuments();
 app.MapEditing();
 app.MapComments();
+app.MapSearch();
 app.MapDownloads();
 app.MapApprovals();
 app.MapExternal();

@@ -3,11 +3,12 @@ using Microsoft.EntityFrameworkCore;
 using TraceCase.Core;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Search;
 using TraceCase.Core.Storage;
 
 namespace TraceCase.Api;
 
-/// <summary>Maintenance commands: "migrate" and "admin create LOGIN".</summary>
+/// <summary>Maintenance commands: "migrate", "reindex" and "admin create LOGIN".</summary>
 static class Commands
 {
     public static async Task<int> Run(string[] args, IServiceProvider services)
@@ -19,6 +20,11 @@ static class Commands
             // Off by default: in production each bucket is created with its own key and policy.
             if (services.GetRequiredService<IConfiguration>().GetValue<bool>("Storage:CreateBuckets"))
                 await services.GetRequiredService<ObjectStore>().CreateBuckets();
+            return 0;
+        }
+        if (args is ["reindex"])
+        {
+            Console.Error.WriteLine($"已排入 {await services.GetRequiredService<SearchService>().Reindex()} 份檔案，引擎會在背景逐一建立搜尋資料。");
             return 0;
         }
         try

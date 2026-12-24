@@ -33,8 +33,8 @@ public sealed record TypeRef(Guid Id, string Name, SignatureLevel Signature);
 public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string SpaceName, Guid? FolderId, Level Level, int? CurrentVersion,
     PersonRef Responsible, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Revision, DownloadRule DownloadRule,
     IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions, TypeRef? Type, int? EffectiveVersion, string? PrimaryAction, CheckOutView? CheckOut);
-/// <summary>What the engine wrote for one page.</summary>
-public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice);
+/// <summary>What the engine wrote for one page. Search went to the index and is never sent to a browser.</summary>
+public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, string Search = "");
 public sealed record PageView(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, int Pages, string Watermark);
 public sealed record ReviewItem(Guid VersionId, string Name, int Number, string SpaceName, long Size, Level? Level, string? Reason, string UploadedBy,
     DateTimeOffset CreatedAt, bool Mine, string? Antivirus, string? Method);
@@ -93,9 +93,7 @@ static class DocumentEndpoints
             AuditLog audit, OrganizationCalendar calendar, HttpContext http) =>
         {
             var version = await access.DemandContent(http.PersonId(), id);
-            // Pages were drawn for the level this version had. From L3 on, less may be shown.
-            if (version.Document.Level >= Level.L3 && version.Level < version.Document.Level)
-                throw new Fault("level_raised", "這份文件的分級已提高，舊版的預覽不再提供。請改看最新版本。", 403);
+            AccessPolicy.DemandPreview(version);
             if (number < 1 || number > version.PreviewPages) throw new Fault("no_page", "找不到這一頁，或預覽還在產生中。", 404);
             await using var stored = await objects.Open(version.Zone, version.PageKey(number), http.RequestAborted);
             var page = (await JsonSerializer.DeserializeAsync<StoredPage>(stored, Contract.Json, http.RequestAborted))!;
@@ -206,8 +204,8 @@ static class DocumentEndpoints
                 db.DownloadPasses.Where(p => p.VersionId == v.Id && p.PersonId == me && p.UsedAt == null && p.Until > now).Max(p => (DateTimeOffset?)p.Until))).ToListAsync();
         var type = await db.DocumentTypes.Where(t => t.Id == d.TypeId).Select(t => new TypeRef(t.Id, t.Name, t.Signature)).SingleOrDefaultAsync();
         var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
-        // The page opens the current version, which for viewers of a controlled document is the one in force.
-        var current = type is not null && role < SpaceRole.Editor ? effective ?? d.CurrentVersion : d.CurrentVersion;
+        var opens = await access.Shown(me).Where(s => s.DocumentId == id).Select(s => (Guid?)s.VersionId).SingleOrDefaultAsync();
+        var current = versions.FirstOrDefault(v => v.Id == opens)?.Number ?? d.CurrentVersion;
         // A draft can be more sensitive than the document, which keeps the level of the version in force.
         var level = LevelRules.Highest(d.Level, versions.FirstOrDefault(v => v.Number == current)?.Level);
         return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, level, current,

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Design;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Npgsql;
 using TraceCase.Core.Access;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
@@ -13,6 +14,7 @@ using TraceCase.Core.Documents;
 using TraceCase.Core.Editing;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Search;
 using TraceCase.Core.Sharing;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
@@ -34,6 +36,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
     public DbSet<Documents.Version> Versions => Set<Documents.Version>();
+    public DbSet<Passage> Passages => Set<Passage>();
     public DbSet<Upload> Uploads => Set<Upload>();
     public DbSet<UploadPart> UploadParts => Set<UploadPart>();
     public DbSet<Comment> Comments => Set<Comment>();
@@ -126,6 +129,12 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.UploadedById);
             e.HasOne(x => x.Document).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Passage>(e =>
+        {
+            e.HasKey(x => new { x.VersionId, x.Page });
+            e.HasIndex(x => x.Terms).HasMethod("gin");
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<Upload>(e =>
         {
@@ -250,7 +259,8 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
 public static class TraceDbSetup
 {
     public static DbContextOptionsBuilder UseTraceCase(this DbContextOptionsBuilder options, string url) =>
-        options.UseNpgsql(url).UseSnakeCaseNamingConvention();
+        // Compiling a query costs 150 ms here and none of them runs long enough to win it back.
+        options.UseNpgsql(new NpgsqlConnectionStringBuilder(url) { Options = "-c jit=off" }.ConnectionString).UseSnakeCaseNamingConvention();
 
     public static DbContextOptionsBuilder<T> UseTraceCase<T>(this DbContextOptionsBuilder<T> options, string url)
         where T : DbContext

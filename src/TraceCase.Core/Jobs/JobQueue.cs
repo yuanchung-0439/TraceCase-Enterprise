@@ -30,7 +30,7 @@ public sealed class JobQueue(TraceDb db, Policy policy, TimeProvider clock)
                     select id from jobs
                     where kind = any({wanted}) and attempt < {MaxAttempts}
                         and (state = {(int)JobState.Waiting} and available_at <= {now} or state = {(int)JobState.Running} and lease_until <= {now})
-                    order by available_at limit 1 for update skip locked)
+                    order by kind = {(int)JobKind.Preview}, available_at limit 1 for update skip locked)
                 returning *
                 """).AsNoTracking().ToListAsync(stop)).SingleOrDefault();
             if (job is not null || Environment.TickCount64 >= deadline) return job;

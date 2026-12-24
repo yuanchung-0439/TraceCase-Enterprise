@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using TraceCase.Core;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Search;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
 
@@ -107,16 +108,23 @@ static class InternalEndpoints
             await objects.Write(job.Version.Zone, key, http.Request.Body, http.RequestAborted);
             return Results.NoContent();
         }).WithMetadata(new RequestSizeLimitAttribute(SealOutcome.PdfLimit));
-        jobs.MapPut("/{id:guid}/parts/{number:int}", async (Guid id, int number, HttpContext http, JobQueue queue, ObjectStore objects) =>
+        jobs.MapPut("/{id:guid}/parts/{number:int}", async (Guid id, int number, HttpContext http, JobQueue queue, ObjectStore objects, SearchService search) =>
         {
             var job = await queue.Check(id, Lease(http));
             if (job.Kind != JobKind.Preview || number is < 1 or > Core.Documents.Version.MaxPages) throw BadPart(422);
             if (http.Request.ContentLength is not (> 0 and <= PartLimit)) throw BadPart(413);
             http.Request.EnableBuffering(64 * 1024, PartLimit);
-            try { using var parsed = await JsonDocument.ParseAsync(http.Request.Body, cancellationToken: http.RequestAborted); }
-            catch (JsonException) { throw BadPart(422); }
+            var text = "";
+            try
+            {
+                using var parsed = await JsonDocument.ParseAsync(http.Request.Body, cancellationToken: http.RequestAborted);
+                if (parsed.RootElement.TryGetProperty("search", out var words)) text = words.GetString() ?? "";
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException) { throw BadPart(422); }
+            if (text.Length > Passage.Limit) throw BadPart(413);
             http.Request.Body.Position = 0;
             await objects.Write(job.Version.Zone, job.Version.PageKey(number), http.Request.Body, http.RequestAborted);
+            await search.Index(job.VersionId, number, text);
             return Results.NoContent();
         });
     }

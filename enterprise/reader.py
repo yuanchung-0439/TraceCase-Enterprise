@@ -34,6 +34,7 @@ def preview(name, body, scan, page, layout, policy, doc, version):
         if clean and (ext == "pdf" or office.configured()):
             visual = page_image(name, body, page, policy)
             if visual:
+                visual.pop("search", None)  # Only the new platform searches by content.
                 return visual
             notice = "此頁無法安全顯示原版面，已切換至文字模式。"
         elif not clean:

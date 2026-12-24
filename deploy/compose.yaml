@@ -46,6 +46,8 @@ x-server: &server
     External__BaseUrl: ${PUBLIC_URL:-}
     # Docker gives the entrance an address from these ranges.
     External__TrustedProxy: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+    Model__Url: ${MODEL_URL:-}
+    Model__Name: ${MODEL_NAME:-}
     Mail__Host: ${MAIL_HOST:-}
     Mail__Port: ${MAIL_PORT:-587}
     Mail__User: ${MAIL_USER:-}
@@ -58,6 +60,7 @@ services:
   postgres:
     restart: unless-stopped
     image: tracecase-platform-postgres:local
+    shm_size: 256m # Docker gives 64 MB, too little for parallel joins over a large library.
     build:
       context: ..
       dockerfile_inline: |

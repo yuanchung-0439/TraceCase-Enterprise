@@ -1698,6 +1698,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    q: string;
+                    spaceId?: string;
+                    typeId?: string;
+                    extension?: string;
+                    responsibleId?: string;
+                    from?: string;
+                    to?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SearchResult"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/search/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuestionInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Answer"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/versions/{id}/download": {
         parameters: {
             query?: never;
@@ -2943,6 +3026,12 @@ export interface components {
             name: string;
             managed: boolean;
         };
+        Answer: {
+            mode: components["schemas"]["AnswerMode"];
+            citations: components["schemas"]["Citation"][];
+        };
+        /** @enum {unknown} */
+        AnswerMode: "Model" | "Extract" | "Insufficient";
         /** @enum {unknown} */
         ApprovalKind: "Publish" | "Download" | "LowerLevel" | "External";
         /** @enum {unknown} */
@@ -2989,6 +3078,16 @@ export interface components {
             /** Format: date-time */
             until: string;
             mine: boolean;
+        };
+        Citation: {
+            /** Format: uuid */
+            documentId: string;
+            name: string;
+            /** Format: int32 */
+            version: number;
+            /** Format: int32 */
+            page: number;
+            quote: string;
         };
         CloseInput: {
             note: string;
@@ -3268,6 +3367,22 @@ export interface components {
             expiresAt: null | string;
             suspended: boolean;
         };
+        Hit: {
+            /** Format: uuid */
+            documentId: string;
+            name: string;
+            /** Format: uuid */
+            spaceId: string;
+            spaceName: string;
+            level: components["schemas"]["Level"];
+            /** Format: int32 */
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: int32 */
+            page: null | number;
+            snippet: components["schemas"]["Piece"][];
+        };
         InboxItem: {
             /** Format: uuid */
             id: string;
@@ -3440,6 +3555,10 @@ export interface components {
             revision: number;
             email: null | string;
         };
+        Piece: {
+            text: string;
+            match: boolean;
+        };
         PositionInput: {
             /** Format: uuid */
             departmentId: string;
@@ -3475,6 +3594,11 @@ export interface components {
         };
         /** @enum {unknown} */
         PrincipalKind: "Person" | "Department" | "DepartmentManagers";
+        QuestionInput: {
+            question: null | string;
+            /** Format: uuid */
+            documentId?: null | string;
+        };
         ReadInput: {
             ids?: null | string[];
         };
@@ -3570,6 +3694,12 @@ export interface components {
         };
         /** @enum {unknown} */
         Safety: "Checking" | "Available" | "NeedsReview" | "Blocked";
+        SearchResult: {
+            items: components["schemas"]["Hit"][];
+            next: null | string;
+            namesOnly: boolean;
+            skipped: string[];
+        };
         SeatView: {
             /** Format: uuid */
             id: string;

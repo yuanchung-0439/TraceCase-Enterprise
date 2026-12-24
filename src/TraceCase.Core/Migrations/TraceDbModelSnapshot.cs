@@ -1339,6 +1339,37 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("notices", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Search.Passage", b =>
+                {
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.Property<int>("Page")
+                        .HasColumnType("integer")
+                        .HasColumnName("page");
+
+                    b.PrimitiveCollection<string[]>("Terms")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("terms");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.HasKey("VersionId", "Page")
+                        .HasName("pk_passages");
+
+                    b.HasIndex("Terms")
+                        .HasDatabaseName("ix_passages_terms");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Terms"), "gin");
+
+                    b.ToTable("passages", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Sharing.ExternalLink", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1898,6 +1929,16 @@ namespace TraceCase.Core.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_notices_people_person_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Search.Passage", b =>
+                {
+                    b.HasOne("TraceCase.Core.Documents.Version", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_passages_versions_version_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Sharing.ExternalLink", b =>

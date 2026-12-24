@@ -460,6 +460,60 @@
           "type": "boolean"
         }
       }
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "text",
+        "rows",
+        "image",
+        "notice",
+        "search"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "page",
+            "image",
+            "text",
+            "table",
+            "masked"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "rows": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "search": {
+          "type": "string",
+          "description": "The words this page shows, for finding the document. Empty when the page is hidden."
+        }
+      }
     }
   }
 }
