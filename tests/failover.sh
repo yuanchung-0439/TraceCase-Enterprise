@@ -22,8 +22,8 @@ deploy/up.sh
 # Made by up.sh, for checking signatures here.
 export SIGNING_KEYS="$scratch/signing"
 export BASE_URL="http://127.0.0.1:$PLATFORM_PORT" EDITOR_URL="http://127.0.0.1:$EDITOR_PORT"
-# Some of them only: CHECKS="editor editor-load" tests/failover.sh
-for check in ${CHECKS:-failover editor spaces}; do
+# Some of them only: CHECKS="editor collaboration" tests/failover.sh
+for check in ${CHECKS:-failover editor spaces collaboration}; do
   ADMIN_LOGIN=$check ADMIN_PASSWORD=$(openssl rand -hex 12)
   export ADMIN_LOGIN ADMIN_PASSWORD
   echo "$ADMIN_PASSWORD" | deploy/up.sh run --rm -T migrate admin create "$check"
