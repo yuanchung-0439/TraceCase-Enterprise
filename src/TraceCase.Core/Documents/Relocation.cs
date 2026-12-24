@@ -51,6 +51,7 @@ public sealed class Relocation(TraceDb db, JobQueue jobs, ObjectStore objects, A
                     version.PreviewPages = 0;
                     jobs.Add(JobKind.Preview, version.Id);
                 }
+                current.Problem = null; // An outage is over.
                 await approvals.Complete(current, version);
             }
             await db.SaveChangesAsync(CancellationToken.None);

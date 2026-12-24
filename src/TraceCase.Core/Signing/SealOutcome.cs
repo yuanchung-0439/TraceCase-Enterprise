@@ -94,7 +94,11 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
         await using var tx = await db.Database.BeginTransactionAsync();
         var job = await jobs.Hold(id, lease);
         job.State = JobState.Done;
-        if (await approvals.Working(job.ApprovalId!.Value, expected) is { } approval) await change(approval, job.Version);
+        if (await approvals.Working(job.ApprovalId!.Value, expected) is { } approval)
+        {
+            approval.Problem = null; // An outage is over.
+            await change(approval, job.Version);
+        }
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }

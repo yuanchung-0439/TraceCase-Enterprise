@@ -36,13 +36,14 @@ jobs:
         run: BROWSER_CHANNEL=chrome node tests/approvals.cjs
   failover:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils libnss3-tools
       - name: Start two servers, stop them in turn, and walk through the platform again
         run: BROWSER_CHANNEL=chrome tests/failover.sh
   windows-launcher:

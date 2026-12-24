@@ -227,6 +227,8 @@ exports.client = async (origin, login, password) => {
     return answer.length ? JSON.parse(answer) : null;
   };
   call.raw = send;
+  /** For answers that never end. */
+  call.open = (url) => fetch(origin + url, { headers: { Cookie: cookie } });
   await call("POST", "/api/auth/login", { login, password });
   return call;
 };
@@ -285,4 +287,32 @@ exports.seed = async (origin, admin) => {
     people[key] = person;
   }
   return people;
+};
+
+/** Signs in with the temporary password, replaces it, and keeps the client as person.call. */
+exports.enter = async (origin, person) => {
+  person.call = await exports.client(origin, person.login, person.password);
+  const { password: current, next } = person;
+  await person.call("POST", "/api/auth/password", { current, next });
+  person.password = next;
+  return person;
+};
+
+/** One more person in a department made by seed. */
+exports.join = async (origin, root, people, login, name, space, duties) => {
+  const run = people.fin.space.split(" ")[1];
+  const person = { login: `${login}-${run}`, name: `${name} ${run}` };
+  Object.assign(person, { password: secret(), next: secret() });
+  const made = await root("POST", "/api/admin/people", {
+    login: person.login,
+    name: person.name,
+    password: person.password,
+    duties: duties ?? [],
+  });
+  const departments = await root("GET", "/api/admin/departments");
+  const departmentId = departments.find((d) => d.name === space).id;
+  const seat = { departmentId, kind: "Primary", from: "2020-01-01" };
+  const positions = `/api/admin/people/${made.id}/positions`;
+  await root("PUT", positions, [seat], made.revision);
+  return exports.enter(origin, person);
 };

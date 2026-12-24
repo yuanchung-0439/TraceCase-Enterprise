@@ -55,7 +55,7 @@ static class ApprovalEndpoints
                     new SeatView(x.Id, names[x.PersonId], x.AddedById is { } by ? names[by] : null, x.ReplacedById is not null, s.Approved(x), ApprovalService.CanReassign(a, s, x),
                         [.. x.Decisions.OrderBy(d => d.At).Select(d => new DecisionView(names[d.PersonId], d.OnBehalfOfId is { } of ? names[of] : null, d.Verdict, d.Comment, d.At, d.Round == s.Round))]))]))],
                 await approvals.Actions(http.Actor(), a), a.CompanySignature,
-                a.Rendition is { } r ? new(r.Pages, r.Changes, r.Signatures, r.SignedAt) : null, a.Problem);
+                a.Rendition is { } r ? new(r.Pages, r.Changes, r.Signatures, r.SignedAt) : null, ApprovalProblem.Text(a.Problem));
         });
         cases.MapPost("/{id:guid}/approve", async (Guid id, ApproveInput input, ApprovalService approvals, HttpContext http) =>
         {

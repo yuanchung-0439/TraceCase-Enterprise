@@ -76,6 +76,6 @@ public sealed class Inbox(TraceDb db, AccessPolicy access, OrganizationCalendar 
                 .Select(p => p.Name).FirstOrDefault(),
             Mine = a.Steps.Any(s => s.Order == a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && x.PersonId == me)),
         }).ToListAsync()).Select(r => new InboxItem(r.Case.Id, r.Case.Label(calendar), (InboxKind)r.Case.Kind, r.Document, r.Requester, r.Steps[r.Case.CurrentStep - 1],
-            r.Case.State, r.Case.DueAt, r.Case.CreatedAt, r.Mine ? null : r.For, r.Case.ClosedAt, r.Steps, r.Case.CurrentStep, r.Case.CompanySignature, r.Case.Problem))];
+            r.Case.State, r.Case.DueAt, r.Case.CreatedAt, r.Mine ? null : r.For, r.Case.ClosedAt, r.Steps, r.Case.CurrentStep, r.Case.CompanySignature, ApprovalProblem.Text(r.Case.Problem)))];
     }
 }

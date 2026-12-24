@@ -6,6 +6,8 @@ const { chromium } = require("playwright");
 const {
   client,
   close,
+  enter,
+  join,
   pdf,
   pdfsig,
   secret,
@@ -23,31 +25,9 @@ if (shots) mkdirSync(shots, { recursive: true });
   try {
     const { origin, admin, keys } = stack;
     const people = await seed(origin, admin);
-    const run = people.fin.space.split(" ")[1];
     const root = await client(origin, admin.login, admin.password);
-    const settle = async (person) => {
-      person.call = await client(origin, person.login, person.password);
-      const { password: current, next } = person;
-      await person.call("POST", "/api/auth/password", { current, next });
-      person.password = next;
-    };
-    const departments = await root("GET", "/api/admin/departments");
-    const hire = async (login, name, space, duties = []) => {
-      const person = { login: `${login}-${run}`, name: `${name} ${run}` };
-      Object.assign(person, { password: secret(), next: secret() });
-      const made = await root("POST", "/api/admin/people", {
-        login: person.login,
-        name: person.name,
-        password: person.password,
-        duties,
-      });
-      const departmentId = departments.find((d) => d.name === space).id;
-      const seat = { departmentId, kind: "Primary", from: "2020-01-01" };
-      const positions = `/api/admin/people/${made.id}/positions`;
-      await root("PUT", positions, [seat], made.revision);
-      await settle(person);
-      return person;
-    };
+    const settle = (person) => enter(origin, person);
+    const hire = (...about) => join(origin, root, people, ...about);
     const { fin, hr, ga } = people;
     await Promise.all([fin, hr, ga].map(settle));
     const writer = await hire("writer", "周雅婷", fin.space);

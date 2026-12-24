@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
@@ -162,6 +163,8 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
             job.Attempt--;
             job.AvailableAt = now + TimeSpan.FromSeconds(Math.Min(5 << Math.Min(job.Waits, 10), 300));
             job.Waits++;
+            await db.Approvals.Where(a => a.Id == job.ApprovalId && (a.State == ApprovalState.Preparing || a.State == ApprovalState.Signing))
+                .ExecuteUpdateAsync(a => a.SetProperty(x => x.Problem, Outage));
         }
         else if (retry && job.Attempt < JobQueue.MaxAttempts)
         {

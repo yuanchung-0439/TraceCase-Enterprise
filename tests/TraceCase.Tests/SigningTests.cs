@@ -131,16 +131,26 @@ public class SigningTests(Fixture fixture) : SigningTest(fixture)
             await RunInternal();
         }
         Assert.Equal((ApprovalState.Signing, 1, Stage.InReview), await Now(id));
+        Assert.Equal("dependency_unavailable", await Problem(id));
         line.Down = false;
         Clock.Offset += TimeSpan.FromMinutes(5);
         await RunInternal();
         await Verify();
         Assert.Equal((ApprovalState.Done, 1, Stage.Effective), await Now(id));
+        Assert.Null(await Problem(id));
         var files = await Fixture.Objects.List((await Version(version)).Zone, $"approvals/{id:n}/");
         Assert.Single(files, f => f.EndsWith("/signed.pdf", StringComparison.Ordinal));
         await using var db = Db();
         Assert.Equal(1, await db.AuditEvents.CountAsync(e => e.Action == "approval.sign"));
     }
+
+    [Theory]
+    [InlineData("dependency_unavailable", "平台暫時連不上需要的服務。")]
+    [InlineData("check_failed", "簽章沒有通過驗證。")]
+    [InlineData("anything_else", "處理時發生錯誤。")]
+    [InlineData("這份 PDF 設有密碼。", "這份 PDF 設有密碼。")]
+    [InlineData(null, null)]
+    public void People_read_a_sentence_instead_of_a_code(string? problem, string? shown) => Assert.Equal(shown, ApprovalProblem.Text(problem));
 
     [Fact]
     public async Task Server_lost_while_signing_is_taken_over()
