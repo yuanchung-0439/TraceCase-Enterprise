@@ -69,6 +69,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("kind");
 
+                    b.Property<bool>("MembersOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("members_only");
+
                     b.Property<Guid>("PrincipalId")
                         .HasColumnType("uuid")
                         .HasColumnName("principal_id");

@@ -76,7 +76,9 @@ static class InternalEndpoints
         jobs.MapGet("/{id:guid}/input", async (Guid id, HttpContext http, JobQueue queue, ObjectStore objects) =>
         {
             var version = (await queue.Check(id, Lease(http))).Version;
-            return Results.Stream(await objects.Open(version.Zone, version.ObjectKey!, http.RequestAborted));
+            // Tells a lost file apart from storage that is down for a moment.
+            try { return Results.Stream(await objects.Open(version.Zone, version.ObjectKey!, http.RequestAborted)); }
+            catch (ObjectMissing) { throw new Fault("object_missing", "儲存區找不到這個檔案。", 410); }
         });
         jobs.MapPut("/{id:guid}/parts/{number:int}", async (Guid id, int number, HttpContext http, JobQueue queue, ObjectStore objects) =>
         {

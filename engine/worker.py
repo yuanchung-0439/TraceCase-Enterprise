@@ -79,8 +79,15 @@ def connect(url, token, transport=None):
 
 def call(client, method, path, lease, **options):
     response = client.request(method, path, headers={"X-Lease": lease}, **options)
+    check(response)
+
+
+def check(response):
+    """The core or its storage being down says nothing about the file."""
     if response.status_code == 409:
         raise LeaseLost()
+    if response.status_code >= 500:
+        raise Unavailable("core")
     response.raise_for_status()
 
 
@@ -88,9 +95,7 @@ def inspect_job(client, job, policy):
     source = job["input"]
     headers = {"X-Lease": job["lease"]}
     with client.stream("GET", source["url"], headers=headers) as response:
-        if response.status_code == 409:
-            raise LeaseLost()
-        response.raise_for_status()
+        check(response)
         chunks = response.iter_bytes(1 << 20)
         if source["size"] <= LIMIT:
             file = Verified(chunks, source["sha256"])
@@ -108,9 +113,7 @@ def preview_job(client, job, policy, path):
         return dict(pages=0, notice=preview.TOO_LONG)
     headers = {"X-Lease": job["lease"]}
     with client.stream("GET", source["url"], headers=headers) as response:
-        if response.status_code == 409:
-            raise LeaseLost()
-        response.raise_for_status()
+        check(response)
         body = Verified(response.iter_bytes(1 << 20), source["sha256"]).read()
     notices = []
     count = 0
@@ -138,7 +141,7 @@ def run_one(client, kinds, wait=20):
                 call(client, "POST", path + "/beat", lease, json={})
             except LeaseLost:
                 return
-            except httpx.HTTPError:
+            except (httpx.HTTPError, Unavailable):
                 log.warning("job %s: heartbeat failed", job["id"])
 
     beating = threading.Thread(target=beat, daemon=True)
@@ -157,6 +160,9 @@ def run_one(client, kinds, wait=20):
         return True
     except Unavailable as error:
         log.warning("job %s: %s is unavailable", job["id"], error)
+        report = "/fail", dict(code="dependency_unavailable", retry=True)
+    except httpx.TransportError as error:
+        log.warning("job %s: core is unavailable: %s", job["id"], type(error).__name__)
         report = "/fail", dict(code="dependency_unavailable", retry=True)
     except Checksum:
         log.error("job %s: checksum mismatch", job["id"])
@@ -187,7 +193,7 @@ def main():
         while not stopping.is_set():
             try:
                 run_one(client, kinds)
-            except httpx.HTTPError as error:
+            except (httpx.HTTPError, Unavailable) as error:
                 log.warning("core is unavailable: %s", type(error).__name__)
                 stopping.wait(3)
 

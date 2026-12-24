@@ -33,12 +33,12 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
             && (v.UploadedById == personId || document.ResponsibleId == personId
                 || v.Safety == Safety.Available && (role >= SpaceRole.Editor || v.Number == document.CurrentVersion)));
 
-    /// <summary>A version whose content this person may open now.</summary>
+    /// <summary>A version whose content this person may open now. Never tracked, so a repeated check sees new facts.</summary>
     public async Task<Version> DemandContent(Guid personId, Guid versionId)
     {
-        var document = await db.Documents.SingleOrDefaultAsync(d => db.Versions.Any(v => v.Id == versionId && v.DocumentId == d.Id)) ?? throw Missing();
+        var document = await db.Documents.AsNoTracking().SingleOrDefaultAsync(d => db.Versions.Any(v => v.Id == versionId && v.DocumentId == d.Id)) ?? throw Missing();
         var role = await RoleOn(personId, document.Id) ?? throw Missing();
-        var version = await Versions(personId, document, role).Include(v => v.Document).SingleOrDefaultAsync(v => v.Id == versionId) ?? throw Missing();
+        var version = await Versions(personId, document, role).AsNoTracking().Include(v => v.Document).SingleOrDefaultAsync(v => v.Id == versionId) ?? throw Missing();
         return version.Safety == Safety.Available ? version : throw NotReady();
     }
 
@@ -157,12 +157,19 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     }
 
     /// <summary>Same rule as <see cref="RoleIn"/> for the document's place, plus its own shares.</summary>
-    IQueryable<Reach> Reaches(Guid personId) =>
-        from d in db.Documents
-        from g in Held(personId)
-        where g.DocumentId == d.Id
-            || g.SpaceId == d.SpaceId && g.DocumentId == null
+    IQueryable<Reach> Reaches(Guid personId)
+    {
+        var places =
+            from d in db.Documents
+            from g in Held(personId)
+            where g.SpaceId == d.SpaceId && g.DocumentId == null
                 && (g.FolderId == db.Folders.Where(f => f.Id == d.FolderId).Select(f => f.AccessRootId).FirstOrDefault()
                     || g.FolderId == null && g.Role == SpaceRole.Manager)
-        select new Reach { DocumentId = d.Id, Role = g.Role };
+            select new Reach { DocumentId = d.Id, Role = g.Role };
+        var shares =
+            from g in Held(personId)
+            where g.DocumentId != null && (!g.MembersOnly || places.Any(p => p.DocumentId == g.DocumentId))
+            select new Reach { DocumentId = g.DocumentId!.Value, Role = g.Role };
+        return places.Concat(shares);
+    }
 }

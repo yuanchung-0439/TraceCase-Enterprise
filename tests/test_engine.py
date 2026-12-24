@@ -122,6 +122,13 @@ class Assess(unittest.TestCase):
         result = scan("發票.pdf", b"MZ this is a program")
         self.assertEqual(("blocked", "unreadable"), (result["verdict"], result["reason"]))
 
+    def test_text_that_resembles_another_text_format_is_still_text(self):
+        for name, body in (
+            ("a.txt", b"From: a@example.com\nSubject: x\nDate: Thu, 1 Jan 2026\n\nhi"),
+            ("a.xml", b'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>'),
+        ):
+            self.assertNotEqual("blocked", scan(name, body)["verdict"], name)
+
     def test_what_the_engine_cannot_read_goes_to_a_person(self):
         damaged = pdf("hello")[:200]
         for name, body in [
@@ -196,11 +203,18 @@ class Preview(unittest.TestCase):
         found, _ = self.pages("a.txt", b"word " * 1500)
         self.assertEqual(3, len(found))
 
+    def test_a_long_table_says_that_rows_are_missing(self):
+        rows = "".join(f"{i},a\n" for i in range(5000)).encode()
+        found, notices = self.pages("a.csv", rows)
+        self.assertEqual((100, 1), (len(found), len(notices)))
+
 
 class Worker(unittest.TestCase):
     """Runs the real client against a stand-in for the C# API."""
 
-    def run_job(self, body=b"hello", kind="inspect", sha=None, name="a.txt", beat=30):
+    def run_job(
+        self, body=b"hello", kind="inspect", sha=None, name="a.txt", beat=30, down=()
+    ):
         ticket = json.loads((CONTRACTS / f"examples/claim-{kind}.json").read_text())
         ticket["input"].update(
             sha256=sha or hashlib.sha256(body).hexdigest(), size=len(body), name=name
@@ -214,6 +228,8 @@ class Worker(unittest.TestCase):
             if verb == "claim":
                 return httpx.Response(200, json=ticket)
             self.assertEqual(ticket["lease"], request.headers["X-Lease"])
+            if verb in down:
+                return httpx.Response(down[verb])
             if verb == "input":
                 return httpx.Response(200, content=body)
             calls.append((verb, json.loads(request.content or "null")))
@@ -249,6 +265,16 @@ class Worker(unittest.TestCase):
         valid("fail", report)
         self.assertEqual({"code": "dependency_unavailable", "retry": True}, report)
         self.assertEqual("fail", verb)
+
+    def test_a_storage_outage_is_not_the_files_fault(self):
+        [(_, report)] = self.run_job(down={"input": 500})
+        self.assertEqual("dependency_unavailable", report["code"])
+        body = "姓名,薪資\n王小明,83210\n".encode()
+        calls = self.run_job(body, "preview", name="薪資.csv", down={"1": 503})
+        self.assertEqual("dependency_unavailable", calls[-1][1]["code"])
+        # The core answered and the file is gone. Waiting would not bring it back.
+        [(_, report)] = self.run_job(down={"input": 410})
+        self.assertEqual("HTTPStatusError", report["code"])
 
     def test_a_slow_job_keeps_its_lease(self):
         def slow(*_, **__):

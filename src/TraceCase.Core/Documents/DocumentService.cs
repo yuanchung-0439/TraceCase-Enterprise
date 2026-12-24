@@ -74,15 +74,18 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
         var document = await access.Demand(actor, id, DocAction.Share);
         if (document.CurrentVersion is null) throw AccessPolicy.NotReady();
         if (input.Role == SpaceRole.Manager) throw new Fault("share_role", "分享只能給予檢視或編輯權限。", 422);
+        if (input.Kind == PrincipalKind.Person && input.PrincipalId == actor) throw new Fault("self_share", "你已經可以使用這份文件，不需要分享給自己。", 403);
         await spaces.Principal(input.Kind, input.PrincipalId);
         spaces.CheckExpiry(input.ExpiresAt);
-        if (await access.RoleOn(actor, id) != SpaceRole.Manager && !await access.Reaches(input.Kind, input.PrincipalId, document.SpaceId, document.FolderId))
+        var manages = await access.RoleOn(actor, id) == SpaceRole.Manager;
+        if (!manages && !await access.Reaches(input.Kind, input.PrincipalId, document.SpaceId, document.FolderId))
             throw new Fault("share_outside_space", "對方目前看不到這個位置的文件，請由空間管理者分享。", 403);
 
         var grant = await db.Grants.SingleOrDefaultAsync(g => g.DocumentId == id && g.Kind == input.Kind && g.PrincipalId == input.PrincipalId);
         if (grant is { SuspendedAt: not null }) throw new Fault("share_suspended", "這項分享因文件分級提高而暫停，請由文件責任人確認後恢復。");
         if (grant is null) db.Grants.Add(grant = new() { SpaceId = document.SpaceId, DocumentId = id, Kind = input.Kind, PrincipalId = input.PrincipalId, Role = input.Role });
-        (grant.Role, grant.ExpiresAt) = (input.Role, input.ExpiresAt?.ToUniversalTime());
+        // Only a manager's decision may outlive the other person's membership.
+        (grant.Role, grant.ExpiresAt, grant.MembersOnly) = (input.Role, input.ExpiresAt?.ToUniversalTime(), !manages);
         Log(actor, "share.set", document, SpaceService.Describe(grant));
         await db.SaveChangesAsync();
         await tx.CommitAsync();

@@ -150,6 +150,8 @@ public sealed class SpaceService(TraceDb db, AccessPolicy access, AuditLog audit
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         await Lock(grant.SpaceId);
+        await db.Entry(grant).ReloadAsync(); // Someone may have changed the role while this waited.
+        if (db.Entry(grant).State == EntityState.Detached) throw AccessPolicy.Missing();
         db.Grants.Remove(grant);
         audit.Append(new(actor.Id, "grant.remove", "ok", grant.SpaceId, grant.DocumentId, Detail: Describe(grant)));
         await db.SaveChangesAsync();
@@ -162,16 +164,24 @@ public sealed class SpaceService(TraceDb db, AccessPolicy access, AuditLog audit
         if (at <= calendar.Now) throw new Fault("expired", "到期時間必須晚於現在。", 422);
     }
 
-    /// <summary>Checked after the change, inside its transaction, so every way of losing the last manager is covered.</summary>
+    /// <summary>
+    /// Checked after a change to members, inside its transaction. Someone leaving the company must never wait
+    /// for this, so an account or position can still end the last one. Administrators see those spaces listed.
+    /// </summary>
     async Task DemandManager(Guid spaceId)
     {
+        if (!await Managed().AnyAsync(s => s == spaceId)) throw new Fault("last_manager", "空間至少要有一位在職且沒有期限的管理者，請先指派其他人。");
+    }
+
+    /// <summary>Spaces with a manager who is active and has no end date.</summary>
+    public IQueryable<Guid> Managed()
+    {
         var today = calendar.Today;
-        var managed = await db.Grants.AnyAsync(g => g.SpaceId == spaceId && g.FolderId == null && g.DocumentId == null
+        return db.Grants.Where(g => g.FolderId == null && g.DocumentId == null
             && g.Role == SpaceRole.Manager && g.ExpiresAt == null
             && (g.Kind == PrincipalKind.Person && db.People.Any(p => p.Id == g.PrincipalId && p.Active)
                 || g.Kind == PrincipalKind.DepartmentManagers && db.Positions.Any(p => p.DepartmentId == g.PrincipalId && p.IsManager
-                    && p.From <= today && (p.To == null || p.To >= today) && db.People.Any(x => x.Id == p.PersonId && x.Active))));
-        if (!managed) throw new Fault("last_manager", "空間至少要有一位在職且沒有期限的管理者，請先指派其他人。");
+                    && p.From <= today && (p.To == null || p.To >= today) && db.People.Any(x => x.Id == p.PersonId && x.Active)))).Select(g => g.SpaceId);
     }
 
     public async Task<string> Principal(PrincipalKind kind, Guid id) =>

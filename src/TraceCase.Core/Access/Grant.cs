@@ -17,4 +17,6 @@ public sealed class Grant
     public required SpaceRole Role { get; set; }
     public DateTimeOffset? ExpiresAt { get; set; }
     public DateTimeOffset? SuspendedAt { get; set; }
+    /// <summary>An editor's share. It works only while the person can still read the document's place.</summary>
+    public bool MembersOnly { get; set; }
 }

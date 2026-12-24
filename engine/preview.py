@@ -12,7 +12,8 @@ from .media import IMAGES
 from .screen import PATTERNS, SECRETS, instruction, normalize
 
 TEXT_LIMIT = 48000
-TOO_LONG = "文件內容過長，無法產生預覽，請下載原檔查看。"
+MAX_PAGES = 100
+TOO_LONG = "文件內容過長，無法產生預覽。"
 
 
 def table_page(masked, ext, page):
@@ -93,7 +94,7 @@ def pages(name, body, scan, policy, notice):
         if image:
             yield part("image", image=image)
         else:
-            notice("無法產生圖片預覽，請下載原檔查看。")
+            notice("無法產生圖片預覽。")
         return
     if clean and ext in office.PAGED:
         shown = False
@@ -109,7 +110,7 @@ def pages(name, body, scan, policy, notice):
     else:
         text = inspect(name, body, extract=True).get("text")
     if not text:
-        return notice("無法產生預覽，請下載原檔查看。")
+        return notice("無法產生預覽。")
     if len(normalize(text)) > TEXT_LIMIT:
         return notice(TOO_LONG)
     try:
@@ -130,7 +131,9 @@ def pages(name, body, scan, policy, notice):
         return notice("內容受限制，不提供預覽。")
     if ext in ("csv", "tsv") and (first := table_page(masked, ext, 1)):
         yield part("table", rows=first["rows"])
-        for number in range(2, min(first["pages"], 100) + 1):
+        if first["pages"] > MAX_PAGES:
+            notice(f"表格過長，只顯示前 {MAX_PAGES} 頁。")
+        for number in range(2, min(first["pages"], MAX_PAGES) + 1):
             yield part("table", rows=table_page(masked, ext, number)["rows"])
         return
     for start in range(0, len(masked), 3500):
@@ -152,7 +155,7 @@ def layout(ext, body, policy):
         if page is None and number == 1:
             return
         if page is None:
-            yield part("masked", "此頁無法安全顯示，請下載原檔查看。")
+            yield part("masked", "此頁無法安全顯示。")
         else:
             total = page["pages"]
             yield part(

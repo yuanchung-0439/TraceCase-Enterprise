@@ -55,9 +55,14 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
             .Select(d => (Guid?)d.Id).SingleOrDefaultAsync();
         if (taken is not { } existing) return null;
         var visible = await access.Visible(actor).AnyAsync(d => d.Id == existing);
+        if (!visible && await Dead().AnyAsync(d => d.Id == existing)) return null;
         throw new Fault("name_exists", "這個位置已有同名文件。可以上傳為新版本，或改用其他檔名。")
         { Data = { ["documentId"] = visible ? existing : null } };
     }
+
+    /// <summary>Nothing in it was ever released or still can be, so it must not keep a name colleagues cannot see.</summary>
+    IQueryable<Document> Dead() => db.Documents.Where(d => d.DeletedAt == null && d.CurrentVersion == null
+        && !db.Versions.Any(v => v.DocumentId == d.Id && v.Safety != Safety.Blocked));
 
     public async Task<Upload> Find(Guid actor, Guid id) =>
         await db.Uploads.AsNoTracking().Include(u => u.Parts).SingleOrDefaultAsync(u => u.Id == id && u.OwnerId == actor) ?? throw AccessPolicy.Missing();
@@ -94,8 +99,19 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
 
         var now = clock.GetUtcNow();
         if (document is null)
+        {
+            // Its uploader finds it in the recycle bin.
+            var dead = await Dead().SingleOrDefaultAsync(d => d.SpaceId == upload.SpaceId && d.FolderId == upload.FolderId
+                && d.Name.ToLower() == upload.Name.ToLower());
+            if (dead is not null)
+            {
+                dead.DeletedAt = now;
+                audit.Append(new(actor, "document.delete", "ok", dead.SpaceId, dead.Id, Detail: new { reason = "blocked" }));
+                await db.SaveChangesAsync(); // The unique name must be free before the next row goes in.
+            }
             db.Documents.Add(document = new()
             { SpaceId = upload.SpaceId, FolderId = upload.FolderId, Name = upload.Name, ResponsibleId = actor, CreatedAt = now, UpdatedAt = now });
+        }
         document.UpdatedAt = now;
         var version = new Version
         {

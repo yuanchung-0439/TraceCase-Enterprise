@@ -76,6 +76,9 @@ static class DocumentEndpoints
             AuditLog audit, OrganizationCalendar calendar, HttpContext http) =>
         {
             var version = await access.DemandContent(http.PersonId(), id);
+            // Pages were drawn for the level this version had. From L3 on, less may be shown.
+            if (version.Document.Level >= Level.L3 && version.Level < version.Document.Level)
+                throw new Fault("level_raised", "這份文件的分級已提高，舊版的預覽不再提供。請改看最新版本。", 403);
             if (number < 1 || number > version.PreviewPages) throw new Fault("no_page", "找不到這一頁，或預覽還在產生中。", 404);
             await using var stored = await objects.Open(version.Zone, version.PageKey(number), http.RequestAborted);
             var page = (await JsonSerializer.DeserializeAsync<StoredPage>(stored, Contract.Json, http.RequestAborted))!;
@@ -113,8 +116,9 @@ static class DocumentEndpoints
 
         app.MapGet("/api/documents/{id:guid}/events", async (Guid id, TraceDb db, AccessPolicy access, HttpContext http) =>
         {
-            await access.Demand(http.PersonId(), id, DocAction.Edit);
-            return await Events(db, db.AuditEvents.Where(e => e.DocumentId == id), 200);
+            var document = await access.Demand(http.PersonId(), id, DocAction.Edit);
+            var versions = access.Versions(http.PersonId(), document, (await access.RoleOn(http.PersonId(), id))!.Value);
+            return await Events(db, db.AuditEvents.Where(e => e.DocumentId == id && (e.VersionId == null || versions.Any(v => v.Id == e.VersionId))), 200);
         });
         app.MapGet("/api/audit", async (TraceDb db, DateTimeOffset? from, DateTimeOffset? to, Guid? actor, string? cursor) =>
         {

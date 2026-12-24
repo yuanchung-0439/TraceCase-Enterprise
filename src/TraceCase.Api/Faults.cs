@@ -16,6 +16,8 @@ sealed class FaultHandler(ILogger<FaultHandler> log) : IExceptionHandler
             Fault f => f,
             BadHttpRequestException b => new Fault("bad_request", "請求格式或欄位內容不符，請檢查後再試。", b.StatusCode),
             DbUpdateConcurrencyException => new Fault("stale", "資料已被其他人更新，請重新整理後再修改。", 412),
+            DbUpdateException { InnerException: PostgresException { ConstraintName: "ux_documents_name" } } =>
+                new Fault("name_exists", "這個位置已有同名文件，請改用其他名稱或位置。"),
             DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } =>
                 new Fault("duplicate", "已有相同的帳號、代碼或名稱，請改用其他名稱。"),
             _ => null,

@@ -7,6 +7,7 @@ using TraceCase.Core.Spaces;
 namespace TraceCase.Api.Endpoints;
 
 /// <summary>Role is null for someone who was only given a folder inside the space.</summary>
+public sealed record AdminSpaceView(Guid Id, SpaceKind Kind, string Name, bool Managed);
 public sealed record SpaceView(Guid Id, SpaceKind Kind, string Name, SpaceRole? Role);
 public sealed record FolderView(Guid Id, Guid SpaceId, Guid? ParentId, string Name, bool Restricted, SpaceRole? Role, uint Revision);
 public sealed record GrantView(Guid Id, Guid? FolderId, PrincipalKind Kind, Guid PrincipalId, string PrincipalName, SpaceRole Role, DateTimeOffset? ExpiresAt, bool Suspended);
@@ -32,8 +33,12 @@ static class SpaceEndpoints
             var space = await spaces.Create(http.Actor(), input);
             return new SpaceView(space.Id, space.Kind, space.Name, await access.RoleIn(http.PersonId(), space.Id, null));
         });
-        app.MapGet("/api/admin/spaces", (TraceDb db) => db.Spaces.Where(s => s.Kind != SpaceKind.Personal)
-            .OrderBy(s => s.Kind).ThenBy(s => s.Name).Select(s => new SpaceView(s.Id, s.Kind, s.Name, null)).ToListAsync())
+        app.MapGet("/api/admin/spaces", (TraceDb db, SpaceService spaces) =>
+        {
+            var managed = spaces.Managed();
+            return db.Spaces.Where(s => s.Kind != SpaceKind.Personal).OrderBy(s => s.Kind).ThenBy(s => s.Name)
+                .Select(s => new AdminSpaceView(s.Id, s.Kind, s.Name, managed.Contains(s.Id))).ToListAsync();
+        })
             .RequireDuty(Duty.PlatformAdmin);
 
         app.MapGet("/api/spaces/{id:guid}/folders", async (Guid id, TraceDb db, AccessPolicy access, HttpContext http) =>

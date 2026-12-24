@@ -10,10 +10,11 @@ public sealed record PositionInput(Guid DepartmentId, PositionKind Kind, DateOnl
 
 public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, TimeProvider clock)
 {
-    public static string Text(string value, string label, int limit = 100)
+    public static string Text(string value, string label, int limit = 100, bool lines = false)
     {
         value = value.Normalize().Trim();
-        if (value.Length == 0 || value.Length > limit || value.Any(char.IsControl))
+        if (lines) value = value.ReplaceLineEndings("\n");
+        if (value.Length == 0 || value.Length > limit || value.Any(c => char.IsControl(c) && !(lines && c == '\n')))
             throw new Fault("bad_text", $"{label}需為 1 到 {limit} 個字，且不可含控制字元。", 422);
         return value;
     }

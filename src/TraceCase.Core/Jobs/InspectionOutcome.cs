@@ -108,7 +108,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
     /// <summary>A person decides about a file the engine could not judge.</summary>
     public async Task Reviewed(Guid reviewer, Guid versionId, bool approve, string note)
     {
-        note = Organization.Text(note, "查核說明", 500);
+        note = Organization.Text(note, "查核說明", 500, lines: true);
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlAsync($"select 1 from documents where id = (select document_id from versions where id = {versionId}) for update");
         var version = await db.Versions.Include(v => v.Document).SingleOrDefaultAsync(v => v.Id == versionId && v.Safety == Safety.NeedsReview)
@@ -172,7 +172,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
             job.State = JobState.Failed;
             if (job.Kind == JobKind.Preview)
             {
-                job.Version.PreviewNotice = "無法產生預覽，請下載原檔查看。";
+                job.Version.PreviewNotice = "無法產生預覽。";
                 return;
             }
             job.Version.Level ??= LevelRules.Final(job.Version.Chosen, Level.L4, Previous(job.Version));

@@ -362,7 +362,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SpaceView"][];
+                        "application/json": components["schemas"]["AdminSpaceView"][];
                     };
                 };
             };
@@ -1511,6 +1511,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminSpaceView: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["SpaceKind"];
+            name: string;
+            managed: boolean;
+        };
         Colleague: {
             /** Format: uuid */
             id: string;

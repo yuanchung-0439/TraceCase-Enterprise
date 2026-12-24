@@ -204,7 +204,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/SpaceView"
+                    "$ref": "#/components/schemas/AdminSpaceView"
                   }
                 }
               }
@@ -1298,6 +1298,30 @@
   },
   "components": {
     "schemas": {
+      "AdminSpaceView": {
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "managed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SpaceKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "managed": {
+            "type": "boolean"
+          }
+        }
+      },
       "Colleague": {
         "required": [
           "id",
