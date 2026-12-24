@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { request, type S } from "./api";
 import { PersonPicker, type Principal } from "./PersonPicker";
-import { endOfDay, Field, Loading, Problem, ROLES, text, useAction, useData, when } from "./ui";
+import { Avatar, endOfDay, Field, Loading, Problem, ROLES, text, useAction, useData, when } from "./ui";
 
 type Grant = S<"GrantView">;
 const KINDS: Record<Grant["kind"], string> = {
@@ -76,12 +76,15 @@ export function Members({
         <ul className="members">
           {data.map((g) => (
             <li key={g.id}>
+              <Avatar name={g.principalName} />
               <span>
-                {g.principalName}
-                {KINDS[g.kind]}
+                <strong>
+                  {g.principalName}
+                  {KINDS[g.kind]}
+                </strong>
                 <small>
                   可{ROLES[g.role]}
-                  {g.expiresAt && `，到 ${when(g.expiresAt)}`}
+                  {g.expiresAt && `，到 ${when(g.expiresAt, true)}`}
                 </small>
                 {g.suspended && <small className="problem">分級提高，已暫停。{responsible ? "請確認對方仍需要這份文件。" : "等待文件責任人確認。"}</small>}
               </span>

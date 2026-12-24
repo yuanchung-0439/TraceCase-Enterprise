@@ -1,12 +1,45 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Refusal, request, type S } from "../api";
-import { Field, Problem, text, useAction, useData } from "../ui";
+import { Field, FileMark, LevelMark, Problem, Rings, SafetyMark, text, useAction, useData } from "../ui";
 
 export const Brand = () => (
   <span className="brand">
     <img src="/icon.svg" alt="" width="28" height="28" />
     TraceCase
   </span>
+);
+
+/** The scene beside the form shows what waits inside. Its files are examples. */
+const Gate = ({ children }: { children: ReactNode }) => (
+  <div className="gate">
+    <div className="scene">
+      <Rings tones="jjajgjj" className="jade" />
+      <Brand />
+      <p>
+        各部門的文件，
+        <br />
+        都在這裡
+      </p>
+      <ul aria-hidden="true">
+        <li>
+          <FileMark name="差旅費管理辦法.docx" />
+          <strong>差旅費管理辦法.docx</strong>
+          <LevelMark level="L2" />
+        </li>
+        <li>
+          <FileMark name="新址平面圖.pdf" />
+          <strong>新址平面圖.pdf</strong>
+          <SafetyMark safety="Checking" />
+        </li>
+        <li>
+          <FileMark name="十二月費用彙總.xlsx" />
+          <strong>十二月費用彙總.xlsx</strong>
+          <LevelMark level="L3" />
+        </li>
+      </ul>
+    </div>
+    <main>{children}</main>
+  </div>
 );
 
 const EXTERNAL: Record<string, string> = {
@@ -18,15 +51,14 @@ export function Login({ onDone }: { onDone: () => void }) {
   const { busy, error, onSubmit } = useAction();
   const returned = new URLSearchParams(location.search).get("error");
   return (
-    <main className="gate">
+    <Gate>
       <form
         onSubmit={onSubmit(async (form) => {
           await request("POST", "/api/auth/login", { login: text(form, "login"), password: String(form.get("password")) });
           onDone();
         })}
       >
-        <Brand />
-        <h1>登入文件管理平台</h1>
+        <h1>登入</h1>
         {returned && (
           <p className="problem" role="alert">
             {EXTERNAL[returned] ?? "這個公司帳號尚未開通，請洽平台管理員。"}
@@ -37,6 +69,7 @@ export function Login({ onDone }: { onDone: () => void }) {
             使用公司帳號登入
           </a>
         )}
+        {options?.external && <p className="or">或使用平台帳號</p>}
         <Field label="帳號">
           <input name="login" autoComplete="username" required autoFocus />
         </Field>
@@ -48,7 +81,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           登入
         </button>
       </form>
-    </main>
+    </Gate>
   );
 }
 
@@ -56,7 +89,7 @@ export function NewPassword({ onDone }: { onDone: () => void }) {
   const { busy, error, onSubmit } = useAction();
   const [next, setNext] = useState("");
   return (
-    <main className="gate">
+    <Gate>
       <form
         onSubmit={onSubmit(async (form) => {
           if (form.get("again") !== next) throw new Refusal(0, "mismatch", "兩次輸入的新密碼不同，請重新輸入。");
@@ -64,7 +97,6 @@ export function NewPassword({ onDone }: { onDone: () => void }) {
           onDone();
         })}
       >
-        <Brand />
         <h1>設定自己的密碼</h1>
         <p>管理員配發的是臨時密碼。改成只有你知道的密碼後，就能開始使用。</p>
         <Field label="目前的臨時密碼">
@@ -78,9 +110,9 @@ export function NewPassword({ onDone }: { onDone: () => void }) {
         </Field>
         <Problem error={error} />
         <button className="primary" disabled={busy}>
-          設定新密碼
+          儲存並開始使用
         </button>
       </form>
-    </main>
+    </Gate>
   );
 }

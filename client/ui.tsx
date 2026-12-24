@@ -1,16 +1,5 @@
-import {
-  type AnchorHTMLAttributes,
-  type FormEvent,
-  type ReactElement,
-  type ReactNode,
-  cloneElement,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type AnchorHTMLAttributes, type FormEvent, type ReactElement, type ReactNode, cloneElement, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { BookOpen, Briefcase, Building2, Check, Clock3, LoaderCircle, type LucideIcon, TriangleAlert, Upload, UserRound, X } from "lucide-react";
 import { type Refusal, request, type S } from "./api";
 
 // Addresses. The History API is enough for a handful of pages.
@@ -27,11 +16,7 @@ const watchAddress = (notify: () => void) => {
     removeEventListener(changed, notify);
   };
 };
-export const useAddress = () =>
-  useSyncExternalStore(
-    watchAddress,
-    () => location.pathname + location.search,
-  );
+export const useAddress = () => useSyncExternalStore(watchAddress, () => location.pathname + location.search);
 
 export function Link({
   href,
@@ -39,13 +24,14 @@ export function Link({
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & {
   href: string;
-  current?: boolean;
+  /** "location" marks the place that holds the open document. */
+  current?: boolean | "location";
 }) {
   return (
     <a
       {...rest}
       href={href}
-      aria-current={current ? "page" : undefined}
+      aria-current={current === true ? "page" : current || undefined}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
@@ -73,15 +59,13 @@ export function useData<T>(path: string | null, busy?: (data: T) => boolean) {
       (data) => {
         if (!live) return;
         setState({ path, data });
-        if (isBusy.current?.(data))
-          timer = window.setTimeout(() => setTurn((n) => n + 1), 3000);
+        if (isBusy.current?.(data)) timer = window.setTimeout(() => setTurn((n) => n + 1), 3000);
       },
       (error: Refusal) => {
         if (!live) return;
         setState((s) => ({ path, data: s.path === path ? s.data : undefined, error }));
         // A list that watches for changes keeps watching through a short outage.
-        if (isBusy.current && (!error.status || error.status >= 500))
-          timer = window.setTimeout(() => setTurn((n) => n + 1), 3000);
+        if (isBusy.current && (!error.status || error.status >= 500)) timer = window.setTimeout(() => setTurn((n) => n + 1), 3000);
       },
     );
     return () => {
@@ -120,8 +104,7 @@ export function useAction() {
   return { busy, error, run, onSubmit };
 }
 
-export const text = (form: FormData, name: string) =>
-  String(form.get(name) ?? "").trim();
+export const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 
 export const Problem = ({ error }: { error?: Refusal }) =>
   error ? (
@@ -140,15 +123,78 @@ export function Loading({ error }: { error?: Refusal }) {
   );
 }
 
-export function Dialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
+export const Icon = ({ of: Drawing }: { of: LucideIcon }) => <Drawing aria-hidden="true" />;
+
+/** Jade discs. Each letter is one ring from the outside in: j jade, a apricot, g gold. */
+export const Rings = ({ tones, className = "" }: { tones: string; className?: string }) => {
+  const step = 100 / (tones.length + 0.6);
+  return (
+    <svg className={`rings ${className}`} viewBox="0 0 200 200" aria-hidden="true">
+      {[...tones].map((tone, i) => (
+        <circle key={i} className={tone} cx="100" cy="100" r={100 - step * (i + 0.5)} strokeWidth={step * 0.62} />
+      ))}
+    </svg>
+  );
+};
+
+export const SPACES: Record<S<"SpaceKind">, { name: string; icon: LucideIcon }> = {
+  Department: { name: "部門", icon: Building2 },
+  Project: { name: "專案", icon: Briefcase },
+  Company: { name: "全公司", icon: BookOpen },
+  Personal: { name: "個人", icon: UserRound },
+};
+
+const FORMATS: Record<string, string[]> = {
+  text: ["doc", "docx", "odt", "rtf"],
+  sheet: ["xls", "xlsx", "xlsm", "ods", "csv"],
+  slides: ["ppt", "pptx", "odp"],
+  pdf: ["pdf"],
+  drawing: ["dwg", "dxf", "png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "bmp"],
+};
+const PHOTOS = FORMATS.drawing!.slice(2);
+/** The short mark on a file and its colour group. */
+export const fileKind = (name: string): [string, string] => {
+  const dot = name.lastIndexOf(".");
+  if (dot < 0) return ["FILE", ""];
+  const ending = name.slice(dot + 1).toLowerCase();
+  const group = Object.keys(FORMATS).find((g) => FORMATS[g]!.includes(ending)) ?? "";
+  return [PHOTOS.includes(ending) ? "IMG" : ending.slice(0, 3).toUpperCase(), group];
+};
+export const FileMark = ({ name }: { name: string }) => {
+  const [mark, group] = fileKind(name);
+  return (
+    <span className={`file ${group}`} aria-hidden="true">
+      {mark}
+    </span>
+  );
+};
+
+export const Avatar = ({ name }: { name: string }) => (
+  <span className="avatar" aria-hidden="true">
+    {[...name][0]}
+  </span>
+);
+
+export function FileButton({ children, onFiles, disabled, ...input }: { children: string; onFiles: (files: File[]) => void; disabled?: boolean; accept?: string; multiple?: boolean }) {
+  return (
+    <label className="button primary">
+      <Icon of={Upload} />
+      {children}
+      <input
+        {...input}
+        type="file"
+        disabled={disabled}
+        onChange={(e) => {
+          onFiles([...e.target.files!]);
+          e.target.value = "";
+        }}
+      />
+    </label>
+  );
+}
+
+/** A modal layer. The browser keeps focus inside, closes it with Escape and returns focus afterwards. */
+export function Modal({ label, className, onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -158,20 +204,29 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      aria-label={title}
+      className={className}
+      aria-label={label}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
     >
+      {children}
+    </dialog>
+  );
+}
+
+export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
+  return (
+    <Modal label={title} className={wide ? "wider" : undefined} onClose={onClose}>
       <header>
         <h2>{title}</h2>
-        <button type="button" className="plain" onClick={onClose}>
-          關閉
+        <button type="button" className="plain icon" aria-label="關閉" onClick={onClose}>
+          <Icon of={X} />
         </button>
       </header>
       {children}
-    </dialog>
+    </Modal>
   );
 }
 
@@ -189,8 +244,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 
 const LEVELS = { L1: "公開", L2: "內部", L3: "敏感", L4: "機密", L5: "極機密" };
 export const levelName = (level: S<"Level">) => `${level} ${LEVELS[level]}`;
-export const LevelMark = ({ level }: { level: S<"Level"> | null }) =>
-  level && <span className={`level ${level}`}>{levelName(level)}</span>;
+export const LevelMark = ({ level }: { level: S<"Level"> | null }) => level && <span className={`level ${level}`}>{levelName(level)}</span>;
 
 export const SAFETY: Record<S<"Safety">, string> = {
   Checking: "檢測中",
@@ -198,8 +252,16 @@ export const SAFETY: Record<S<"Safety">, string> = {
   NeedsReview: "待查核",
   Blocked: "已攔截",
 };
+const SAFETY_ICONS: Record<S<"Safety">, LucideIcon> = {
+  Checking: LoaderCircle,
+  Available: Check,
+  NeedsReview: Clock3,
+  Blocked: TriangleAlert,
+};
+export const SafetyIcon = ({ safety }: { safety: S<"Safety"> }) => <Icon of={SAFETY_ICONS[safety]} />;
 export const SafetyMark = ({ safety, newer }: { safety: S<"Safety">; newer?: boolean }) => (
   <span className={`safety ${safety}`}>
+    <SafetyIcon safety={safety} />
     {newer && safety !== "Available" && <span className="newer">新版</span>}
     <span>{SAFETY[safety]}</span>
   </span>
@@ -216,8 +278,7 @@ const REASONS: Record<string, string> = {
   level_hold: "檔案內容的分級較高，需要資安人員查核後才能開放。",
   inspection_failed: "自動檢測未能完成，需要資安人員查核後才能開放。",
 };
-export const reasonText = (reason: string | null) =>
-  reason ? (REASONS[reason] ?? "檔案未通過檢測，請洽資安人員。") : "";
+export const reasonText = (reason: string | null) => (reason ? (REASONS[reason] ?? "檔案未通過檢測，請洽資安人員。") : "");
 
 export const ROLES: Record<S<"SpaceRole">, string> = {
   Viewer: "檢視",
@@ -225,30 +286,30 @@ export const ROLES: Record<S<"SpaceRole">, string> = {
   Manager: "管理",
 };
 
-const time = new Intl.DateTimeFormat("zh-TW", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  hourCycle: "h23",
-});
-export const when = (at: string) => time.format(new Date(at));
+const clock = new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const date = new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric" });
+const fullDate = new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "long", day: "numeric" });
+export const today = (now = new Date()) => date.format(now);
+/** Today and yesterday by name, older days by date. Brief leaves out the clock on older days. */
+export function when(at: string, brief = false, now = new Date()) {
+  const then = new Date(at);
+  const is = (daysAgo: number) => then.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).toDateString();
+  const near = is(0) ? "今天" : is(1) ? "昨天" : undefined;
+  const day = near ?? (then.getFullYear() === now.getFullYear() ? date : fullDate).format(then);
+  return brief && !near ? day : `${day} ${clock.format(then)}`;
+}
 export const size = (bytes: number) => {
   let n = bytes;
   let unit = "B";
-  for (const next of ["KB", "MB", "GB"])
-    if (n >= 1024) [n, unit] = [n / 1024, next];
+  for (const next of ["KB", "MB", "GB"]) if (n >= 1024) [n, unit] = [n / 1024, next];
   return `${unit === "B" ? n : n.toFixed(1)} ${unit}`;
 };
 
 /** The end of the chosen day, where the person is. */
-export const endOfDay = (day: string) =>
-  day ? new Date(`${day}T23:59:59`).toISOString() : null;
+export const endOfDay = (day: string) => (day ? new Date(`${day}T23:59:59`).toISOString() : null);
 
 export async function download(versionId: string, purpose?: string) {
-  const { url } = await request<S<"DownloadLink">>(
-    "POST",
-    `/api/versions/${versionId}/download`,
-    { purpose: purpose ?? null },
-  );
+  const { url } = await request<S<"DownloadLink">>("POST", `/api/versions/${versionId}/download`, { purpose: purpose ?? null });
   const link = document.createElement("a");
   link.href = url;
   link.download = "";

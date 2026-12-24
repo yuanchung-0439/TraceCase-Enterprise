@@ -61,11 +61,17 @@ if (shots) mkdirSync(shots, { recursive: true });
         await page.getByLabel("目前的臨時密碼").fill(person.password);
         await page.getByLabel("新密碼", { exact: true }).fill(person.next);
         await page.getByLabel("再輸入一次新密碼").fill(person.next);
-        await page.getByRole("button", { name: "設定新密碼" }).click();
+        await page.getByRole("button", { name: "儲存並開始使用" }).click();
         [person.password, person.next] = [person.next, null];
       }
-      await page.getByRole("link", { name: "文件", exact: true }).waitFor();
+      await page
+        .getByRole("heading", { level: 1, name: /，(早安|午安|晚安)$/ })
+        .waitFor();
     };
+    const side = (page, name) =>
+      page
+        .getByRole("navigation", { name: "空間", exact: true })
+        .getByRole("link", { name });
     const txt = (name, text) => ({
       name,
       mimeType: "text/plain",
@@ -136,15 +142,14 @@ if (shots) mkdirSync(shots, { recursive: true });
       // The new manager makes a folder only the invited can see, and uploads a drawing nobody can scan.
       const clerk = await open();
       await signIn(clerk, staff.clerk);
-      await clerk.getByRole("link", { name: "文件", exact: true }).click();
-      await clerk.getByRole("link", { name: people.ga.space }).click();
+      await side(clerk, people.ga.space).click();
       await clerk.getByRole("button", { name: "新增資料夾" }).click();
       await clerk.getByLabel("名稱").fill("設備圖面");
       await clerk
         .getByRole("dialog")
         .getByRole("button", { name: "新增資料夾" })
         .click();
-      await clerk.getByRole("link", { name: "設備圖面" }).click();
+      await side(clerk, "設備圖面").click();
       await clerk.getByRole("button", { name: "資料夾設定" }).click();
       await clerk.getByLabel(/^獨立授權/).check();
       await clerk.getByRole("button", { name: "儲存" }).click();
@@ -225,8 +230,7 @@ if (shots) mkdirSync(shots, { recursive: true });
     await fin.goto("/");
     await shot(fin, "0-login");
     await signIn(fin, people.fin);
-    await fin.getByRole("link", { name: "文件", exact: true }).click();
-    await fin.getByRole("link", { name: people.fin.space }).click();
+    await side(fin, people.fin.space).click();
     await fin.getByText("這裡還沒有文件").waitFor();
     const drop = await fin.evaluateHandle(
       ([a, b]) => {
@@ -267,7 +271,7 @@ if (shots) mkdirSync(shots, { recursive: true });
     console.log("2 preview and versions");
 
     // 3. Share with another department.
-    await fin.getByRole("tab", { name: "權限" }).click();
+    await fin.getByRole("tab", { name: "分享" }).click();
     await fin.getByLabel("分享給").fill(people.hr.space);
     await fin
       .getByRole("option", { name: people.hr.space + "（全部成員）" })
@@ -280,7 +284,6 @@ if (shots) mkdirSync(shots, { recursive: true });
     await shot(fin, "3-share");
     const hr = await open();
     await signIn(hr, people.hr);
-    await hr.getByRole("link", { name: "文件", exact: true }).click();
     await hr.getByRole("link", { name: "與我分享" }).click();
     await hr
       .getByRole("table")
@@ -308,7 +311,7 @@ if (shots) mkdirSync(shots, { recursive: true });
     console.log("4 isolation");
 
     // 5. A private key is stopped, with a reason and a next step.
-    await fin.getByRole("link", { name: people.fin.space }).click();
+    await side(fin, people.fin.space).click();
     await fin
       .getByLabel("上傳檔案")
       .setInputFiles(
@@ -325,7 +328,7 @@ if (shots) mkdirSync(shots, { recursive: true });
     console.log("5 blocked file");
 
     // 6. The same name again becomes a new version.
-    await fin.getByRole("link", { name: people.fin.space }).click();
+    await side(fin, people.fin.space).click();
     await fin
       .getByLabel("上傳檔案")
       .setInputFiles(txt("週報.csv", "項目,金額\n文具,1500\n"));
@@ -334,78 +337,83 @@ if (shots) mkdirSync(shots, { recursive: true });
     await shot(fin, "6-new-version");
     console.log("6 same name");
 
+    const listed = new URL(fin.url()).pathname;
+
     // 7. Keyboard only: sign in, open, share.
-    const keys = await open();
-    await keys.goto("/");
-    const focus = async (page, name, role) => {
-      for (let i = 0; i < 80; i++) {
-        const at = await page.evaluate(() => {
-          const e = document.activeElement;
-          return {
-            text: (
-              e.getAttribute("aria-label") ||
-              e.labels?.[0]?.innerText ||
-              e.innerText ||
-              ""
-            ).trim(),
-            role: e.getAttribute("role") || e.tagName.toLowerCase(),
-            ring: getComputedStyle(e).outlineStyle !== "none",
-          };
-        });
-        if (at.text.startsWith(name) && (!role || at.role === role)) {
-          assert.ok(at.ring, `${name} has no visible focus`);
-          return;
+    const typing = async () => {
+      const keys = await open();
+      await keys.goto("/");
+      const focus = async (page, name, role) => {
+        for (let i = 0; i < 80; i++) {
+          const at = await page.evaluate(() => {
+            const e = document.activeElement;
+            return {
+              text: (
+                e.getAttribute("aria-label") ||
+                e.labels?.[0]?.innerText ||
+                e.innerText ||
+                ""
+              ).trim(),
+              role: e.getAttribute("role") || e.tagName.toLowerCase(),
+              ring: getComputedStyle(e).outlineStyle !== "none",
+            };
+          });
+          if (at.text.startsWith(name) && (!role || at.role === role)) {
+            assert.ok(at.ring, `${name} has no visible focus`);
+            return;
+          }
+          await page.keyboard.press("Tab");
         }
-        await page.keyboard.press("Tab");
-      }
-      throw Error(`Tab never reached ${name}`);
+        throw Error(`Tab never reached ${name}`);
+      };
+      await focus(keys, "帳號");
+      await keys.keyboard.type(people.fin.login);
+      await focus(keys, "密碼");
+      await keys.keyboard.type(people.fin.password);
+      await keys.keyboard.press("Enter");
+      await keys.getByRole("link", { name: "文件", exact: true }).waitFor();
+      await focus(keys, "文件", "a");
+      await keys.keyboard.press("Enter");
+      await focus(keys, people.fin.space, "a");
+      await keys.keyboard.press("Enter");
+      await row(keys, "週報.csv").waitFor();
+      await focus(keys, "週報.csv", "a");
+      await keys.keyboard.press("Enter");
+      await keys.getByRole("tab", { name: "版本" }).waitFor();
+      await focus(keys, "版本", "tab");
+      await keys.keyboard.press("ArrowRight");
+      await focus(keys, "分享給");
+      await keys.keyboard.type(people.ga.name);
+      await keys.getByRole("option", { name: people.ga.name }).waitFor();
+      await keys.keyboard.press("ArrowDown");
+      await keys.keyboard.press("Enter");
+      await focus(keys, "分享", "button");
+      await keys.keyboard.press("Enter");
+      await keys
+        .getByRole("listitem")
+        .filter({ hasText: people.ga.name })
+        .waitFor();
+      console.log("7 keyboard only");
     };
-    await focus(keys, "帳號");
-    await keys.keyboard.type(people.fin.login);
-    await focus(keys, "密碼");
-    await keys.keyboard.type(people.fin.password);
-    await keys.keyboard.press("Enter");
-    await keys.getByRole("link", { name: "文件", exact: true }).waitFor();
-    await focus(keys, "文件", "a");
-    await keys.keyboard.press("Enter");
-    await keys.getByRole("link", { name: people.fin.space }).waitFor();
-    await focus(keys, people.fin.space, "a");
-    await keys.keyboard.press("Enter");
-    await row(keys, "週報.csv").waitFor();
-    await focus(keys, "週報.csv", "a");
-    await keys.keyboard.press("Enter");
-    await keys.getByRole("tab", { name: "版本" }).waitFor();
-    await focus(keys, "版本", "tab");
-    await keys.keyboard.press("ArrowRight");
-    await focus(keys, "分享給");
-    await keys.keyboard.type(people.ga.name);
-    await keys.getByRole("option", { name: people.ga.name }).waitFor();
-    await keys.keyboard.press("ArrowDown");
-    await keys.keyboard.press("Enter");
-    await focus(keys, "分享", "button");
-    await keys.keyboard.press("Enter");
-    await keys
-      .getByRole("listitem")
-      .filter({ hasText: people.ga.name })
-      .waitFor();
-    console.log("7 keyboard only");
 
     // 8. A phone never scrolls sideways.
-    const phone = await open({ viewport: { width: 375, height: 760 } });
-    await phone.goto("/");
-    assert.equal(await overflow(phone), 0, "login");
-    await signIn(phone, people.fin);
-    for (const [name, url, ready] of [
-      ["home", "/", "最近文件"],
-      ["files", new URL(fin.url()).pathname, "週報.csv"],
-      ["document", new URL(address).pathname, "第 1 條 修訂後的條文"],
-    ]) {
-      await phone.goto(url);
-      await phone.getByText(ready).first().waitFor();
-      assert.equal(await overflow(phone), 0, name);
-      await shot(phone, "8-phone-" + name);
-    }
-    console.log("8 phone width");
+    const narrow = async () => {
+      const phone = await open({ viewport: { width: 375, height: 760 } });
+      await phone.goto("/");
+      assert.equal(await overflow(phone), 0, "login");
+      await signIn(phone, people.fin);
+      for (const [name, url, ready] of [
+        ["home", "/", "最近文件"],
+        ["files", listed, "週報.csv"],
+        ["document", new URL(address).pathname, "第 1 條 修訂後的條文"],
+      ]) {
+        await phone.goto(url);
+        await phone.getByText(ready).first().waitFor();
+        assert.equal(await overflow(phone), 0, name);
+        await shot(phone, "8-phone-" + name);
+      }
+      console.log("8 phone width");
+    };
 
     // 10. The next person on the same tab finds nothing of the last one.
     const leaving = async () => {
@@ -503,12 +511,111 @@ if (shots) mkdirSync(shots, { recursive: true });
       console.log("12 lists stay complete");
     };
 
-    // These four do not depend on each other.
+    // 13. Everyday shortcuts: upload from home, search from anywhere, open by the whole row.
+    const everyday = async () => {
+      const page = await open();
+      await signIn(page, people.fin);
+      await page.getByRole("button", { name: "上傳檔案" }).click();
+      const form = page.getByRole("dialog");
+      await form.getByLabel("空間").selectOption({ label: people.fin.space });
+      await form
+        .getByLabel("選擇檔案")
+        .setInputFiles(txt("付款流程.txt", "付款前應核對發票。"));
+      await page
+        .getByRole("heading", { level: 1, name: people.fin.space })
+        .waitFor();
+      await row(page, "付款流程.txt").getByText("可用").waitFor();
+
+      await page.keyboard.press("/");
+      await page.keyboard.type("週報");
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("heading", { level: 1, name: "「週報」的搜尋結果" })
+        .waitFor();
+      await row(page, "週報.csv").waitFor();
+      const within = page.getByRole("navigation", { name: "搜尋範圍" });
+      await within.getByRole("link", { name: "與我分享" }).click();
+      await page.getByText("沒有檔名符合的文件").waitFor();
+      await within.getByRole("link", { name: people.fin.space }).click();
+      await row(page, "週報.csv").waitFor();
+      await shot(page, "13-search");
+      await row(page, "週報.csv").getByText(people.fin.space).click();
+      await page.getByRole("heading", { level: 1, name: "週報.csv" }).waitFor();
+      assert.equal(
+        await side(page, people.fin.space).getAttribute("aria-current"),
+        "location",
+        "a document shows which space it is in",
+      );
+
+      // A file dropped beside the target must not replace the page.
+      const dropped = await page.evaluate(() => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(["a"], "a.txt"));
+        const event = new DragEvent("drop", {
+          ...{ dataTransfer, bubbles: true, cancelable: true },
+        });
+        document.querySelector("nav").dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+      assert.ok(dropped, "a stray drop would leave the page");
+      await side(page, people.fin.space).click();
+      const files = await page.evaluateHandle(() => {
+        const data = new DataTransfer();
+        data.items.add(new File(["a"], "a.txt"));
+        return data;
+      });
+      await page
+        .locator("[data-drop]")
+        .dispatchEvent("dragover", { dataTransfer: files });
+      await page.getByText(`放開後上傳到「${people.fin.space}」`).waitFor();
+      await shot(page, "13-drop");
+
+      // Titles use the font that comes with the platform, and browsers keep it.
+      await page.evaluate(() => document.fonts.ready);
+      const fonts = await page.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .map((e) => e.name)
+          .filter((name) => /\.woff2?$/.test(name)),
+      );
+      assert.ok(fonts.length, "the title font never loaded");
+      assert.ok(fonts.every((f) => f.startsWith(origin) && /2$/.test(f)));
+      const font = await page.request.get(fonts[0]);
+      assert.match(font.headers()["cache-control"], /immutable/);
+      console.log("13 everyday shortcuts");
+    };
+
+    // 14. On a phone the menu and the search open on request.
+    const pocket = async () => {
+      const page = await open({ viewport: { width: 375, height: 760 } });
+      await signIn(page, people.fin);
+      await page.getByRole("heading", { name: "等你處理" }).waitFor();
+      await page.getByRole("button", { name: "選單" }).click();
+      await shot(page, "14-phone-menu");
+      await side(page, people.fin.space).click();
+      await page
+        .getByRole("heading", { level: 1, name: people.fin.space })
+        .waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      await page.getByRole("button", { name: "搜尋" }).click();
+      await page.keyboard.type("連線");
+      await page.keyboard.press("Enter");
+      await row(page, "連線設定.txt").getByText("已攔截").waitFor();
+      assert.equal(await overflow(page), 0, "search");
+      await shot(page, "14-phone-search");
+      console.log("14 phone menu and search");
+    };
+
+    // These do not depend on each other.
     const results = await Promise.allSettled([
       administration,
+      typing(),
+      narrow(),
       leaving(),
       renaming(),
       listing(),
+      everyday(),
+      pocket(),
     ]);
     const failed = results.filter((r) => r.status === "rejected");
     for (const { reason } of failed.slice(1)) console.error(reason);

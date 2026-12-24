@@ -2,15 +2,22 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { build } from "esbuild";
 
-const { outputFiles } = await build({
-  entryPoints: ["client/api.ts"],
-  bundle: true,
-  format: "esm",
-  write: false,
-});
-const api = await import(
-  "data:text/javascript;base64," +
-    Buffer.from(outputFiles[0].contents).toString("base64")
+const load = async (entry) => {
+  const { outputFiles } = await build({
+    entryPoints: [entry],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    write: false,
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  return import(
+    "data:text/javascript;base64," +
+      Buffer.from(outputFiles[0].contents).toString("base64")
+  );
+};
+const [api, ui] = await Promise.all(
+  ["client/api.ts", "client/ui.tsx"].map(load),
 );
 const MB8 = 8 * 1024 * 1024;
 const realFetch = globalThis.fetch;
@@ -162,4 +169,22 @@ test("a dead connection and an unreadable reply still explain themselves", async
   globalThis.fetch = async () =>
     new Response("<html>502</html>", { status: 502 });
   await assert.rejects(api.request("GET", "/api/x"), { code: "http_502" });
+});
+
+test("times read the way people say them, without losing which day it was", () => {
+  const at = (...parts) => new Date(...parts).toISOString();
+  const now = new Date(2026, 0, 1, 0, 10);
+  const say = (when, brief) => ui.when(when, brief, now);
+  assert.equal(say(at(2026, 0, 1, 0, 5)), "今天 00:05");
+  assert.equal(say(at(2025, 11, 31, 23, 50), true), "昨天 23:50");
+  assert.equal(say(at(2025, 11, 30, 9, 3)), "2025年12月30日 09:03");
+  assert.equal(say(at(2026, 5, 2, 23, 59), true), "6月2日");
+  assert.equal(say(at(2027, 0, 31, 23, 59), true), "2027年1月31日");
+});
+
+test("file marks name the format, whatever the case of the ending", () => {
+  assert.deepEqual(ui.fileKind("差旅費.DOCX"), ["DOC", "text"]);
+  assert.deepEqual(ui.fileKind("平面圖.png"), ["IMG", "drawing"]);
+  assert.deepEqual(ui.fileKind("a.tar.gz"), ["GZ", ""]);
+  assert.deepEqual(ui.fileKind("README"), ["FILE", ""]);
 });

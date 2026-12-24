@@ -1,15 +1,14 @@
 import { useState } from "react";
 import { type Refusal, request, type S } from "./api";
-import { Link, reasonText, SAFETY } from "./ui";
+import { ChevronDown } from "lucide-react";
+import { FileMark, Icon, Link, reasonText, SAFETY, SafetyMark } from "./ui";
 import { dismiss, type Item, retry, useUploads } from "./uploads";
 
 const another = (name: string) => {
   const dot = name.lastIndexOf(".");
   const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
   const n = / \((\d+)\)$/.exec(stem);
-  return n
-    ? `${stem.slice(0, n.index)} (${Number(n[1]) + 1})${ending}`
-    : `${stem} (2)${ending}`;
+  return n ? `${stem.slice(0, n.index)} (${Number(n[1]) + 1})${ending}` : `${stem} (2)${ending}`;
 };
 
 function Row({ item }: { item: Item }) {
@@ -34,11 +33,11 @@ function Row({ item }: { item: Item }) {
   return (
     <li>
       <div className="tray-name">
-        {item.documentId ? (
-          <Link href={`/documents/${item.documentId}`}>{item.name}</Link>
-        ) : (
-          <span>{item.name}</span>
-        )}
+        <FileMark name={item.name} />
+        {item.documentId ? <Link href={`/documents/${item.documentId}`}>{item.name}</Link> : <span>{item.name}</span>}
+        {item.state === "sending" && <span>{Math.round(item.share * 100)}%</span>}
+        {item.state === "waiting" && <span className="quiet">等候中</span>}
+        {(item.state === "Checking" || item.state === "Available") && <SafetyMark safety={item.state} />}
         {(done || item.state === "failed") && (
           <button type="button" className="plain" aria-label={`移除 ${item.name}`} onClick={() => dismiss(item.id)}>
             移除
@@ -70,9 +69,7 @@ function Row({ item }: { item: Item }) {
           </div>
         </>
       ) : (
-        <p className="quiet">
-          {item.state === "Checking" ? "已上傳，正在進行安全檢測。" : item.state === "Available" ? "已開放使用。" : reasonText(item.reason ?? null)}
-        </p>
+        item.reason && <p className="quiet">{reasonText(item.reason)}</p>
       )}
     </li>
   );
@@ -83,7 +80,10 @@ export function UploadTray() {
   if (!items.length) return null;
   return (
     <details className="tray" aria-label="上傳進度" open>
-      <summary>上傳（{items.length}）</summary>
+      <summary>
+        上傳 {items.length} 個檔案
+        <Icon of={ChevronDown} />
+      </summary>
       <ul>
         {items.map((item) => (
           <Row key={item.id} item={item} />

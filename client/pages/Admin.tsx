@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { Pencil, Plus, Search, TriangleAlert, Users } from "lucide-react";
 import { request, type S } from "../api";
 import { actionName, facts, resultName } from "../events";
 import { Members } from "../Members";
 import { PersonPicker, type Principal } from "../PersonPicker";
-import { Dialog, Field, Link, Loading, Problem, text, useAction, useData, when } from "../ui";
-import { Reviews } from "./Reviews";
+import { Avatar, Dialog, Field, Icon, Link, Loading, Problem, Rings, SPACES, text, useAction, useData, when } from "../ui";
+import { type ReviewQueue, Reviews } from "./Reviews";
 
 type Person = S<"PersonView">;
 type Department = S<"DepartmentView">;
@@ -17,11 +18,11 @@ const unmanaged = async () => {
 };
 type Position = Pick<S<"PositionView">, "departmentId" | "kind" | "isManager" | "from" | "to">;
 
-const PAGES: { id: string; name: string; duty: S<"Duty">; page: () => React.ReactNode }[] = [
+const PAGES: { id: string; name: string; duty: S<"Duty">; page: (reviews: ReviewQueue) => React.ReactNode }[] = [
   { id: "people", name: "人員", duty: "PlatformAdmin", page: () => <People /> },
   { id: "departments", name: "部門", duty: "PlatformAdmin", page: () => <Departments /> },
   { id: "spaces", name: "空間", duty: "PlatformAdmin", page: () => <Spaces /> },
-  { id: "reviews", name: "人工查核", duty: "Security", page: () => <Reviews /> },
+  { id: "reviews", name: "人工查核", duty: "Security", page: (reviews) => <Reviews {...reviews} /> },
   { id: "audit", name: "稽核", duty: "Audit", page: () => <Audit /> },
 ];
 export const administers = (me: S<"MeView">) => PAGES.some((p) => me.duties.includes(p.duty));
@@ -29,28 +30,28 @@ export const administers = (me: S<"MeView">) => PAGES.some((p) => me.duties.incl
 export function Admin({ me, page }: { me: S<"MeView">; page?: string }) {
   const mine = PAGES.filter((p) => me.duties.includes(p.duty));
   const open = page ? mine.find((p) => p.id === page) : mine[0];
+  const reviews = useData<S<"ReviewItem">[]>(me.duties.includes("Security") ? "/api/reviews" : null);
+  const waiting = reviews.data?.filter((r) => !r.mine).length ?? 0;
   return (
-    <div className="files">
-      <nav className="tree" aria-label="管理項目">
-        <ul>
-          {mine.map((p) => (
-            <li key={p.id}>
-              <Link href={`/admin/${p.id}`} current={p === open}>
-                {p.name}
-              </Link>
-            </li>
-          ))}
-        </ul>
+    <>
+      <nav className="tabs" aria-label="管理項目">
+        {mine.map((p) => (
+          <Link key={p.id} href={`/admin/${p.id}`} current={p === open}>
+            {p.name}
+            {p.id === "reviews" && waiting > 0 && <span className="count">{waiting}</span>}
+          </Link>
+        ))}
       </nav>
       {open ? (
-        <div key={open.id}>{open.page()}</div>
+        <div key={open.id}>{open.page(reviews)}</div>
       ) : (
-        <main>
+        <main className="lost">
+          <Rings tones="jajgj" className="pale" />
           <h1 tabIndex={-1}>沒有這項管理職責</h1>
           <p>請洽平台管理員調整你的職責。</p>
         </main>
       )}
-    </div>
+    </>
   );
 }
 
@@ -78,12 +79,14 @@ function People() {
       <header className="place">
         <h1 tabIndex={-1}>人員</h1>
         <button type="button" className="primary" onClick={() => setOpen("new")}>
+          <Icon of={Plus} />
           建立帳號
         </button>
       </header>
       <form
         className="tools"
         role="search"
+        aria-label="找人員"
         onSubmit={(e) => {
           e.preventDefault();
           setQ(text(new FormData(e.currentTarget), "q"));
@@ -91,38 +94,53 @@ function People() {
         }}
       >
         <input name="q" type="search" aria-label="找人員" placeholder="姓名或帳號" />
-        <button>尋找</button>
+        <button>
+          <Icon of={Search} />
+          尋找
+        </button>
       </form>
       {!data ? (
         <Loading error={error} />
       ) : data.items.length ? (
-        <table>
-          <thead>
-            <tr>
-              <th>姓名</th>
-              <th className="wide">職務</th>
-              <th>狀態</th>
-              <th>動作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((p) => (
-              <tr key={p.id}>
-                <td className="name">
-                  {p.name}
-                  <small>{p.login}</small>
-                </td>
-                <td className="wide">{p.positions.map((x) => `${x.departmentName}${x.isManager ? "（主管）" : ""}`).join("、") || "尚未設定"}</td>
-                <td>{p.active ? "使用中" : "已停用"}</td>
-                <td>
-                  <button type="button" aria-label={`編輯 ${p.name}`} onClick={() => setOpen(p)}>
-                    編輯
-                  </button>
-                </td>
+        <div className="panel">
+          <table>
+            <thead>
+              <tr>
+                <th>姓名</th>
+                <th className="wide">職務</th>
+                <th className="wide">平台職責</th>
+                <th>狀態</th>
+                <th>動作</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.items.map((p) => (
+                <tr key={p.id}>
+                  <td className="name">
+                    <Avatar name={p.name} />
+                    <span>
+                      <strong>{p.name}</strong>
+                      <small>{p.login}</small>
+                    </span>
+                  </td>
+                  <td className="wide">{p.positions.map((x) => `${x.departmentName}${x.isManager ? "（主管）" : ""}`).join("、") || "尚未設定"}</td>
+                  <td className="wide">
+                    {DUTIES.filter(([duty]) => p.duties.includes(duty))
+                      .map(([, name]) => name.split("：")[0])
+                      .join("、") || "無"}
+                  </td>
+                  <td className={p.active ? undefined : "quiet"}>{p.active ? "使用中" : "已停用"}</td>
+                  <td>
+                    <button type="button" aria-label={`編輯 ${p.name}`} onClick={() => setOpen(p)}>
+                      <Icon of={Pencil} />
+                      編輯
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p className="quiet">沒有符合的人員。</p>
       )}
@@ -155,8 +173,7 @@ function NewPerson({ departments, onClose }: { departments: Department[]; onClos
         onSubmit={onSubmit(async (form) => {
           const person = await request<Person>("POST", "/api/admin/people", { login: text(form, "login"), name: text(form, "name"), password: String(form.get("password")) });
           const departmentId = text(form, "department");
-          if (departmentId)
-            await request("PUT", `/api/admin/people/${person.id}/positions`, [{ departmentId, kind: "Primary", from: today(), isManager: form.has("manager") }], person.revision);
+          if (departmentId) await request("PUT", `/api/admin/people/${person.id}/positions`, [{ departmentId, kind: "Primary", from: today(), isManager: form.has("manager") }], person.revision);
           onClose();
         })}
       >
@@ -201,7 +218,7 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
   const [warning, setWarning] = useState("");
   const set = (i: number, patch: Partial<Position>) => setPositions(positions.map((p, n) => (n === i ? { ...p, ...patch } : p)));
   return (
-    <Dialog title={person.name} onClose={onClose}>
+    <Dialog title={`編輯「${person.name}」`} wide onClose={onClose}>
       <form
         className="stack"
         onSubmit={account.onSubmit(async (form) => {
@@ -249,7 +266,14 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
         className="stack"
         onSubmit={seats.onSubmit(async () => {
           setSaved("");
-          setPerson(await request<Person>("PUT", `/api/admin/people/${person.id}/positions`, positions.map(({ departmentId, kind, isManager, from, to }) => ({ departmentId, kind, isManager, from, to: to || null })), person.revision));
+          setPerson(
+            await request<Person>(
+              "PUT",
+              `/api/admin/people/${person.id}/positions`,
+              positions.map(({ departmentId, kind, isManager, from, to }) => ({ departmentId, kind, isManager, from, to: to || null })),
+              person.revision,
+            ),
+          );
           setSaved("職務已儲存。");
           setWarning(await unmanaged());
         })}
@@ -321,36 +345,42 @@ function Departments() {
       <header className="place">
         <h1 tabIndex={-1}>部門</h1>
         <button type="button" className="primary" onClick={() => setOpen("new")}>
+          <Icon of={Plus} />
           建立部門
         </button>
       </header>
       {!data ? (
         <Loading error={error} />
       ) : data.length ? (
-        <table>
-          <thead>
-            <tr>
-              <th>名稱</th>
-              <th>代碼</th>
-              <th className="wide">上層部門</th>
-              <th>動作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((d) => (
-              <tr key={d.id}>
-                <td className="name">{d.name}</td>
-                <td>{d.code}</td>
-                <td className="wide">{data.find((p) => p.id === d.parentId)?.name ?? "無"}</td>
-                <td>
-                  <button type="button" aria-label={`編輯 ${d.name}`} onClick={() => setOpen(d)}>
-                    編輯
-                  </button>
-                </td>
+        <div className="panel">
+          <table>
+            <thead>
+              <tr>
+                <th>名稱</th>
+                <th>代碼</th>
+                <th className="wide">上層部門</th>
+                <th>動作</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.map((d) => (
+                <tr key={d.id}>
+                  <td className="name">
+                    <strong>{d.name}</strong>
+                  </td>
+                  <td>{d.code}</td>
+                  <td className="wide">{data.find((p) => p.id === d.parentId)?.name ?? "無"}</td>
+                  <td>
+                    <button type="button" aria-label={`編輯 ${d.name}`} onClick={() => setOpen(d)}>
+                      <Icon of={Pencil} />
+                      編輯
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p>還沒有部門。先建立部門，再把人員加入。</p>
       )}
@@ -404,8 +434,6 @@ function Departments() {
   );
 }
 
-const SPACES: Record<Space["kind"], string> = { Department: "部門", Project: "專案", Company: "全公司", Personal: "個人" };
-
 function Spaces() {
   const { data, error, reload } = useData<Space[]>("/api/admin/spaces");
   const departments = useData<Department[]>("/api/admin/departments");
@@ -415,38 +443,52 @@ function Spaces() {
       <header className="place">
         <h1 tabIndex={-1}>空間</h1>
         <button type="button" className="primary" onClick={() => setOpen("new")}>
+          <Icon of={Plus} />
           建立空間
         </button>
       </header>
-      <p>你可以指派管理者，但不能指派自己，也看不到空間裡的文件。</p>
+      <p className="quiet">你可以指派管理者，但不能指派自己，也看不到空間裡的文件。</p>
       {!data ? (
         <Loading error={error} />
       ) : data.length ? (
-        <table>
-          <thead>
-            <tr>
-              <th>名稱</th>
-              <th>類型</th>
-              <th>動作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((s) => (
-              <tr key={s.id}>
-                <td className="name">
-                  {s.name}
-                  {!s.managed && <small className="problem">沒有管理者，請指派</small>}
-                </td>
-                <td>{SPACES[s.kind]}</td>
-                <td>
-                  <button type="button" aria-label={`管理者 ${s.name}`} onClick={() => setOpen(s)}>
-                    管理者
-                  </button>
-                </td>
+        <div className="panel">
+          <table>
+            <thead>
+              <tr>
+                <th>名稱</th>
+                <th className="wide">類型</th>
+                <th>管理者</th>
+                <th>動作</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.map((s) => (
+                <tr key={s.id}>
+                  <td className="name">
+                    <strong>{s.name}</strong>
+                  </td>
+                  <td className="wide">{SPACES[s.kind].name}</td>
+                  <td>
+                    {s.managed ? (
+                      "有"
+                    ) : (
+                      <span className="safety Blocked">
+                        <Icon of={TriangleAlert} />
+                        沒有管理者
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <button type="button" className={s.managed ? undefined : "primary"} aria-label={`管理者 ${s.name}`} onClick={() => setOpen(s)}>
+                      <Icon of={Users} />
+                      {s.managed ? "管理者" : "指派"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p className="quiet">還沒有空間。</p>
       )}
@@ -460,7 +502,7 @@ function Spaces() {
         />
       )}
       {open && open !== "new" && (
-        <Dialog title={`${open.name}的成員`} onClose={() => setOpen(undefined)}>
+        <Dialog title={`「${open.name}」的成員`} onClose={() => setOpen(undefined)}>
           <Members path={`/api/spaces/${open.id}/grants`} label="指派管理者" action="指派" roles={["Manager"]} empty="這個空間沒有成員。" />
         </Dialog>
       )}
@@ -551,39 +593,44 @@ function Audit() {
           <input name="to" type="date" />
         </Field>
         <PersonPicker label="人員" value={who} onChange={setWho} peopleOnly />
-        <button>查詢</button>
+        <button>
+          <Icon of={Search} />
+          查詢
+        </button>
       </form>
       {!data ? (
         <Loading error={error} />
       ) : items.length ? (
-        <table>
-          <thead>
-            <tr>
-              <th>時間</th>
-              <th>人員</th>
-              <th>動作</th>
-              <th className="wide">文件</th>
-              <th className="wide">結果</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((e) => (
-              <tr key={e.id}>
-                <td>{when(e.at)}</td>
-                <td>{e.actorName ?? "系統"}</td>
-                <td>{actionName(e.action)}</td>
-                <td className="wide">
-                  {e.documentName}
-                  {e.versionNumber && ` v${e.versionNumber}`}
-                </td>
-                <td className="wide">
-                  {resultName(e.result)}
-                  {facts(e) && <small>{facts(e)}</small>}
-                </td>
+        <div className="panel">
+          <table>
+            <thead>
+              <tr>
+                <th>時間</th>
+                <th>人員</th>
+                <th>動作</th>
+                <th className="wide">文件</th>
+                <th className="wide">結果</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((e) => (
+                <tr key={e.id}>
+                  <td>{when(e.at)}</td>
+                  <td>{e.actorName ?? "系統"}</td>
+                  <td>{actionName(e.action)}</td>
+                  <td className="wide">
+                    {e.documentName}
+                    {e.versionNumber && ` v${e.versionNumber}`}
+                  </td>
+                  <td className={`wide ${e.result === "ok" ? "" : "problem"}`}>
+                    {resultName(e.result)}
+                    {facts(e) && <small>{facts(e)}</small>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p className="quiet">沒有符合的紀錄。</p>
       )}
