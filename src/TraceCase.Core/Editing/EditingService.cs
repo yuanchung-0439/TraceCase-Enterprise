@@ -73,8 +73,7 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
             await checkOuts.DemandEditable(actor, documentId);
             if (await checkOuts.Current(documentId) is not null)
                 throw new Fault("checked_out", "你已經簽出這份文件。請先上傳新版或歸還，再開始線上編輯。");
-            if (await db.Versions.AnyAsync(v => v.DocumentId == documentId && (v.Safety == Safety.Checking || v.Safety == Safety.NeedsReview)))
-                throw new Fault("version_pending", "上一版還在檢測或等待查核，完成後才能線上編輯。");
+            await Lifecycle.DemandInspected(db, documentId, "線上編輯");
             var version = await db.Versions.SingleOrDefaultAsync(v => v.DocumentId == documentId && v.Number == document.CurrentVersion) ?? throw AccessPolicy.NotReady();
             if (Offline(document.Name, LevelRules.Highest(document.Level, version.Level), version.Size) is { } reason) throw new Fault("offline_only", reason, 422);
             db.EditSessions.Add(session = new() { DocumentId = documentId, BaseVersionId = version.Id, SavedAt = Now });
@@ -99,8 +98,9 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
     }
 
     /// <summary>Asked for every request, so losing a right or signing out counts at once.</summary>
-    async Task<bool> Able(EditSeat seat, Guid documentId, bool active = false) =>
-        seat.Until > calendar.Now && await signIn.Resume(seat.SignInId, active) is not null && await access.RoleOn(seat.PersonId, documentId) >= SpaceRole.Editor;
+    /// <remarks>It never extends the sign-in: one save carries the work of everyone. The page reports who is active.</remarks>
+    async Task<bool> Able(EditSeat seat, Guid documentId) =>
+        seat.Until > calendar.Now && await signIn.Resume(seat.SignInId, false) is not null && await access.RoleOn(seat.PersonId, documentId) >= SpaceRole.Editor;
 
     IQueryable<EditSeat> Live(Guid sessionId)
     {
@@ -131,7 +131,7 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
     {
         var seat = await Seat(token, sessionId);
         var found = await db.EditSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
-        var own = await Able(seat, found.DocumentId, changed);
+        var own = await Able(seat, found.DocumentId);
         if (!own && !await Others()) throw Refused();
         var saved = changed ? await Store() : found.SavedAt;
         if (closing) await Close(sessionId);
@@ -156,7 +156,7 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
                     // It came after everybody seemed to be gone. It can wait for its editors unless the document went on without it.
                     var current = await db.Versions.Where(v => v.DocumentId == session.DocumentId && v.Number == v.Document.CurrentVersion).Select(v => v.Id).SingleAsync(stop);
                     if (current != session.BaseVersionId || await db.EditSessions.AnyAsync(s => s.DocumentId == session.DocumentId && s.State != EditState.Done, stop)
-                        || await db.Versions.AnyAsync(v => v.DocumentId == session.DocumentId && (v.Safety == Safety.Checking || v.Safety == Safety.NeedsReview), stop))
+                        || await db.Versions.Where(v => v.DocumentId == session.DocumentId).AnyAsync(Lifecycle.Uninspected, stop))
                     {
                         audit.Append(new(seat.PersonId, "document.edit.save", "refused", DocumentId: session.DocumentId, VersionId: session.BaseVersionId));
                         await db.SaveChangesAsync(stop);

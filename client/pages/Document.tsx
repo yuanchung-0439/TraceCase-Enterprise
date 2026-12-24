@@ -112,7 +112,7 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
   const close = () => setDialog(undefined);
 
   const needsPass = doc.downloadRule === "Approval" && !current?.downloadUntil;
-  const reviewing = newest.stage === "InReview";
+  const reviewing = doc.versions.some((v) => v.stage === "InReview");
   const { blocked, joins, inside, fromEditor, pending } = situation(doc, me);
   const edits = can("edit") && !reviewing && !blocked;
   const taken = !!doc.checkOut?.mine;
@@ -305,7 +305,7 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
         <RequestDialog
           kind={dialog}
           doc={doc}
-          version={dialog === "Publish" ? newest : current!}
+          version={dialog === "Publish" ? doc.versions.find((v) => v.safety !== "Blocked")! : current!}
           onClose={close}
           onSent={() => {
             setAsked(dialog);
@@ -619,13 +619,19 @@ function Side({
 }) {
   const tabs: Tab[] = doc.type ? ["版本", "討論", "簽核", "分享", "紀錄"] : ["版本", "討論", "分享", "紀錄"];
   const [picked, setTab] = useState<Tab>(talk ? "討論" : "版本");
+  /** Stays in the page from then on, so that nobody loses a comment by looking something up. */
+  const [talked, setTalked] = useState(talk);
   const tab = tabs.includes(picked) ? picked : "版本";
+  const show = (next: Tab) => {
+    setTab(next);
+    if (next === "討論") setTalked(true);
+  };
   const stage = (v: Version) => (v.stage === "InReview" && v === version && about.data?.state === "Signing" ? "Sealing" : v.stage);
   const move = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!step) return;
     const next = (tabs.indexOf(tab) + step + tabs.length) % tabs.length;
-    setTab(tabs[next]!);
+    show(tabs[next]!);
     (e.currentTarget.children[next] as HTMLElement).focus();
   };
   return (
@@ -650,12 +656,17 @@ function Side({
       </dl>
       <div role="tablist" aria-label="文件資訊分頁" onKeyDown={move}>
         {tabs.map((t) => (
-          <button key={t} type="button" role="tab" id={`tab-${t}`} aria-selected={t === tab} aria-controls="side-panel" tabIndex={t === tab ? 0 : -1} onClick={() => setTab(t)}>
+          <button key={t} type="button" role="tab" id={`tab-${t}`} aria-selected={t === tab} aria-controls="side-panel" tabIndex={t === tab ? 0 : -1} onClick={() => show(t)}>
             {t}
           </button>
         ))}
       </div>
       <div role="tabpanel" id="side-panel" aria-labelledby={`tab-${tab}`}>
+        {talked && (
+          <div hidden={tab !== "討論"}>
+            <Discussion documentId={doc.id} versionId={version.safety === "Available" ? version.id : doc.versions.find((v) => v.number === doc.currentVersion)?.id} />
+          </div>
+        )}
         {tab === "版本" ? (
           <ol className="versions">
             {doc.versions.map((v) => (
@@ -685,9 +696,7 @@ function Side({
               </li>
             ))}
           </ol>
-        ) : tab === "討論" ? (
-          <Discussion documentId={doc.id} versionId={version.safety === "Available" ? version.id : doc.versions.find((v) => v.number === doc.currentVersion)?.id} />
-        ) : tab === "簽核" ? (
+        ) : tab === "討論" ? null : tab === "簽核" ? (
           !version.approvalId ? (
             <p className="quiet">v{version.number} 還沒有送審紀錄，或你沒有查看權限。</p>
           ) : !about.data ? (

@@ -2319,6 +2319,28 @@ mark {
   height: 100%;
   border: 0;
 }
+.editing .idle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: start center;
+  justify-items: center;
+  gap: 14px;
+  width: 100%;
+  padding-top: 20vh; /* Above what the editor says in the middle. */
+  border: 0;
+  border-radius: 0;
+  background: rgb(227 234 237 / 88%);
+  color: var(--ink);
+  font-size: 18px;
+}
+.editing .idle strong {
+  padding: 9px 22px;
+  border-radius: 10px;
+  background: var(--jade);
+  color: #fff;
+  font-size: 16px;
+}
 .editing main > .quiet {
   position: absolute;
   inset: 0;
@@ -2334,6 +2356,10 @@ dialog.notices.here[open] {
 .here > .quiet {
   padding: 0;
   border: 0;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 /* Talking about a document */

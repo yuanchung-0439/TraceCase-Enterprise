@@ -262,17 +262,27 @@ public class EditingTests(Fixture fixture) : EditingTest(fixture)
         public override Task CopyToAsync(Stream to, int size, CancellationToken stop) => throw new IOException("line dropped");
     }
 
-    [Theory, InlineData(true), InlineData(false)]
-    public async Task Changed_saves_keep_the_sign_in_alive_and_unchanged_ones_do_not(bool changed)
+    [Fact]
+    public async Task Being_active_in_the_editor_keeps_the_own_sign_in_alive_and_nobody_elses()
     {
         Clock.Stop();
-        var at = await Join("member", await Office());
+        var id = await Office();
+        var (member, boss) = (await Join("member", id), await Join("boss", id));
+        async Task Report(string who, Place at, bool active)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, $"/api/documents/{id}/editors") { Content = JsonContent.Create(new { seat = at.Seat, left = false }) };
+            if (!active) message.Headers.Add("X-Background", "1");
+            await Ok((await As(who)).SendAsync(message));
+        }
         Clock.Offset += TimeSpan.FromMinutes(20);
-        await Save(at, "二", changed: changed);
+        // The editor stores everybody's work with one token, here that of someone who has left the desk.
+        await Save(boss, "二");
+        await Report("boss", boss, active: false);
+        await Report("member", member, active: true);
         Clock.Offset += TimeSpan.FromMinutes(11);
-        var answer = await TrySave(at, "三");
-        Assert.Equal(changed ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, answer.StatusCode);
-        Assert.Equal(changed ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, (await (await As("member")).GetAsync("/api/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await (await As("member")).GetAsync("/api/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await (await As("boss")).GetAsync("/api/me")).StatusCode);
+        await Save(member, "三");
     }
 
     [Fact]

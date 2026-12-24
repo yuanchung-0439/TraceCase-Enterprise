@@ -26,6 +26,7 @@ public sealed class CheckOutService(TraceDb db, AccessPolicy access, Notifier no
         await db.Database.ExecuteSqlAsync($"select 1 from documents where id = {documentId} for update");
         var document = await access.Demand(actor, documentId, DocAction.Edit);
         await DemandEditable(actor, documentId);
+        await Lifecycle.DemandInspected(db, documentId, "簽出");
         var held = await db.CheckOuts.SingleOrDefaultAsync(c => c.DocumentId == documentId);
         if (held is null) db.CheckOuts.Add(held = new() { DocumentId = documentId, PersonId = actor, At = calendar.Now, Until = default });
         (held.PersonId, held.At, held.Until) = (actor, calendar.Now, calendar.Now.AddHours(configuration.GetValue("Editing:CheckOutHours", 8)));

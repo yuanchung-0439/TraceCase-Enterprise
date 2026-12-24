@@ -75,6 +75,7 @@ public class CheckOutTests(Fixture fixture) : ApprovalTest(fixture)
         Assert.True((await Shown("member", document)).GetProperty("mine").GetBoolean());
         await Upload("報價單.txt", "二"u8.ToArray(), documentId: document, baseVersion: 1);
         Assert.Equal(JsonValueKind.Null, (await Shown("member", document)).ValueKind);
+        await using (var db = Db()) await db.Versions.Where(v => v.DocumentId == document).ExecuteUpdateAsync(v => v.SetProperty(x => x.Safety, Core.Documents.Safety.Available));
         await Take("boss", document);
     }
 
@@ -171,6 +172,21 @@ public class CheckOutTests(Fixture fixture) : ApprovalTest(fixture)
         await Take("member", document);
         await Ok((await As("viewer")).PostAsJsonAsync($"/api/versions/{version}/download", new { }));
         Assert.Equal(1, (await View("viewer", document)).GetProperty("currentVersion").GetInt32());
+    }
+
+    [Theory, InlineData(Core.Documents.Safety.Checking), InlineData(Core.Documents.Safety.NeedsReview)]
+    public async Task Document_with_a_version_under_inspection_cannot_be_checked_out(Core.Documents.Safety safety)
+    {
+        // Starting from the version before it would later replace that work.
+        var (document, _) = await Publish("報價單.txt", "一"u8.ToArray());
+        Assert.False((await View("boss", document)).GetProperty("pending").GetBoolean());
+        await Upload("報價單.txt", "二"u8.ToArray(), documentId: document, baseVersion: 1);
+        await using (var db = Db())
+            await db.Versions.Where(v => v.DocumentId == document && v.Number == 2).ExecuteUpdateAsync(v => v.SetProperty(x => x.Safety, safety));
+        await Refused(409, "version_pending", TryTake("boss", document));
+        // An editor cannot see that version yet, but learns why nothing can be changed. A viewer need not know.
+        Assert.True((await View("boss", document)).GetProperty("pending").GetBoolean());
+        Assert.False((await View("viewer", document)).GetProperty("pending").GetBoolean());
     }
 
     [Fact]

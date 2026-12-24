@@ -3436,6 +3436,7 @@ export interface components {
             primaryAction: null | string;
             checkOut: null | components["schemas"]["CheckOutView"];
             editing: null | components["schemas"]["EditingView"];
+            pending: boolean;
         };
         DoneInput: {
             done: boolean;

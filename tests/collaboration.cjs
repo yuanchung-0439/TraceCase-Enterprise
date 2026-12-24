@@ -214,6 +214,33 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
     console.log("12 someone who lost access leaves, the others stay");
   };
 
+  // Whoever leaves the desk is asked before the page goes on keeping them signed in.
+  const resting = async () => {
+    const id = await file("值班表.docx", "早班");
+    const page = await open(boss);
+    await page.context().clock.install();
+    const said = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/editors"))
+        said.push(r.headers()["x-background"] ? "away" : "here");
+    });
+    const next = async (minutes) => {
+      await page.context().clock.runFor(minutes * 60_000);
+      said.length = 0;
+      await page.context().clock.runFor(16_000);
+      await until(() => said.length, "a report");
+      return said.at(-1);
+    };
+    await page.goto(`/documents/${id}/edit`);
+    await saved(page);
+    assert.equal(await next(0), "here");
+    assert.equal(await next(17), "away");
+    await shot(page, "13-idle");
+    await page.getByRole("button", { name: "繼續編輯" }).press("Enter");
+    assert.equal(await next(0), "here");
+    console.log("13 leaving the desk");
+  };
+
   const borrowing = async () => {
     // 3. Check out, and give back with the next version.
     const id = await file("合約管理流程.docx", "第一條 合約應先審閱。");
@@ -288,6 +315,13 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
     await shot(one, "5-talk");
     console.log("5 comment, mention and answer");
 
+    // What someone is writing stays when they look something up, and when the thread is finished meanwhile.
+    await button(two, "回覆").click();
+    await two.getByLabel("回覆").last().fill("還沒寫完");
+    await two.getByRole("tab", { name: "版本" }).click();
+    await two.getByRole("tab", { name: "討論" }).click();
+    assert.equal(await two.getByLabel("回覆").last().inputValue(), "還沒寫完");
+
     // 6. A task with a date. Whoever gave it hears when it is done.
     await box.fill("請補上三千元的上限。");
     await button(one, "交辦").click();
@@ -298,12 +332,23 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
     await shot(one, "6-task");
     await button(one, "交辦並送出").click();
     await see(one, "今天到期");
+    const task = one
+      .getByRole("tabpanel")
+      .getByRole("listitem")
+      .filter({ hasText: "請補上三千元的上限。" });
+    await task.getByRole("button", { name: "回覆" }).click();
+    await task.getByLabel("回覆").fill("改成五千元好了");
     await two.goto("/");
     const tasks = two.getByRole("region", { name: "交辦給你" });
     await tasks.getByText("請補上三千元的上限。").waitFor();
     await shot(two, "6-home");
     await tasks.getByRole("button", { name: /^完成「請補上/ }).click();
     await two.getByText("請補上三千元的上限。").waitFor({ state: "detached" });
+    await task.getByText(`${writer.name}已完成`).waitFor();
+    const reply = await task.getByLabel("回覆").inputValue();
+    assert.equal(reply, "改成五千元好了");
+    await button(task, "取消").click();
+    await task.waitFor({ state: "hidden" });
     await one.goto("/");
     await notice(one, /交辦的事項已完成/);
     await one.getByRole("button", { name: /^已完成 1/ }).click();
@@ -457,11 +502,36 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   try {
     // Only some of them: ONLY="finding handy" while working on one.
     const all = {
-      ...{ editing, refusing, removing },
+      ...{ editing, refusing, removing, resting },
       ...{ borrowing, talking, finding, handy },
     };
     const only = process.env.ONLY?.split(" ") ?? Object.keys(all);
     await settle(...only.filter((k) => all[k]).map((k) => all[k]()));
+
+    // 14. The editor keeps a save to itself while the storage does not answer. Nobody may be told that it is safe.
+    if (!process.env.ONLY || only.includes("storage")) {
+      const id = await file("盤點紀錄.docx", "倉庫一");
+      const page = await open(boss);
+      await page.goto(`/documents/${id}/edit`);
+      await cursor(page);
+      const status = page.getByRole("status");
+      docker("pause", container("objects"));
+      try {
+        await page.keyboard.type("倉庫二", { delay: 15 });
+        await status.filter({ hasText: "正在儲存" }).waitFor();
+        await button(page, "完成編輯").click();
+        for (let i = 0; i < 50; i++) {
+          assert.match(await status.innerText(), /正在儲存/);
+          await page.waitForTimeout(500);
+        }
+      } finally {
+        docker("unpause", container("objects"));
+      }
+      await page.getByRole("tab", { name: "版本" }).waitFor();
+      await available(id, 2);
+      assert.match(await text(id), /倉庫二/);
+      console.log("14 not saved before the platform has it");
+    }
 
     // 10. Without the editor the way on is to check out. Last, because it takes the editor from everyone.
     if (!process.env.ONLY || only.includes("down")) {

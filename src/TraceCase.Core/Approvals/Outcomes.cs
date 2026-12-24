@@ -40,7 +40,7 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
         var document = await access.Demand(approval.RequesterId, version.DocumentId, DocAction.Edit);
         await LowerLevelOutcome.DemandNotMoving(db, document.Id);
         await checkOuts.DemandEditable(approval.RequesterId, document.Id);
-        if (await db.Versions.AnyAsync(v => v.DocumentId == document.Id && v.Number > version.Number))
+        if (await db.Versions.AnyAsync(v => v.DocumentId == document.Id && v.Number > version.Number && v.Safety != Safety.Blocked))
             throw new Fault("not_latest", "這份文件已有較新的版本，請送審最新版。", 422);
         var chosen = Read(terms, new PublishTerms());
         if (chosen.EffectiveOn < calendar.Today) throw new Fault("bad_terms", "生效日不可早於今天。", 422);

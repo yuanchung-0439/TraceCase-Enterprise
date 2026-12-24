@@ -19,8 +19,8 @@ const LONG = 30_000;
 const clock = (at: string) => when(at).split(" ").at(-1);
 
 /**
- * The online editor in the whole window, under one bar of the platform. The editor says when something was typed;
- * only the platform knows whether it was stored, so "saved" always means that the platform has it.
+ * The online editor in the whole window, under one bar of the platform. The editor says when something was typed.
+ * Its own saves only reach its own memory, so "saved" waits until it also passes on that the platform stored them.
  */
 export function EditPage({ id, me, onRefused }: { id: string; me: S<"MeView">; onRefused: (error: Refusal) => void }) {
   const { data: doc } = useData<S<"DocumentView">>(`/api/documents/${id}`);
@@ -40,21 +40,19 @@ export function EditPage({ id, me, onRefused }: { id: string; me: S<"MeView">; o
   const seats = useRef<string[]>([]);
   const refused = useRef(onRefused);
   refused.current = onRefused;
-  // What was stored when the first change since then was typed. Empty while everything is stored.
-  const [base, latest] = [useRef<string>(), useRef<string>()];
+  /** Something was typed that the editor has not saved. */
   const modified = useRef(false);
-  /** A save failed, so "nothing changed" afterwards says nothing about what the platform has. */
-  const failed = useRef(false);
-
-  const settle = useCallback(() => {
-    base.current = undefined;
-    failed.current = false;
-    setUnsaved(false);
-  }, []);
-  const begin = useCallback(() => {
-    base.current ??= latest.current ?? "";
-    setUnsaved(true);
-  }, []);
+  /** Times the platform must still confirm. Two when one save was on its way as the next was made. */
+  const owed = useRef(0);
+  /** When the platform last stored the file. The editor repeats it when somebody joins. */
+  const stored = useRef("");
+  /** A save was asked for although nothing changed, only to hear from the platform. */
+  const forced = useRef(false);
+  /** Waits for what the editor says to the last save. */
+  const asking = useRef(false);
+  /** Nobody touched this editor for a while. */
+  const away = useRef(true);
+  const [idle, setIdle] = useState(false);
 
   const join = useCallback(async () => {
     const got = await request<Ticket>("POST", `/api/documents/${id}/edit`);
@@ -89,20 +87,18 @@ export function EditPage({ id, me, onRefused }: { id: string; me: S<"MeView">; o
     (MessageId: string, Values: object = {}) => ticket && frame.current?.contentWindow?.postMessage(JSON.stringify({ MessageId, SendTime: Date.now(), Values }), new URL(ticket.action).origin),
     [ticket],
   );
-  const save = useCallback(() => say("Action_Save", { DontTerminateEdit: true, DontSaveIfUnmodified: true, Notify: true }), [say]);
+  const save = useCallback((always = false) => say("Action_Save", { DontTerminateEdit: true, DontSaveIfUnmodified: !always, Notify: true }), [say]);
 
   const report = useCallback(async () => {
     const seat = seats.current.at(-1);
     if (!seat) return;
     try {
-      const now = await request<Editing | null>("POST", `/api/documents/${id}/editors`, { seat }, undefined, true);
+      const now = await request<Editing | null>("POST", `/api/documents/${id}/editors`, { seat }, undefined, away.current);
       if (!seats.current.length) return;
       setLost(false);
       if (now?.state !== "Open") return refused.current(new Refusal(409, "edit_ended", "這次線上編輯已經結束。要繼續修改時，請重新開啟。"));
-      latest.current = now.savedAt;
-      if (base.current === "") base.current = now.savedAt;
       setView(now);
-      if (base.current !== undefined && !modified.current && base.current !== now.savedAt) settle();
+      if (!modified.current && !owed.current && !asking.current && Date.parse(now.savedAt) >= (Date.parse(stored.current) || 0)) setUnsaved(false);
       // Someone whose access was removed is still in the editor until another page there closes that view.
       for (const v of views.current) if (now.removed.includes(v.UserId)) say("Action_RemoveView", { ViewId: Number(v.ViewId) });
     } catch (e) {
@@ -111,7 +107,7 @@ export function EditPage({ id, me, onRefused }: { id: string; me: S<"MeView">; o
       if (status && status < 500 && status !== 429) refused.current(e as Refusal);
       else setLost(true);
     }
-  }, [id, say, settle]);
+  }, [id, say]);
   const often = unsaved || lost || leaving;
   useEffect(() => {
     if (!ticket) return;
@@ -126,7 +122,7 @@ export function EditPage({ id, me, onRefused }: { id: string; me: S<"MeView">; o
   }, []);
   useEffect(() => {
     if (!unsaved) return;
-    const timer = setInterval(save, SAVE);
+    const timer = setInterval(() => save(), SAVE);
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     addEventListener("beforeunload", warn);
     return () => {
@@ -146,25 +142,40 @@ export function EditPage({ id, me, onRefused }: { id: string; me: S<"MeView">; o
       } catch {
         return;
       }
-      const values = (message.Values ?? {}) as { Status?: string; Modified?: boolean; success?: boolean; result?: string };
+      const values = (message.Values ?? {}) as { Status?: string; Modified?: boolean; LastModifiedTime?: string; success?: boolean; result?: string };
       switch (message.MessageId) {
         case "App_LoadingStatus":
           if (values.Status === "Frame_Ready") say("Host_PostmessageReady");
-          if (values.Status === "Document_Loaded") setReady(true);
+          if (values.Status === "Document_Loaded") {
+            setReady(true);
+            away.current = false;
+          }
+          break;
+        case "User_Idle":
+          // What others type changes the document as well, and the editor never says that somebody is back. So the page asks.
+          away.current = true;
+          setIdle(true);
           break;
         case "Doc_ModifiedStatus":
+          if (values.Modified) setUnsaved(true);
+          else if (modified.current) owed.current = owed.current ? 2 : 1;
           modified.current = !!values.Modified;
-          if (values.Modified) begin();
-          else void report();
           break;
-        case "Doc_LastModifiedTime": // The platform has just answered a save.
+        case "Doc_LastModifiedTime":
+          if (owed.current && (forced.current || values.LastModifiedTime !== stored.current)) owed.current = forced.current ? 0 : owed.current - 1;
+          forced.current = false;
+          stored.current = values.LastModifiedTime ?? "";
           void report();
           break;
         case "Action_Save_Resp":
-          // Nothing differs from what was stored, for example after undoing everything.
-          if (values.success === false && values.result !== "unmodified") failed.current = true;
-          if (values.result === "unmodified" && !failed.current && !modified.current && base.current === latest.current) settle();
-          else void report();
+          asking.current = false;
+          if (values.success && !modified.current) owed.current ||= 1;
+          else if (values.result === "unmodified" && !modified.current && owed.current) {
+            // Saved in the editor, or undone. Only the platform's answer to another save tells which.
+            forced.current = true;
+            save(true);
+          }
+          void report();
           break;
         case "App_TokenExpiring":
           join().then(
@@ -182,11 +193,12 @@ export function EditPage({ id, me, onRefused }: { id: string; me: S<"MeView">; o
     };
     addEventListener("message", hear);
     return () => removeEventListener("message", hear);
-  }, [ticket, say, join, report, begin, settle]);
+  }, [ticket, say, save, join, report]);
 
   // Finishing: one more save, and the page stays until the platform has it.
   const finish = () => {
-    begin();
+    asking.current = true;
+    setUnsaved(true);
     setLeaving(true);
     save();
   };
@@ -265,6 +277,22 @@ export function EditPage({ id, me, onRefused }: { id: string; me: S<"MeView">; o
           </>
         )}
         {!ready && <p className="quiet">正在開啟文件</p>}
+        {idle && (
+          <button
+            type="button"
+            className="idle"
+            autoFocus
+            onClick={() => {
+              away.current = false;
+              setIdle(false);
+              void report();
+              frame.current?.focus();
+            }}
+          >
+            <span>你有一段時間沒有操作了</span>
+            <strong>繼續編輯</strong>
+          </button>
+        )}
       </main>
       {listed && (
         <Modal label="正在編輯的人" className="notices here" onClose={() => setListed(false)} light>

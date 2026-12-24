@@ -286,6 +286,17 @@ public class EditingOutcomeTests(Fixture fixture) : EditingTest(fixture)
     }
 
     [Fact]
+    public async Task Draft_can_be_submitted_after_refused_work_on_it_was_given_up()
+    {
+        var (id, _, _) = await HeldBack();
+        await using (var db = Db()) await db.Documents.Where(d => d.Id == id).ExecuteUpdateAsync(d => d.SetProperty(x => x.TypeId, Notice.Id));
+        Assert.Equal(JsonValueKind.Null, (await View("member", id)).GetProperty("primaryAction").ValueKind);
+        await Ok((await As("member")).DeleteAsync($"/api/documents/{id}/edit"));
+        Assert.Equal("submit", (await View("member", id)).GetProperty("primaryAction").GetString());
+        await Submit("member", (await Versions(id))[0].Id);
+    }
+
+    [Fact]
     public async Task Work_under_way_cannot_be_given_up()
     {
         var id = await Office();

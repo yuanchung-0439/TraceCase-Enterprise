@@ -31,7 +31,7 @@ export function situation(doc: Doc, me: S<"MeView">) {
     joins: live,
     inside: live && editing.editors.some((e) => e.id === me.id),
     fromEditor: newest.safety === "Checking" && newest.editors.length > 0,
-    pending: newest.safety === "Checking" || newest.safety === "NeedsReview",
+    pending: doc.pending,
   };
 }
 
@@ -86,7 +86,7 @@ export function EditStrip({ doc, me, down, reload, onCheckOut, manages }: { doc:
         >
           {editing.reason ? (
             <>
-              <strong>這次的修改沒有成為新版本，{HELD[editing.reason] ?? "因為沒有通過安全檢測。"}</strong>內容保留到 {until}，修正後就能通過。原因只有參與編輯的人看得到。
+              <strong>這次的修改沒有成為新版本，{HELD[editing.reason] ?? "因為沒有通過安全檢測。"}</strong>內容保留到 {until}，修正後就能通過。原因只有參與編輯的人和責任人看得到。
             </>
           ) : (
             <>
@@ -115,6 +115,13 @@ export function EditStrip({ doc, me, down, reload, onCheckOut, manages }: { doc:
     strips.push(
       <Strip key="checking" icon={LoaderCircle}>
         <strong>{joined(asYou(newest.editors, me.name))}的修改正在檢測。</strong>通過後會成為 v{newest.number}，在那之前其他成員看到的是 v{seen}。
+      </Strip>,
+    );
+  else if (doc.pending && newest.safety !== "Checking" && newest.safety !== "NeedsReview")
+    // A colleague's, which nobody else sees before it has passed.
+    strips.push(
+      <Strip key="pending" icon={LoaderCircle}>
+        <strong>有一個較新的版本正在檢測或等待查核。</strong>在那之前不能上傳新版、簽出或線上編輯。
       </Strip>,
     );
   if (checkOut)

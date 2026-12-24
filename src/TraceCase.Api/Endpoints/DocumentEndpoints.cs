@@ -32,7 +32,9 @@ public sealed record TypeRef(Guid Id, string Name, SignatureLevel Signature);
 /// <summary>PrimaryAction is what this person most likely came for: sign, submit or revise. Null for documents without a type.</summary>
 public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string SpaceName, Guid? FolderId, Level Level, int? CurrentVersion,
     PersonRef Responsible, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Revision, DownloadRule DownloadRule,
-    IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions, TypeRef? Type, int? EffectiveVersion, string? PrimaryAction, CheckOutView? CheckOut, EditingView? Editing);
+    IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions, TypeRef? Type, int? EffectiveVersion, string? PrimaryAction, CheckOutView? CheckOut, EditingView? Editing,
+    /// <summary>A newer version waits for inspection, also when this editor may not see it yet.</summary>
+    bool Pending);
 /// <summary>What the engine wrote for one page. Search went to the index and is never sent to a browser.</summary>
 public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, string Search = "");
 public sealed record PageView(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, int Pages, string Watermark);
@@ -218,16 +220,17 @@ static class DocumentEndpoints
                 .. role >= SpaceRole.Editor && versions.FirstOrDefault(v => v.Number == d.CurrentVersion) is { } newest && editing.Offered(d.Name, LevelRules.Highest(d.Level, newest.Level), newest.Size) ? ["editOnline"] : Array.Empty<string>()], versions, type, effective, type is null ? null : await Primary(),
             role >= SpaceRole.Editor && await checkOuts.Current(id) is { } held
                 ? new(await db.People.Where(p => p.Id == held.PersonId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(), held.Until, held.PersonId == me) : null,
-            work);
+            work, role >= SpaceRole.Editor && await db.Versions.Where(v => v.DocumentId == id).AnyAsync(Lifecycle.Uninspected));
 
         async Task<string?> Primary()
         {
             var open = await access.Deciding(me).Where(a => a.DocumentId == id && a.Kind == ApprovalKind.Publish).Select(a => (Guid?)a.Id).FirstOrDefaultAsync();
             if (open is not null && (await approvals.Actions(actor, await approvals.Find(me, open.Value))).Contains("approve")) return "sign";
             // While a newer upload is being inspected there is nothing to submit yet.
-            if (role < SpaceRole.Editor || versions.FirstOrDefault() is not { Safety: Safety.Available } latest
-                || latest.Number != await db.Versions.Where(v => v.DocumentId == id).MaxAsync(v => v.Number)) return null;
-            return latest.Stage switch { Stage.Draft => "submit", Stage.Effective or Stage.Retired => "revise", _ => null };
+            // A refused one is out of the race.
+            if (role < SpaceRole.Editor || versions.FirstOrDefault(v => v.Safety != Safety.Blocked) is not { Safety: Safety.Available } latest
+                || await db.Versions.AnyAsync(v => v.DocumentId == id && v.Number > latest.Number && v.Safety != Safety.Blocked)) return null;
+            return latest.Stage switch { Stage.Draft => work is null ? "submit" : null, Stage.Effective or Stage.Retired => "revise", _ => null };
         }
     }
 

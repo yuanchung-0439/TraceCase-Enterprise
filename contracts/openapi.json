@@ -3665,7 +3665,8 @@
           "effectiveVersion",
           "primaryAction",
           "checkOut",
-          "editing"
+          "editing",
+          "pending"
         ],
         "type": "object",
         "properties": {
@@ -3772,6 +3773,9 @@
                 "$ref": "#/components/schemas/EditingView"
               }
             ]
+          },
+          "pending": {
+            "type": "boolean"
           }
         }
       },

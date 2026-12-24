@@ -16,7 +16,7 @@ export function Discussion({ documentId, versionId }: { documentId: string; vers
   if (!data) return <Loading error={error} />;
   const isDone = (c: Comment) => !!c.doneAt;
   const count = data.items.filter(isDone).length;
-  const shown = data.items.filter((c) => isDone(c) === finished);
+  const none = !data.items.some((c) => isDone(c) === finished);
   const choice = (done: boolean, name: string, n: number) => (
     <button type="button" aria-pressed={finished === done} onClick={() => setFinished(done)}>
       {name} {n}
@@ -28,13 +28,14 @@ export function Discussion({ documentId, versionId }: { documentId: string; vers
         {choice(false, "進行中", data.items.length - count)}
         {choice(true, "已完成", count)}
       </div>
-      {shown.length ? (
+      {data.items.length > 0 && (
         <ul>
-          {shown.map((c) => (
-            <Thread key={c.id} thread={c} documentId={documentId} versionId={data.canComment ? versionId : undefined} reload={reload} />
+          {data.items.map((c) => (
+            <Thread key={c.id} thread={c} away={isDone(c) !== finished} documentId={documentId} versionId={data.canComment ? versionId : undefined} reload={reload} />
           ))}
         </ul>
-      ) : (
+      )}
+      {none && (
         <p className="quiet">{finished ? "還沒有完成的交辦。" : "還沒有討論。留言給同事，或把要修改的地方交辦出去。"}</p>
       )}
       {!data.canComment ? (
@@ -42,24 +43,26 @@ export function Discussion({ documentId, versionId }: { documentId: string; vers
       ) : !versionId ? (
         <p className="quiet">文件通過安全檢測後才能留言。</p>
       ) : (
-        !finished && (
-          <Compose
-            label="新增留言"
-            action="送出"
-            assigns
-            send={async (written) => {
-              await request("POST", `/api/documents/${documentId}/comments`, { versionId, ...written });
-              reload();
-            }}
-          />
-        )
+        <Compose
+          hidden={finished}
+          label="新增留言"
+          action="送出"
+          assigns
+          send={async (written) => {
+            await request("POST", `/api/documents/${documentId}/comments`, { versionId, ...written });
+            reload();
+          }}
+        />
       )}
     </div>
   );
 }
 
-function Thread({ thread: c, documentId, versionId, reload }: { thread: Comment; documentId: string; versionId?: string; reload: () => void }) {
+/** Everything stays in the page. A thread that belongs to the other list leaves the view, but not while someone writes in it. */
+function Thread({ thread: c, away, documentId, versionId, reload }: { thread: Comment; away: boolean; documentId: string; versionId?: string; reload: () => void }) {
   const [replying, setReplying] = useState(false);
+  const [changing, setChanging] = useState<string[]>([]);
+  const change = (id: string, on: boolean) => setChanging((ids) => (on ? [...ids, id] : ids.filter((i) => i !== id)));
   const { busy, error, run } = useAction();
   const finish = (done: boolean) =>
     void run(async () => {
@@ -67,8 +70,8 @@ function Thread({ thread: c, documentId, versionId, reload }: { thread: Comment;
       announce();
     });
   return (
-    <li>
-      <Said comment={c} reload={reload}>
+    <li hidden={away && !replying && !changing.length}>
+      <Said comment={c} reload={reload} edits={changing.includes(c.id)} onEdit={change}>
         {c.assignee && (
           <div className={`job ${c.doneAt ? "done" : isOverdue(c.dueOn) ? "late" : ""}`}>
             <Icon of={c.doneAt ? CircleCheck : CalendarClock} />
@@ -83,7 +86,7 @@ function Thread({ thread: c, documentId, versionId, reload }: { thread: Comment;
         <ul>
           {c.replies.map((r) => (
             <li key={r.id}>
-              <Said comment={r} reload={reload} small />
+              <Said comment={r} reload={reload} edits={changing.includes(r.id)} onEdit={change} small />
             </li>
           ))}
         </ul>
@@ -123,11 +126,11 @@ function Thread({ thread: c, documentId, versionId, reload }: { thread: Comment;
 }
 
 /** One comment. Whoever wrote it can change it in place. */
-function Said({ comment: c, small, reload, children }: { comment: Comment; small?: boolean; reload: () => void; children?: ReactNode }) {
-  const [changing, setChanging] = useState<"edit" | "delete">();
+function Said({ comment: c, small, edits, onEdit, reload, children }: { comment: Comment; small?: boolean; edits: boolean; onEdit: (id: string, on: boolean) => void; reload: () => void; children?: ReactNode }) {
+  const [deleting, setDeleting] = useState(false);
   const { busy, error, run } = useAction();
   if (c.deleted) return <p className="quiet">這則留言已刪除。</p>;
-  if (changing === "edit")
+  if (edits)
     return (
       <Compose
         label="修改留言"
@@ -135,10 +138,10 @@ function Said({ comment: c, small, reload, children }: { comment: Comment; small
         autoFocus
         assigns={!small}
         from={c}
-        onCancel={() => setChanging(undefined)}
+        onCancel={() => onEdit(c.id, false)}
         send={async (written) => {
           await request("PATCH", `/api/comments/${c.id}`, written);
-          setChanging(undefined);
+          onEdit(c.id, false);
           reload();
         }}
       />
@@ -157,12 +160,12 @@ function Said({ comment: c, small, reload, children }: { comment: Comment; small
             </small>
           </span>
           {c.canEdit && (
-            <button type="button" className="plain icon" aria-label="修改留言" onClick={() => setChanging("edit")}>
+            <button type="button" className="plain icon" aria-label="修改留言" onClick={() => onEdit(c.id, true)}>
               <Icon of={Pencil} />
             </button>
           )}
           {c.canDelete && (
-            <button type="button" className="plain icon" aria-label="刪除留言" onClick={() => setChanging("delete")}>
+            <button type="button" className="plain icon" aria-label="刪除留言" onClick={() => setDeleting(true)}>
               <Icon of={Trash2} />
             </button>
           )}
@@ -172,8 +175,8 @@ function Said({ comment: c, small, reload, children }: { comment: Comment; small
         </p>
         {children}
       </div>
-      {changing === "delete" && (
-        <Dialog title="刪除留言" onClose={() => setChanging(undefined)}>
+      {deleting && (
+        <Dialog title="刪除留言" onClose={() => setDeleting(false)}>
           <p>刪除後無法復原。{c.assignee && "這則留言的交辦也會取消。"}</p>
           <div className="line">
             <button
@@ -190,7 +193,7 @@ function Said({ comment: c, small, reload, children }: { comment: Comment; small
               <Icon of={Trash2} />
               刪除
             </button>
-            <button type="button" onClick={() => setChanging(undefined)}>
+            <button type="button" onClick={() => setDeleting(false)}>
               取消
             </button>
           </div>
@@ -224,6 +227,7 @@ interface Written {
 
 /** Writing a comment. An @ offers people, and a comment can become a task for one of them. */
 function Compose({
+  hidden,
   label,
   action,
   from,
@@ -232,6 +236,7 @@ function Compose({
   onCancel,
   send,
 }: {
+  hidden?: boolean;
   label: string;
   action: string;
   from?: Comment;
@@ -310,6 +315,7 @@ function Compose({
   const missing = !body.trim() || (assigning && !assignee && !from);
   return (
     <form
+      hidden={hidden}
       className={`compose ${assigning ? "" : "short"}`}
       onSubmit={(e) => {
         e.preventDefault();

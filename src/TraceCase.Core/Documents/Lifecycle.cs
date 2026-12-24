@@ -37,4 +37,13 @@ public static class Lifecycle
         if (await db.Versions.AnyAsync(v => v.DocumentId == documentId && v.Stage == Stage.InReview))
             throw new Fault("in_review", "這份文件正在審核，不能修改。請先撤回送審，或等審核完成。");
     }
+
+    public static readonly Expression<Func<Version, bool>> Uninspected = v => v.Safety == Safety.Checking || v.Safety == Safety.NeedsReview;
+
+    /// <summary>Whoever starts from the version before it would later replace that work without knowing.</summary>
+    public static async Task DemandInspected(TraceDb db, Guid documentId, string next)
+    {
+        if (await db.Versions.Where(v => v.DocumentId == documentId).AnyAsync(Uninspected))
+            throw new Fault("version_pending", $"上一版還在檢測或等待查核，完成後才能{next}。");
+    }
 }
