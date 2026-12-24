@@ -1450,6 +1450,254 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{id}/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommentsView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CommentInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommentId"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/comments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CommentEdit"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/comments/{id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DoneInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TasksView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/versions/{id}/download": {
         parameters: {
             query?: never;
@@ -2736,6 +2984,12 @@ export interface components {
         ApproveInput: {
             comment?: null | string;
         };
+        CheckOutView: {
+            person: components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            until: string;
+            mine: boolean;
+        };
         CloseInput: {
             note: string;
         };
@@ -2744,6 +2998,58 @@ export interface components {
             id: string;
             name: string;
             departmentName: null | string;
+        };
+        CommentEdit: {
+            body: string;
+            mentions?: null | string[];
+            /** Format: uuid */
+            assigneeId?: null | string;
+            /** Format: date */
+            dueOn?: null | string;
+        };
+        CommentId: {
+            /** Format: uuid */
+            id: string;
+        };
+        CommentInput: {
+            /** Format: uuid */
+            versionId: string;
+            body: string;
+            /** Format: uuid */
+            parentId?: null | string;
+            mentions?: null | string[];
+            /** Format: uuid */
+            assigneeId?: null | string;
+            /** Format: date */
+            dueOn?: null | string;
+        };
+        CommentsView: {
+            canComment: boolean;
+            items: components["schemas"]["CommentView"][];
+        };
+        CommentView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            version: number;
+            author: components["schemas"]["PersonRef"];
+            body: string;
+            mentions: components["schemas"]["PersonRef"][];
+            assignee: null | components["schemas"]["PersonRef"];
+            /** Format: date */
+            dueOn: null | string;
+            /** Format: date-time */
+            doneAt: null | string;
+            doneBy: null | string;
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            editedAt: null | string;
+            deleted: boolean;
+            canEdit: boolean;
+            canDelete: boolean;
+            canFinish: boolean;
+            replies: components["schemas"]["CommentView"][];
         };
         CompleteInput: {
             sha256?: null | string;
@@ -2875,6 +3181,10 @@ export interface components {
             /** Format: int32 */
             effectiveVersion: null | number;
             primaryAction: null | string;
+            checkOut: null | components["schemas"]["CheckOutView"];
+        };
+        DoneInput: {
+            done: boolean;
         };
         DownloadInput: {
             purpose?: null | string;
@@ -3047,7 +3357,7 @@ export interface components {
             name: string;
         };
         /** @enum {unknown} */
-        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring";
+        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone";
         NoticesView: {
             /** Format: int32 */
             unread: number;
@@ -3325,6 +3635,23 @@ export interface components {
         Submitted: {
             /** Format: uuid */
             id: string;
+        };
+        TasksView: {
+            mine: components["schemas"]["TaskView"][];
+            given: components["schemas"]["TaskView"][];
+        };
+        TaskView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            documentId: string;
+            documentName: string;
+            body: string;
+            person: string;
+            /** Format: date */
+            dueOn: null | string;
+            /** Format: date-time */
+            at: string;
         };
         TransferInput: {
             /** Format: uuid */

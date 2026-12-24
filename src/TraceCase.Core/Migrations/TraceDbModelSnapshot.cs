@@ -758,6 +758,97 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("sign_in_attempts", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Discussion.Comment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssigneeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assignee_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<DateTimeOffset?>("DoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("done_at");
+
+                    b.Property<Guid?>("DoneById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("done_by_id");
+
+                    b.Property<DateOnly?>("DueOn")
+                        .HasColumnType("date")
+                        .HasColumnName("due_on");
+
+                    b.Property<DateTimeOffset?>("EditedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("edited_at");
+
+                    b.PrimitiveCollection<Guid[]>("Mentions")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("mentions");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.Property<DateTimeOffset?>("RemindedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reminded_at");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_comments");
+
+                    b.HasIndex("AssigneeId")
+                        .HasDatabaseName("ix_comments_assignee_id")
+                        .HasFilter("done_at is null");
+
+                    b.HasIndex("AuthorId")
+                        .HasDatabaseName("ix_comments_author_id");
+
+                    b.HasIndex("DueOn")
+                        .HasDatabaseName("ix_comments_due_on")
+                        .HasFilter("assignee_id is not null and done_at is null and reminded_at is null");
+
+                    b.HasIndex("ParentId")
+                        .HasDatabaseName("ix_comments_parent_id");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_comments_version_id");
+
+                    b.HasIndex("DocumentId", "Id")
+                        .HasDatabaseName("ix_comments_document_id_id");
+
+                    b.ToTable("comments", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Documents.Document", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1098,6 +1189,33 @@ namespace TraceCase.Core.Migrations
                         .HasDatabaseName("ix_versions_document_id_number");
 
                     b.ToTable("versions", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Editing.CheckOut", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset>("Until")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("until");
+
+                    b.HasKey("DocumentId")
+                        .HasName("pk_check_outs");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_check_outs_person_id");
+
+                    b.ToTable("check_outs", (string)null);
                 });
 
             modelBuilder.Entity("TraceCase.Core.Jobs.Job", b =>
@@ -1616,6 +1734,46 @@ namespace TraceCase.Core.Migrations
                     b.Navigation("Person");
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Discussion.Comment", b =>
+                {
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("AssigneeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_comments_people_assignee_id");
+
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_comments_people_author_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_comments_documents_document_id");
+
+                    b.HasOne("TraceCase.Core.Discussion.Comment", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_comments_comments_parent_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Version", "Version")
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_comments_versions_version_id");
+
+                    b.Navigation("Document");
+
+                    b.Navigation("Version");
+                });
+
             modelBuilder.Entity("TraceCase.Core.Documents.Document", b =>
                 {
                     b.HasOne("TraceCase.Core.Spaces.Folder", null)
@@ -1689,6 +1847,23 @@ namespace TraceCase.Core.Migrations
                         .HasConstraintName("fk_versions_people_uploaded_by_id");
 
                     b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Editing.CheckOut", b =>
+                {
+                    b.HasOne("TraceCase.Core.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_check_outs_documents_document_id");
+
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_check_outs_people_person_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Jobs.Job", b =>

@@ -86,6 +86,12 @@ public sealed class MailOutbox(TraceDb db, MailSettings settings, PublicAddress 
         NoticeKind.Finished => "您送出的案件已完成",
         NoticeKind.Overdue => "有案件已超過期限",
         NoticeKind.Stuck => "有案件無法繼續，需要您處理",
+        NoticeKind.CheckOutEnded => "您簽出的文件已由管理者解除簽出",
+        NoticeKind.Mentioned => "有人在文件的討論中提及您",
+        NoticeKind.Replied => "有人回覆您的留言",
+        NoticeKind.Assigned => "有人交辦事項給您",
+        NoticeKind.TaskDue => "您有交辦事項到期",
+        NoticeKind.TaskDone => "您交辦的事項已完成",
         _ => "有項目即將到期",
     };
 

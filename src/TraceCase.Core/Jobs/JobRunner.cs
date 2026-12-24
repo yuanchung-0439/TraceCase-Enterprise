@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Discussion;
 using TraceCase.Core.Notices;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
@@ -118,6 +119,7 @@ public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<Internal
         Every<JobRunner>(TimeSpan.FromHours(1), r => r.CleanUp(), stop),
         Every<Overdue>(TimeSpan.FromMinutes(1), o => o.Run(stop), stop),
         Every<Publishing>(TimeSpan.FromMinutes(1), p => p.TakeEffect(stop), stop),
+        Every<CommentService>(TimeSpan.FromMinutes(1), c => c.Remind(stop), stop),
         Every<MailOutbox>(TimeSpan.FromMinutes(1), m => m.Run(stop), stop));
 
     async Task Loop(CancellationToken stop)

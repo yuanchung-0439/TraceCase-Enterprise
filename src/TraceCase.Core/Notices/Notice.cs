@@ -3,7 +3,7 @@ using TraceCase.Core.Directory;
 
 namespace TraceCase.Core.Notices;
 
-public enum NoticeKind { YourTurn, Returned, Finished, Overdue, Stuck, Expiring }
+public enum NoticeKind { YourTurn, Returned, Finished, Overdue, Stuck, Expiring, CheckOutEnded, Mentioned, Replied, Assigned, TaskDue, TaskDone }
 
 public sealed class Notice
 {

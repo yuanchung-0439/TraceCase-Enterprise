@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Editing;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core.Documents;
@@ -9,7 +10,7 @@ namespace TraceCase.Core.Documents;
 public sealed record DocumentChange(string Name, Guid ResponsibleId, Guid? FolderId = null, Guid? TypeId = null);
 public sealed record ShareInput(PrincipalKind Kind, Guid PrincipalId, SpaceRole Role, DateTimeOffset? ExpiresAt = null);
 
-public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, Publishing publishing, AuditLog audit, TimeProvider clock)
+public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, Publishing publishing, CheckOutService checkOuts, AuditLog audit, TimeProvider clock)
 {
     public async Task Update(Guid actor, Guid id, uint revision, DocumentChange change)
     {
@@ -18,7 +19,7 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
         var manages = await access.RoleOn(actor, id) == SpaceRole.Manager;
         var name = FileNames.Clean(change.Name);
         FileNames.SameType(document.Name, name);
-        if ((name, change.FolderId, change.TypeId) != (document.Name, document.FolderId, document.TypeId)) await Lifecycle.DemandEditable(db, id);
+        if ((name, change.FolderId, change.TypeId) != (document.Name, document.FolderId, document.TypeId)) await checkOuts.DemandEditable(actor, id);
         if (change.TypeId != document.TypeId)
         {
             if (change.TypeId is { } type && !await db.DocumentTypes.AnyAsync(t => t.Id == type && t.Active)) throw DocumentTypes.Missing();
@@ -64,7 +65,7 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     public async Task Delete(Guid actor, Guid id)
     {
         var document = await access.Demand(actor, id, DocAction.Edit);
-        await Lifecycle.DemandEditable(db, id);
+        await checkOuts.DemandEditable(actor, id);
         document.DeletedAt = clock.GetUtcNow();
         Log(actor, "document.delete", document);
         await db.SaveChangesAsync();

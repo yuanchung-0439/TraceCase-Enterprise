@@ -8,7 +8,9 @@ using TraceCase.Core.Access;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Discussion;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Editing;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
 using TraceCase.Core.Sharing;
@@ -34,6 +36,8 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Documents.Version> Versions => Set<Documents.Version>();
     public DbSet<Upload> Uploads => Set<Upload>();
     public DbSet<UploadPart> UploadParts => Set<UploadPart>();
+    public DbSet<Comment> Comments => Set<Comment>();
+    public DbSet<CheckOut> CheckOuts => Set<CheckOut>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Approval> Approvals => Set<Approval>();
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
@@ -129,6 +133,25 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasMany(x => x.Parts).WithOne().HasForeignKey(x => x.UploadId);
         });
         model.Entity<UploadPart>().HasKey(x => new { x.UploadId, x.Number });
+        model.Entity<Comment>(e =>
+        {
+            e.HasIndex(x => new { x.DocumentId, x.Id });
+            e.HasIndex(x => x.AssigneeId).HasFilter("done_at is null");
+            e.HasIndex(x => x.DueOn).HasFilter("assignee_id is not null and done_at is null and reminded_at is null");
+            e.HasIndex(x => x.AuthorId);
+            e.HasOne(x => x.Document).WithMany().OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Comment>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.AssigneeId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<CheckOut>(e =>
+        {
+            e.HasKey(x => x.DocumentId);
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
         model.Entity<Job>(e =>
         {
             e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });

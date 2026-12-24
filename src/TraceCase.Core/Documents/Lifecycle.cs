@@ -32,7 +32,7 @@ public static class Lifecycle
         && await db.Versions.AnyAsync(v => v.DocumentId == version.DocumentId && v.Id != version.Id && (v.Stage == Stage.Approved || v.Stage == Stage.Effective));
 
     /// <summary>Signers decide about what they see, so nothing may change underneath them.</summary>
-    public static async Task DemandEditable(TraceDb db, Guid documentId)
+    public static async Task DemandNotInReview(TraceDb db, Guid documentId)
     {
         if (await db.Versions.AnyAsync(v => v.DocumentId == documentId && v.Stage == Stage.InReview))
             throw new Fault("in_review", "這份文件正在審核，不能修改。請先撤回送審，或等審核完成。");

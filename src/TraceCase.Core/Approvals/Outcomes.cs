@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using TraceCase.Core.Access;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Editing;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Signing;
 using Version = TraceCase.Core.Documents.Version;
@@ -27,7 +28,7 @@ public interface IApprovalOutcome
 
 public sealed record PublishTerms(DateOnly? EffectiveOn = null);
 
-public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, Publishing publishing, OrganizationCalendar calendar) : IApprovalOutcome
+public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, Publishing publishing, CheckOutService checkOuts, OrganizationCalendar calendar) : IApprovalOutcome
 {
     /// <summary>How terms are read and stored, for every kind.</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(allowIntegerValues: false) } };
@@ -38,6 +39,7 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
     {
         var document = await access.Demand(approval.RequesterId, version.DocumentId, DocAction.Edit);
         await LowerLevelOutcome.DemandNotMoving(db, document.Id);
+        await checkOuts.DemandEditable(approval.RequesterId, document.Id);
         if (await db.Versions.AnyAsync(v => v.DocumentId == document.Id && v.Number > version.Number))
             throw new Fault("not_latest", "這份文件已有較新的版本，請送審最新版。", 422);
         var chosen = Read(terms, new PublishTerms());
@@ -53,6 +55,7 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
         approval.State = ApprovalState.Preparing;
         jobs.Add(JobKind.Render, version.Id, approval.Id);
         Lifecycle.Move(version, Stage.InReview);
+        await checkOuts.Finish(approval.RequesterId, document.Id);
         // Also changes the revision, so an edit that was already on its way is refused.
         document.UpdatedAt = calendar.Now;
     }
@@ -157,7 +160,7 @@ public sealed class LowerLevelOutcome(TraceDb db, AccessPolicy access, JobQueue 
         approval.Terms = JsonSerializer.SerializeToDocument(new LowerLevelTerms(to, from, detected), PublishOutcome.Json);
     }
 
-    public Task Check(Approval approval, Version version) => Lifecycle.DemandEditable(db, version.DocumentId);
+    public Task Check(Approval approval, Version version) => Lifecycle.DemandNotInReview(db, version.DocumentId);
 
     /// <summary>The level changes once the file is in its new place.</summary>
     public Task<ApprovalState> Apply(Approval approval, Version version)

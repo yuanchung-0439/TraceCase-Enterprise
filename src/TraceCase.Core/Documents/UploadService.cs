@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
+using TraceCase.Core.Editing;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Storage;
 
@@ -8,7 +9,7 @@ namespace TraceCase.Core.Documents;
 
 public sealed record UploadInput(Guid SpaceId, string Name, long Size, Guid? FolderId = null, Guid? DocumentId = null, int? BaseVersion = null, Level? Level = null);
 
-public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore objects, JobQueue jobs, AuditLog audit, TimeProvider clock)
+public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore objects, JobQueue jobs, CheckOutService checkOuts, AuditLog audit, TimeProvider clock)
 {
     public const int ChunkSize = ObjectStore.PartSize;
     public const long MaxSize = 5L * 1024 * 1024 * 1024;
@@ -41,7 +42,7 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
         {
             var document = await access.Demand(actor, id, DocAction.Edit);
             FileNames.SameType(document.Name, name);
-            await Lifecycle.DemandEditable(db, id);
+            await checkOuts.DemandEditable(actor, id);
             if (await db.Versions.AnyAsync(v => v.DocumentId == id && (v.Safety == Safety.Checking || v.Safety == Safety.NeedsReview)))
                 throw new Fault("version_pending", "上一版還在檢測或等待查核，完成後才能上傳新版。");
             if (document.CurrentVersion != baseVersion)
@@ -113,6 +114,7 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
             db.Documents.Add(document = new()
             { SpaceId = upload.SpaceId, FolderId = upload.FolderId, Name = upload.Name, ResponsibleId = actor, CreatedAt = now, UpdatedAt = now });
         }
+        else await checkOuts.Finish(actor, document.Id);
         document.UpdatedAt = now;
         var version = new Version
         {

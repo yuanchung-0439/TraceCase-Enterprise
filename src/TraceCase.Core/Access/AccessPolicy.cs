@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Discussion;
 using TraceCase.Core.Documents;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -45,6 +46,24 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     /// <summary>Versions of a controlled document whose day has come. The highest number is the one to read.</summary>
     public IQueryable<Version> InForce(Guid documentId) =>
         db.Versions.Where(v => v.DocumentId == documentId).Where(Lifecycle.InForce(calendar.Today));
+
+    /// <summary>
+    /// Versions whose discussion this person may follow. Viewers of a controlled document only learn what was said
+    /// about versions that were in force. Signers have their own place for remarks, so a case alone opens nothing here.
+    /// </summary>
+    public IQueryable<Version> Discussable(Guid personId)
+    {
+        var (known, placed, today) = (Candidates(personId, false), Placed(personId), calendar.Today);
+        return db.Versions.Where(v => known.Any(d => d.Id == v.DocumentId) && placed.Any(r => r.DocumentId == v.DocumentId
+            && (r.Role >= SpaceRole.Editor || v.Document.TypeId == null || v.Document.ResponsibleId == personId || v.UploadedById == personId
+                || v.Stage >= Stage.Approved && v.EffectiveOn <= today && (v.RetiredOn == null || v.RetiredOn >= v.EffectiveOn))));
+    }
+
+    public IQueryable<Comment> Comments(Guid personId)
+    {
+        var versions = Discussable(personId);
+        return db.Comments.Where(c => versions.Any(v => v.Id == c.VersionId));
+    }
 
     /// <summary>A version whose content this person may open now. Never tracked, so a repeated check sees new facts.</summary>
     public async Task<Version> DemandContent(Guid personId, Guid versionId)

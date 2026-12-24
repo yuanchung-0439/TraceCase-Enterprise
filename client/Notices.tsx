@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, Check, PenLine, TriangleAlert, Undo2 } from "lucide-react";
+import { Bell, Check, ClipboardCheck, MessageCircle, PenLine, TriangleAlert, Undo2 } from "lucide-react";
 import { request, type S } from "./api";
 import { useChanges } from "./live";
 import { KINDS } from "./Trail";
@@ -13,6 +13,12 @@ const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (n
   Returned: { icon: Undo2, says: (n) => `${n} 已退回` },
   Stuck: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 的簽核無法繼續` },
   Expiring: { icon: TriangleAlert, tone: "red", says: () => "公司憑證將在 30 天內到期，請更換" },
+  CheckOutEnded: { icon: Undo2, says: (n) => `${n} 已由管理者解除簽出` },
+  Mentioned: { icon: MessageCircle, says: (n) => `有人在 ${n} 的討論中提到你` },
+  Replied: { icon: MessageCircle, says: (n) => `有人回覆你在 ${n} 的留言` },
+  Assigned: { icon: ClipboardCheck, says: (n) => `有人把 ${n} 的事項交辦給你` },
+  TaskDue: { icon: TriangleAlert, tone: "red", says: (n) => `你在 ${n} 的交辦事項已到期` },
+  TaskDone: { icon: Check, says: (n) => `你在 ${n} 交辦的事項已完成` },
 };
 
 /** The bell, and what it has to say. */
