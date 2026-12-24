@@ -1868,8 +1868,7 @@
           "L2",
           "L3",
           "L4",
-          "L5",
-          null
+          "L5"
         ]
       },
       "ListScope": {
@@ -2493,8 +2492,7 @@
         "enum": [
           "Viewer",
           "Editor",
-          "Manager",
-          null
+          "Manager"
         ]
       },
       "SpaceView": {

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TraceCase.Core;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Storage;
 
 namespace TraceCase.Api;
 
@@ -15,6 +16,9 @@ static class Commands
         if (args is ["migrate"])
         {
             await services.GetRequiredService<TraceDb>().Database.MigrateAsync();
+            // Off by default: in production each bucket is created with its own key and policy.
+            if (services.GetRequiredService<IConfiguration>().GetValue<bool>("Storage:CreateBuckets"))
+                await services.GetRequiredService<ObjectStore>().CreateBuckets();
             return 0;
         }
         try

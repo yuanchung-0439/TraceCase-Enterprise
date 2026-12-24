@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -47,7 +48,14 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.RespectNullableAnnotations = true;
     o.SerializerOptions.RespectRequiredConstructorParameters = true;
 });
-builder.Services.AddOpenApi(); // Only read at build time. The running service does not publish it.
+// Only read at build time. The running service does not publish it.
+builder.Services.AddOpenApi(o => o.AddSchemaTransformer((schema, _, _) =>
+{
+    // Each nullable use says so itself, so the shared enum must not allow null everywhere.
+    if (schema.Enum?.Any(v => v is null || v.GetValueKind() == JsonValueKind.Null) == true)
+        schema.Enum = [.. schema.Enum.Where(v => v is not null && v.GetValueKind() != JsonValueKind.Null)];
+    return Task.CompletedTask;
+}));
 builder.AddPlatformAccess();
 // The build starts this program once to write contracts/openapi.json. Background work needs a database, and there is none.
 if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
@@ -71,6 +79,7 @@ app.Use((http, next) =>
         throw new Fault("marker_required", "請求來源無法確認，請重新整理頁面後再試。", 403);
     return next();
 });
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = file => Pages.Headers(file.Context.Response) });
 app.UseAuthentication();
 app.UseAuthorization();
 app.Use((http, next) =>
@@ -93,6 +102,7 @@ app.MapUploads();
 app.MapDocuments();
 app.MapDownloads();
 app.MapInternal();
+app.MapPages();
 
 app.Run();
 return 0;
