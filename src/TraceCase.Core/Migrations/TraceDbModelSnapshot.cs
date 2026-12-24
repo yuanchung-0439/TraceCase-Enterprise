@@ -887,6 +887,40 @@ namespace TraceCase.Core.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Documents.DownloadPass", b =>
+                {
+                    b.Property<Guid>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset>("Until")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("until");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("ApprovalId")
+                        .HasName("pk_download_passes");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_download_passes_version_id");
+
+                    b.HasIndex("PersonId", "VersionId")
+                        .HasDatabaseName("ix_download_passes_person_id_version_id");
+
+                    b.ToTable("download_passes", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Documents.Upload", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1540,6 +1574,23 @@ namespace TraceCase.Core.Migrations
                         .HasForeignKey("TypeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_documents_document_types_type_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Documents.DownloadPass", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithOne()
+                        .HasForeignKey("TraceCase.Core.Documents.DownloadPass", "ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_download_passes_approvals_approval_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Version", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_download_passes_versions_version_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Documents.UploadPart", b =>

@@ -23,7 +23,7 @@ public sealed record DocumentItem(Guid Id, string Name, Guid SpaceId, string Spa
 public sealed record PersonRef(Guid Id, string Name);
 public sealed record VersionView(Guid Id, int Number, long Size, string? Sha256, Level? Level, Safety Safety, string? Reason, string? ReviewNote,
     PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt, Stage Stage, DateOnly? EffectiveOn,
-    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt);
+    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt, DateTimeOffset? DownloadUntil);
 public sealed record TypeRef(Guid Id, string Name, SignatureLevel Signature);
 /// <summary>PrimaryAction is what this person most likely came for: sign, submit or revise. Null for documents without a type.</summary>
 public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string SpaceName, Guid? FolderId, Level Level, int? CurrentVersion,
@@ -44,11 +44,11 @@ static class DocumentEndpoints
     public static void MapDocuments(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/documents", List);
-        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, ApprovalService approvals, HttpContext http) => View(db, access, approvals, http.Actor(), id));
-        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, ApprovalService approvals, HttpContext http) =>
+        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, HttpContext http) => View(db, access, approvals, calendar, http.Actor(), id));
+        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, HttpContext http) =>
         {
             await documents.Update(http.PersonId(), id, http.Revision(), change);
-            return await View(db, access, approvals, http.Actor(), id);
+            return await View(db, access, approvals, calendar, http.Actor(), id);
         });
         app.MapGet("/api/document-types", (TraceDb db) => db.DocumentTypes.OrderBy(t => t.Name).AsNoTracking().ToListAsync());
         app.MapPost("/api/admin/document-types", (DocumentTypeInput input, DocumentTypes types, HttpContext http) => types.Save(http.PersonId(), null, input)).RequireDuty(Duty.Records);
@@ -185,9 +185,9 @@ static class DocumentEndpoints
         return new([.. rows.Take(PageSize)], next);
     }
 
-    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, ApprovalService approvals, Actor actor, Guid id)
+    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, Actor actor, Guid id)
     {
-        var me = actor.Id;
+        var (me, now) = (actor.Id, calendar.Now);
         var d = await access.Demand(me, id, DocAction.Read);
         var role = (await access.RoleOn(me, id))!.Value;
         var cases = (role >= SpaceRole.Editor ? db.Approvals : access.Cases(me)).Where(a => a.DocumentId == id && a.Kind == ApprovalKind.Publish);
@@ -198,7 +198,8 @@ static class DocumentEndpoints
                     : PreviewState.None,
                 v.PreviewPages, v.PreviewNotice, db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt, v.Stage, v.EffectiveOn, v.RetiredOn,
                 cases.Where(a => a.VersionId == v.Id).OrderByDescending(a => a.Id).Select(a => (Guid?)a.Id).FirstOrDefault(),
-                db.Renditions.Where(r => r.VersionId == v.Id && r.SignedAt != null).Select(r => r.SignedAt).FirstOrDefault())).ToListAsync();
+                db.Renditions.Where(r => r.VersionId == v.Id && r.SignedAt != null).Select(r => r.SignedAt).FirstOrDefault(),
+                db.DownloadPasses.Where(p => p.VersionId == v.Id && p.PersonId == me && p.UsedAt == null && p.Until > now).Max(p => (DateTimeOffset?)p.Until))).ToListAsync();
         var type = await db.DocumentTypes.Where(t => t.Id == d.TypeId).Select(t => new TypeRef(t.Id, t.Name, t.Signature)).SingleOrDefaultAsync();
         var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
         // The page opens the current version, which for viewers of a controlled document is the one in force.

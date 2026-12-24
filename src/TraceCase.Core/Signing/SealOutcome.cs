@@ -23,7 +23,9 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
     public const long PdfLimit = 48 * 1024 * 1024, OtherLimit = 8 * 1024 * 1024;
     const string Final = "rendition.pdf", Prepared = "prepared.pdf", Diff = "diff.json";
 
-    static string Folder(Job job) => $"approvals/{job.ApprovalId:n}/{job.Lease:n}";
+    static string Folder(Job job) => Folder(job.ApprovalId!.Value) + $"{job.Lease:n}";
+    /// <summary>Everything made for one case.</summary>
+    public static string Folder(Guid approvalId) => $"approvals/{approvalId:n}/";
     static string Page(int number) => $"page-{number}.webp";
     static Fault BadResult() => new("bad_result", "回報內容和送來的檔案不一致。", 422);
 
@@ -217,8 +219,7 @@ public sealed class RenditionFiles(AccessPolicy access, ApprovalService approval
         if (approval.Rendition is not { } file || !exists(file)) throw AccessPolicy.Missing();
         var version = await access.DemandContent(actor, approval.VersionId);
         // Nothing is masked here, so everyone except the signer needs a level they could download freely.
-        var level = (Level)Math.Max((int)version.Level!, (int)version.Document.Level);
-        if (LevelRules.Download(level) != DownloadRule.Direct && !await access.Deciding(actor).AnyAsync(a => a.Id == id))
+        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Direct && !await access.Deciding(actor).AnyAsync(a => a.Id == id))
             throw new Fault("signer_only", "這份文件的定稿沒有遮罩，只有正在簽核的人可以看。你可以使用一般預覽。", 403);
         var content = await objects.Open(version.Zone, file.Key(name));
         audit.Append(new(actor, action, "ok", version.Document.SpaceId, version.DocumentId, version.Id, detail));

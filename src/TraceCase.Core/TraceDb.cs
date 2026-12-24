@@ -38,6 +38,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<Decision> Decisions => Set<Decision>();
+    public DbSet<DownloadPass> DownloadPasses => Set<DownloadPass>();
     public DbSet<Rendition> Renditions => Set<Rendition>();
     public DbSet<Route> Routes => Set<Route>();
     public DbSet<Notice> Notices => Set<Notice>();
@@ -132,6 +133,13 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.VersionId);
             e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<DownloadPass>(e =>
+        {
+            e.HasKey(x => x.ApprovalId);
+            e.HasIndex(x => new { x.PersonId, x.VersionId });
+            e.HasOne<Approval>().WithOne().HasForeignKey<DownloadPass>(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<Rendition>(e =>
         {

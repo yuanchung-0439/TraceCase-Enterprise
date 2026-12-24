@@ -229,6 +229,25 @@ public class PublishTests(Fixture fixture) : SigningTest(fixture)
     }
 
     [Fact]
+    public async Task Lowering_the_level_takes_the_signed_copy_along()
+    {
+        var (document, version) = await Controlled(Level.L4);
+        var published = await Publish("member", version);
+        var before = await Rendition(published);
+        var id = await Ask("member", "LowerLevel", version, new { level = "L2" });
+        await Ok(Approve("boss", id));
+        await Ok(Approve("admin", id));
+        await RunInternal();
+        Assert.Equal((ApprovalState.Done, Level.L2), ((await Case(id)).State, (await Version(version)).Level));
+        var member = await As("member");
+        var link = await Json(await member.PostAsJsonAsync($"/api/versions/{version}/signed", new { }));
+        var signed = await member.GetByteArrayAsync(link.GetProperty("url").GetString());
+        Assert.Equal(before.SignedSha256, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(signed)));
+        Assert.Empty(await Fixture.Objects.List(Core.Storage.Zone.L4, Core.Signing.SealOutcome.Folder(published)));
+        Assert.Equal(HttpStatusCode.OK, (await member.GetAsync($"/api/approvals/{published}/pages/1")).StatusCode);
+    }
+
+    [Fact]
     public async Task Retired_document_stays_readable_for_editors_only()
     {
         var (document, version) = await Controlled();

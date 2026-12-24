@@ -26,10 +26,8 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     public async Task<IReadOnlyList<ResolvedStep>> Preview(Guid actor, ApprovalKind kind, Guid versionId, decimal? amount)
     {
         var version = await access.DemandContent(actor, versionId);
-        return await routes.Resolve(kind, version.Document, LevelOf(version), actor, amount);
+        return await routes.Resolve(kind, version.Document, LevelRules.Of(version), actor, amount);
     }
-
-    static Level LevelOf(Version version) => (Level)Math.Max((int)version.Level!, (int)version.Document.Level);
 
     public async Task<Approval> Submit(Guid actor, SubmitInput input)
     {
@@ -47,7 +45,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         };
         await outcome.Open(approval, version, input.Terms);
         await outcome.Check(approval, version);
-        foreach (var (step, order) in (await routes.Resolve(input.Kind, version.Document, LevelOf(version), actor, input.Amount)).Select((s, i) => (s, i + 1)))
+        foreach (var (step, order) in (await routes.Resolve(input.Kind, version.Document, LevelRules.Of(version), actor, input.Amount)).Select((s, i) => (s, i + 1)))
             approval.Steps.Add(new()
             { Order = order, Name = step.Name, Mode = step.Mode, Duty = step.Duty, DueDays = step.DueDays, Seats = [.. step.People.Select(p => new Seat { PersonId = p })] });
         if (approval.State == ApprovalState.Open) await Enter(approval, 1);
@@ -133,9 +131,9 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         await using var tx = await db.Database.BeginTransactionAsync();
         var (approval, version) = await Load(actor, id);
         if (approval.State != ApprovalState.Failed) throw Closed();
-        var signing = approval.Rendition is not null;
-        (approval.State, approval.Problem, approval.StuckAt) = (signing ? ApprovalState.Signing : ApprovalState.Preparing, null, null);
-        jobs.Add(signing ? JobKind.Seal : JobKind.Render, version.Id, approval.Id);
+        var next = approval.Kind == ApprovalKind.LowerLevel ? JobKind.Relocate : approval.Rendition is null ? JobKind.Render : JobKind.Seal;
+        (approval.State, approval.Problem, approval.StuckAt) = (next == JobKind.Render ? ApprovalState.Preparing : ApprovalState.Signing, null, null);
+        jobs.Add(next, version.Id, approval.Id);
         Log(actor, "retry", approval, version);
         await db.SaveChangesAsync();
         await tx.CommitAsync();

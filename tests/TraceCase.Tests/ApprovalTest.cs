@@ -61,6 +61,12 @@ public abstract class ApprovalTest(Fixture fixture) : PipelineTest(fixture)
         return id;
     }
 
+    protected async Task<HttpResponseMessage> TryAsk(string who, string kind, Guid version, object? terms = null) =>
+        await (await As(who)).PostAsJsonAsync("/api/approvals", new { kind, versionId = version, reason = "季結對帳", terms });
+
+    protected async Task<Guid> Ask(string who, string kind, Guid version, object? terms = null) =>
+        (await Json(await TryAsk(who, kind, version, terms))).GetProperty("id").GetGuid();
+
     /// <summary>The engine looks at the file before anyone is asked. Here it finds nothing it can turn into a PDF.</summary>
     protected virtual async Task Prepared()
     {

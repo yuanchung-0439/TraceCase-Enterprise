@@ -114,21 +114,43 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     }
 
     /// <summary>Checked when the link is made, when it is used, and again while the file is being sent.</summary>
-    public async Task<Version> DemandDownload(Guid actor, Guid versionId, string? purpose)
+    /// <param name="pass">The approval whose pass this transfer has already spent.</param>
+    public async Task<Version> DemandDownload(Guid actor, Guid versionId, string? purpose, Guid? pass = null)
     {
         var version = await access.DemandContent(actor, versionId);
         if (await access.OnlyDeciding(actor, version.DocumentId))
-            throw new Fault("reading_only", "簽核期間只能線上閱讀這份文件，不能下載。", 403);
-        // An older version follows the document's level today, not the level it once had.
-        switch (LevelRules.Download((Level)Math.Max((int)version.Level!, (int)version.Document.Level)))
+            throw ReadingOnly();
+        var level = LevelRules.Of(version);
+        if (level == Level.L5) throw TopLevel();
+        switch (LevelRules.Download(level))
         {
-            case DownloadRule.Approval:
-                throw new Fault("approval_required", "L4 以上的文件需要主管核准才能下載，此功能尚未開放。你可以使用線上預覽。", 403);
+            case DownloadRule.Approval when !await (pass is null ? Passes(actor, versionId) : db.DownloadPasses.Where(p => p.ApprovalId == pass && p.PersonId == actor && p.VersionId == versionId)).AnyAsync():
+                throw ApprovalRequired();
             case DownloadRule.Purpose when string.IsNullOrWhiteSpace(purpose):
                 throw new Fault("purpose_required", "這是 L3 敏感文件，請填寫下載用途。", 422);
         }
         return version;
     }
+
+    IQueryable<DownloadPass> Passes(Guid actor, Guid versionId)
+    {
+        var now = clock.GetUtcNow();
+        return db.DownloadPasses.Where(p => p.PersonId == actor && p.VersionId == versionId && p.UsedAt == null && p.Until > now);
+    }
+
+    /// <summary>Takes the pass for one transfer. Null when this file needs none. Of two transfers at once, one gets it.</summary>
+    public async Task<Guid?> Spend(Guid actor, Version version)
+    {
+        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Approval) return null;
+        var now = clock.GetUtcNow();
+        foreach (var id in await Passes(actor, version.Id).OrderBy(p => p.Until).Select(p => p.ApprovalId).ToListAsync())
+            if (await Passes(actor, version.Id).Where(p => p.ApprovalId == id).ExecuteUpdateAsync(p => p.SetProperty(x => x.UsedAt, now)) == 1) return id;
+        throw ApprovalRequired();
+    }
+
+    static Fault ApprovalRequired() => new("approval_required", "L4 機密文件需要核准才能下載。請先申請下載，核准後可在期限內下載一次。", 403);
+    public static Fault TopLevel() => new("l5_not_available", "L5 極機密文件不提供下載，只能線上預覽。", 403);
+    public static Fault ReadingOnly() => new("reading_only", "簽核期間只能線上閱讀這份文件，不能下載。", 403);
 
     void Log(Guid actor, string action, Document document, object? detail = null) =>
         audit.Append(new(actor, action, "ok", document.SpaceId, document.Id, Detail: detail));

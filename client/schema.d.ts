@@ -3162,6 +3162,8 @@ export interface components {
             approvalId: null | string;
             /** Format: date-time */
             signedAt: null | string;
+            /** Format: date-time */
+            downloadUntil: null | string;
         };
         /** @enum {unknown} */
         Who: "RequesterManager" | "DepartmentManager" | "Duty" | "Person";

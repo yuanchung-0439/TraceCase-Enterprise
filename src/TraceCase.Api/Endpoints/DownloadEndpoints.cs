@@ -73,11 +73,19 @@ static class DownloadEndpoints
 
         if (!await Intact(objects, file, http.RequestAborted))
         {
-            await Log("download.start", "integrity", new { ticket.Purpose });
-            throw new Fault("integrity", "檔案內容與紀錄不符，已停止下載。請通知平台管理員。");
+            // Lowering the level may just have moved it, so look once more.
+            version = await documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose);
+            var again = await Find(db, version, ticket.Signed);
+            if (again == file || !await Intact(objects, again, http.RequestAborted))
+            {
+                await Log("download.start", "integrity", new { ticket.Purpose });
+                throw new Fault("integrity", "檔案內容與紀錄不符，已停止下載。請通知平台管理員。");
+            }
+            file = again;
         }
+        var pass = await documents.Spend(ticket.Person, version);
         await using var content = await objects.Open(file.Zone, file.Key, http.RequestAborted);
-        await Log("download.start", "ok", new { ticket.Purpose, ticket.Signed });
+        await Log("download.start", "ok", new { ticket.Purpose, ticket.Signed, approval = pass });
 
         var headers = http.Response.Headers;
         var disposition = new ContentDispositionHeaderValue("attachment");
@@ -98,7 +106,7 @@ static class DownloadEndpoints
                 sent += read;
                 if (sent < checkAt) continue;
                 checkAt += CheckEvery;
-                await documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose);
+                await documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose, pass);
             }
             if (sent == file.Size) result = "ok";
         }

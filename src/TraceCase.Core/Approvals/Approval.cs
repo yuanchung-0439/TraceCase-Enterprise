@@ -6,7 +6,7 @@ namespace TraceCase.Core.Approvals;
 
 public enum ApprovalKind { Publish, Download, LowerLevel, External }
 
-/// <summary>Preparing and Signing are for published files. Everything else goes from Open to an end.</summary>
+/// <summary>Preparing is for published files. Signing means that everyone has approved and the platform still has work: a signature, or a file to move.</summary>
 public enum ApprovalState { Preparing, Open, Signing, Done, Returned, Withdrawn, Failed }
 
 public enum StepMode { All, Any }

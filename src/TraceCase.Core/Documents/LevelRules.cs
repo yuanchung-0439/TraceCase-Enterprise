@@ -5,6 +5,9 @@ public enum DownloadRule { Direct, Purpose, Approval }
 
 public static class LevelRules
 {
+    /// <summary>An older version follows the document's level today, not the level it once had.</summary>
+    public static Level Of(Version version) => (Level)Math.Max((int)version.Level!, (int)version.Document.Level);
+
     public static DownloadRule Download(Level level) => level switch
     {
         Level.L1 or Level.L2 => DownloadRule.Direct,
