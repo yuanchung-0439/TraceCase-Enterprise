@@ -21,12 +21,13 @@ from sqlalchemy import (
     update,
 )
 
-from . import governance, security, vault, fileguard, seal
+from . import governance, security, vault, seal
+from engine import fileguard
 from .ledger import meta, Rejected, document, scans, record, allowed
-from .screen import normalize, instruction
-from .media import MEDIA
-from . import office
-from . import dlp
+from engine.screen import normalize, instruction
+from engine.media import MEDIA
+from engine import office
+from engine import dlp
 
 LEVELS = ("L1", "L2", "L3", "L4", "L5")
 Grade = Literal["L1", "L2", "L3", "L4", "L5"]

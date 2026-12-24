@@ -74,10 +74,10 @@ flowchart TB
 | W2 節點契約 | [workflow_graph.py](../enterprise/workflow_graph.py) | 節點代碼、用途、參數標籤由伺服器提供。Pydantic 拒絕額外欄位，參數再按模組驗證 |
 | W3 執行引擎 | [workflow_ops.py](../enterprise/workflow_ops.py) | NetworkX 產生拓撲層。單一工作每層最多 4 條執行緒，各分支以不可變 Frame 傳遞文字、分段或金額 |
 | W4 存取控制 | [workflows.py](../enterprise/workflows.py) · [identity.py](../enterprise/identity.py) | 身分由請求決定。部門、文件擁有者、鎖定、隔離、流程能見度、工作狀態和投票資格在後端判斷 |
-| W5 文件處理 | [inspection.py](../enterprise/inspection.py) · [ledger.py](../enterprise/ledger.py) | TXT、CSV 讀 UTF-8。PDF、XLSX 走既有擷取程序。僅 TXT 和 CSV 可由流程發布新版 |
+| W5 文件處理 | [inspection.py](../engine/inspection.py) · [ledger.py](../enterprise/ledger.py) | TXT、CSV 讀 UTF-8。PDF、XLSX 走既有擷取程序。僅 TXT 和 CSV 可由流程發布新版 |
 | W6 文字與推論 | [jobs.py](../enterprise/jobs.py) · [flow_worker.py](../enterprise/flow_worker.py) · [answers.py](../enterprise/answers.py) | 文字操作以 lfx 執行並比對預期輸出。摘要與問答由本機模型選取已遮罩句子 |
 | W7 檢索 | [retrieval.py](../enterprise/retrieval.py) | 流程內檢索使用目前分段。私人索引終點使用原版遮罩文字，每段 900 字，重疊 100 字，供文件中心搜尋 |
-| W8 安全與覆核 | [security.py](../enterprise/security.py) · [dlp.py](../enterprise/dlp.py) | 上傳、參數、模型輸入及發布各自檢查。等待核准時僅保存關卡指紋與證據，不持有資料庫鎖 |
+| W8 安全與覆核 | [security.py](../enterprise/security.py) · [dlp.py](../engine/dlp.py) | 上傳、參數、模型輸入及發布各自檢查。等待核准時僅保存關卡指紋與證據，不持有資料庫鎖 |
 | W9 排程 | [worker.py](../enterprise/worker.py) · [jobs.py](../enterprise/jobs.py) | SQL 記錄狀態，Redis 只傳工作編號。受租約保護的 Worker 可由獨立容器執行 |
 | W10 範本與事件 | [index.tsx](../studio/index.tsx) · [library.py](../enterprise/library.py) · [catalog.py](../enterprise/catalog.py) | 內建範本、版本另存、事件綁定、個人文字子流程、拖入文件試跑及批次啟動 |
 | W11 草稿與追溯 | [workflow_graph.py](../enterprise/workflow_graph.py) · [seal.py](../enterprise/seal.py) | 文字產生候選節點，執行圖以 inputs 追溯實際路徑，Ed25519 簽署結案快照 |

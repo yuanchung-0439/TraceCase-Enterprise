@@ -26,7 +26,6 @@ from . import (
     analytics,
     organization,
     regrade,
-    dlp,
     answers,
     deployment,
     governance,
@@ -34,6 +33,7 @@ from . import (
     policies,
     security,
 )
+from engine import dlp
 from . import workflows, workflow_graph, seal, intake
 from .assistant import suggest
 from .cases import Docket
@@ -833,7 +833,7 @@ def make_app(
 
     @app.post("/api/security/trial")
     def trialPolicy(payload: governance.Trial, user=Depends(investigator)):
-        from .screen import PATTERNS, normalize
+        from engine.screen import PATTERNS, normalize
         import re
 
         with budget.use(user, True):

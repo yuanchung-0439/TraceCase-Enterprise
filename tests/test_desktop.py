@@ -24,7 +24,7 @@ class Launcher(unittest.TestCase):
                 "requirements.txt",
             ):
                 shutil.copy(name, root / name)
-            for name in ("enterprise", "web", "guard", "ops", "scripts"):
+            for name in ("engine", "enterprise", "web", "guard", "ops", "scripts"):
                 shutil.copytree(
                     name, root / name, ignore=shutil.ignore_patterns("__pycache__")
                 )
@@ -34,7 +34,7 @@ set -eu
 test -s guard/fusion.py
 test -f guard/__init__.py
 test -s enterprise/static/governance.mjs
-test -s enterprise/dlp.py
+test -s engine/dlp.py
 test ! -d data
 """)
             docker.chmod(0o700)

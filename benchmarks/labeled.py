@@ -5,7 +5,7 @@ import json
 import hashlib
 import sys
 from .governance import evaluate, phase
-from enterprise.dlp import analyze, capabilities
+from engine.dlp import analyze, capabilities
 from enterprise.governance import Rules
 
 

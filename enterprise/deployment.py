@@ -51,8 +51,8 @@ def validate(demo=False, directory=None, url="", bucket=None, key=None, worker=F
     for name in ("REDIS", "GUARD_SOCKET", "CLAMD_SOCKET"):
         if not os.getenv("TRACECASE_" + name):
             raise ValueError("未設定 TRACECASE_" + name)
-    from .fileguard import preflight
-    from .dlp import capabilities
+    from engine.fileguard import preflight
+    from engine.dlp import capabilities
 
     preflight()
     caps = capabilities()

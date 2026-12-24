@@ -13,7 +13,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fastapi.testclient import TestClient
-from enterprise import analytics, dlp, governance
+from enterprise import analytics, governance
+from engine import dlp
 from enterprise.server import make_app
 
 

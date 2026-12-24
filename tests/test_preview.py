@@ -11,7 +11,8 @@ from zipfile import ZipFile
 
 from fastapi.testclient import TestClient
 from PIL import Image
-from enterprise import fileguard, office, reader
+from enterprise import reader
+from engine import fileguard, office
 from enterprise.server import make_app
 
 
@@ -119,7 +120,7 @@ class Reader(unittest.TestCase):
                 }
             return real(*args, **kwargs)
 
-        with patch("enterprise.reader.inspect", side_effect=extra):
+        with patch("engine.preview.inspect", side_effect=extra):
             result = self.client.get(path + "reader?layout=true&page=2")
         self.assertEqual(result.json()["mode"], "masked")
         self.assertEqual(result.json()["page"], 2)
@@ -189,7 +190,7 @@ class Reader(unittest.TestCase):
         for ext in office.LEGACY:
             with self.assertRaises(ValueError):
                 fileguard.identify(b"Plain text", ext)
-        with patch("enterprise.office.request", return_value=pdf()) as convert:
+        with patch("engine.office.request", return_value=pdf()) as convert:
             rendered = office.render(b"example", "pptx", 2)
             self.assertEqual(rendered["pages"], 2)
             convert.assert_called_once_with("pptx", b"example")

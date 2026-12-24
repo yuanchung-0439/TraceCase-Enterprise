@@ -243,8 +243,8 @@ class Cloud(unittest.TestCase):
         )
         with (
             patch.dict(os.environ, TRACECASE_GUARD_SOCKET="/unused"),
-            patch("enterprise.dlp.service", return_value=response),
-            patch("enterprise.media.display_review", return_value=False) as judge,
+            patch("engine.dlp.service", return_value=response),
+            patch("engine.media.display_review", return_value=False) as judge,
         ):
             self.assertEqual(
                 self.post(self.alice, "documents?name=deck.pptx", deck("meeting"))[

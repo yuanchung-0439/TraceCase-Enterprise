@@ -7,7 +7,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, update
 
-from . import governance, inspection, policies, retrieval, security
+from . import governance, policies, retrieval, security
+from engine import inspection
 from .ledger import (
     Rejected,
     document,

@@ -2,6 +2,8 @@
 !requirements.txt
 !enterprise/
 !enterprise/**
+!engine/
+!engine/**
 !web/
 web/*
 !web/canvas.mjs

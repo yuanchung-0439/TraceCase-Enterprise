@@ -189,9 +189,9 @@ flowchart TB
 | 功能 | 技術與程式入口 | 保存內容與限制 |
 | --- | --- | --- |
 | P1 環境與身分 | [passwords](../enterprise/passwords.py)、[deployment](../enterprise/deployment.py)、[identity](../enterprise/identity.py)、[sso](../enterprise/sso.py) | tc_environment 標記企業庫，tc_directory 綁定 issuer 與 subject 的摘要。角色和單位由伺服器映射 |
-| P2 資料外洩防護 | [dlp](../enterprise/dlp.py)、[台灣辨識器](../guard/tw.py) | Presidio、中文 spaCy、Luhn、統編檢查、Aho-Corasick、detect-secrets 和熵值。tc_inspections 保存類別與次數 |
+| P2 資料外洩防護 | [dlp](../engine/dlp.py)、[台灣辨識器](../guard/tw.py) | Presidio、中文 spaCy、Luhn、統編檢查、Aho-Corasick、detect-secrets 和熵值。tc_inspections 保存類別與次數 |
 | P3 提示注入 | [service](../guard/service.py)、[fusion](../guard/fusion.py)、[security](../enterprise/security.py) | 本機 PyTorch、Transformers、mmBERT、DeBERTa、選配 Prompt Guard 2、Ollama。請求判定省略命中文字 |
-| P4 文件安全 | [fileguard](../enterprise/fileguard.py)、[inspection](../enterprise/inspection.py) | ClamAV INSTREAM、libmagic、openpyxl、PDFium、Tesseract。原檔與遮罩預覽分開 |
+| P4 文件安全 | [fileguard](../engine/fileguard.py)、[inspection](../engine/inspection.py) | ClamAV INSTREAM、libmagic、openpyxl、PDFium、Tesseract。原檔與遮罩預覽分開 |
 | P5 策略治理 | [governance](../enterprise/governance.py)、[管理頁](../enterprise/static/governance.mjs) | tc_security_policy 保存提案、基版、覆核人與時間。tc_unit_reviews 綁定下載申請 |
 | P6 行為分析 | [analytics](../enterprise/analytics.py) | tc_events 與 tc_http_log 衍生統計，Isolation Forest 與 MLP 自編碼器在記憶體建模 |
 | P7 證據關聯 | [ledger](../enterprise/ledger.py)、[cases](../enterprise/cases.py)、[seal](../enterprise/seal.py) | 即時關聯圖查目前事件。案件由獨立流程建立 Ed25519 簽章快照 |

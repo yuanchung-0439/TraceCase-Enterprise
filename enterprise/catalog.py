@@ -9,7 +9,7 @@ from guard.ollama import endpoint
 from sqlalchemy import Column, Integer, String, Table, delete, select
 
 from . import security
-from .screen import normalize, redact, secret, instruction
+from engine.screen import normalize, redact, secret, instruction
 from .ledger import Rejected, document, meta, record, tags
 
 audit = Table(

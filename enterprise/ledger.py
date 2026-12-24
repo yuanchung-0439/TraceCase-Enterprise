@@ -26,8 +26,9 @@ from sqlalchemy import (
     update,
 )
 
-from .inspection import inspect
-from .screen import SECRETS, normalize, instruction
+from engine.errors import Rejected
+from engine.inspection import inspect
+from engine.screen import SECRETS, normalize, instruction
 
 meta = MetaData()
 environment = Table("tc_environment", meta, Column("name", String, primary_key=True))
@@ -170,12 +171,6 @@ jobs = Table(
     Column("finished", Integer),
 )
 TTL = 900
-
-
-class Rejected(Exception):
-    def __init__(self, message, status=409):
-        super().__init__(message)
-        self.status = status
 
 
 def record(db, user, kind, doc, version, ticket=None, size=None, reason=None):
@@ -343,7 +338,7 @@ class Ledger:
 
     def assess(self, name, body, revision, policy, *, allow_manual=False):
         from .security import note
-        from . import dlp, fileguard
+        from engine import dlp, fileguard
 
         try:
             av = fileguard.antivirus(body)

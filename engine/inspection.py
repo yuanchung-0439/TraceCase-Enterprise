@@ -216,7 +216,7 @@ def inspect(
             [
                 sys.executable,
                 "-m",
-                "enterprise.inspection",
+                "engine.inspection",
                 ext,
                 "page"
                 if page is not None
