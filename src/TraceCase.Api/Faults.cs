@@ -32,11 +32,9 @@ sealed class FaultHandler(ILogger<FaultHandler> log) : IExceptionHandler
     public static Task Write(HttpContext http, Fault fault, CancellationToken stop = default)
     {
         http.Response.StatusCode = fault.Status;
-        return http.Response.WriteAsJsonAsync(new ProblemDetails
-        {
-            Status = fault.Status,
-            Detail = fault.Message,
-            Extensions = { ["code"] = fault.Code },
-        }, (System.Text.Json.JsonSerializerOptions?)null, "application/problem+json", stop);
+        var problem = new ProblemDetails { Status = fault.Status, Detail = fault.Message, Extensions = { ["code"] = fault.Code } };
+        foreach (System.Collections.DictionaryEntry extra in fault.Data)
+            if (extra.Value is not null) problem.Extensions[(string)extra.Key] = extra.Value;
+        return http.Response.WriteAsJsonAsync(problem, (System.Text.Json.JsonSerializerOptions?)null, "application/problem+json", stop);
     }
 }

@@ -7,7 +7,10 @@ using TraceCase.Core;
 using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Documents;
+using TraceCase.Core.Jobs;
 using TraceCase.Core.Spaces;
+using TraceCase.Core.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,6 +27,9 @@ builder.Services.AddSingleton(services => new OrganizationCalendar(services.GetR
     TimeZoneInfo.FindSystemTimeZoneById(services.GetRequiredService<IConfiguration>()["TimeZone"] ?? "Asia/Taipei")));
 builder.Services.AddScoped<AccessPolicy>();
 builder.Services.AddScoped<SpaceService>();
+builder.Services.AddSingleton<ObjectStore>();
+builder.Services.AddScoped<JobQueue>();
+builder.Services.AddScoped<UploadService>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
@@ -71,6 +77,7 @@ app.MapGet("/health/ready", async (TraceDb db, CancellationToken stop) =>
 app.MapAuth();
 app.MapAdmin();
 app.MapSpaces();
+app.MapUploads();
 
 app.Run();
 return 0;

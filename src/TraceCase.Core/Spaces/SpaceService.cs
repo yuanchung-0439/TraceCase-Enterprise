@@ -61,7 +61,7 @@ public sealed class SpaceService(TraceDb db, AccessPolicy access, AuditLog audit
 
     public async Task<Folder> CreateFolder(Guid actor, FolderInput input)
     {
-        await access.DemandPlace(actor, input.SpaceId, null, SpaceRole.Viewer);
+        await access.DemandSpace(actor, input.SpaceId);
         await using var tx = await db.Database.BeginTransactionAsync();
         await Lock(input.SpaceId);
         var parent = await Parent(input.SpaceId, input.ParentId);

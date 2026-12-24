@@ -436,6 +436,89 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("documents", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Documents.Upload", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("BaseVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("base_version");
+
+                    b.Property<int?>("Chosen")
+                        .HasColumnType("integer")
+                        .HasColumnName("chosen");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<Guid?>("FolderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("folder_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<Guid>("SpaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("space_id");
+
+                    b.Property<string>("StorageId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("storage_id");
+
+                    b.Property<Guid?>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_uploads");
+
+                    b.HasIndex("OwnerId", "CreatedAt")
+                        .HasDatabaseName("ix_uploads_owner_id_created_at");
+
+                    b.ToTable("uploads", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Documents.UploadPart", b =>
+                {
+                    b.Property<Guid>("UploadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("upload_id");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("ETag")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("e_tag");
+
+                    b.HasKey("UploadId", "Number")
+                        .HasName("pk_upload_parts");
+
+                    b.ToTable("upload_parts", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Documents.Version", b =>
                 {
                     b.Property<Guid>("Id")
@@ -506,6 +589,61 @@ namespace TraceCase.Core.Migrations
                         .HasDatabaseName("ix_versions_document_id_number");
 
                     b.ToTable("versions", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Jobs.Job", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<DateTimeOffset>("AvailableAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("available_at");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text")
+                        .HasColumnName("error");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until");
+
+                    b.Property<int>("PolicyRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("policy_revision");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_jobs");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_jobs_version_id");
+
+                    b.HasIndex("State", "Kind", "AvailableAt")
+                        .HasDatabaseName("ix_jobs_state_kind_available_at");
+
+                    b.ToTable("jobs", (string)null);
                 });
 
             modelBuilder.Entity("TraceCase.Core.Spaces.Folder", b =>
@@ -677,6 +815,16 @@ namespace TraceCase.Core.Migrations
                         .HasConstraintName("fk_documents_spaces_space_id");
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Documents.UploadPart", b =>
+                {
+                    b.HasOne("TraceCase.Core.Documents.Upload", null)
+                        .WithMany("Parts")
+                        .HasForeignKey("UploadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_upload_parts_uploads_upload_id");
+                });
+
             modelBuilder.Entity("TraceCase.Core.Documents.Version", b =>
                 {
                     b.HasOne("TraceCase.Core.Documents.Document", "Document")
@@ -694,6 +842,18 @@ namespace TraceCase.Core.Migrations
                         .HasConstraintName("fk_versions_people_uploaded_by_id");
 
                     b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Jobs.Job", b =>
+                {
+                    b.HasOne("TraceCase.Core.Documents.Version", "Version")
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_jobs_versions_version_id");
+
+                    b.Navigation("Version");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Spaces.Folder", b =>
@@ -730,6 +890,11 @@ namespace TraceCase.Core.Migrations
             modelBuilder.Entity("TraceCase.Core.Directory.Person", b =>
                 {
                     b.Navigation("Positions");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Documents.Upload", b =>
+                {
+                    b.Navigation("Parts");
                 });
 #pragma warning restore 612, 618
         }

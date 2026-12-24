@@ -5,6 +5,7 @@ using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Jobs;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core;
@@ -23,6 +24,9 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Grant> Grants => Set<Grant>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<Documents.Version> Versions => Set<Documents.Version>();
+    public DbSet<Upload> Uploads => Set<Upload>();
+    public DbSet<UploadPart> UploadParts => Set<UploadPart>();
+    public DbSet<Job> Jobs => Set<Job>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -89,6 +93,17 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.UploadedById);
             e.HasOne(x => x.Document).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Upload>(e =>
+        {
+            e.HasIndex(x => new { x.OwnerId, x.CreatedAt });
+            e.HasMany(x => x.Parts).WithOne().HasForeignKey(x => x.UploadId);
+        });
+        model.Entity<UploadPart>().HasKey(x => new { x.UploadId, x.Number });
+        model.Entity<Job>(e =>
+        {
+            e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });
+            e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

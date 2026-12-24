@@ -7,24 +7,45 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
+using Microsoft.Extensions.Configuration;
 using Testcontainers.PostgreSql;
 using TraceCase.Core;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Storage;
 
 [assembly: AssemblyFixture(typeof(TraceCase.Tests.Fixture))]
 
 namespace TraceCase.Tests;
 
-/// <summary>One PostgreSQL container for the run. Every test gets its own copy of a migrated template.</summary>
+/// <summary>One PostgreSQL and one object store for the run. Every test gets its own copy of a migrated template.</summary>
 public sealed class Fixture : IAsyncLifetime
 {
     readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine")
         .WithCommand("-c", "max_connections=500", "-c", "fsync=off", "-c", "full_page_writes=off")
         .Build();
 
+    // Development and tests only: this project no longer publishes a community server.
+    readonly IContainer objects = new ContainerBuilder("cgr.dev/chainguard/minio@sha256:e3f3dae77e33e315e56da348d614832c226cd3a8a9600e0b6eb65c083ec5f666")
+        .WithCommand("server", "/tmp/data")
+        .WithEnvironment("MINIO_ROOT_USER", "tracecase").WithEnvironment("MINIO_ROOT_PASSWORD", "tracecase-test")
+        .WithPortBinding(9000, true)
+        .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(9000).ForPath("/minio/health/live")))
+        .Build();
+
+    public Dictionary<string, string?> StorageSettings => new()
+    {
+        ["Storage:Endpoint"] = $"http://{objects.Hostname}:{objects.GetMappedPublicPort(9000)}",
+        ["Storage:AccessKey"] = "tracecase", ["Storage:SecretKey"] = "tracecase-test",
+    };
+
+    public ObjectStore Objects => field ??= new(new ConfigurationBuilder().AddInMemoryCollection(StorageSettings).Build());
+
     public async ValueTask InitializeAsync()
     {
-        await postgres.StartAsync();
+        await Task.WhenAll(postgres.StartAsync(), objects.StartAsync());
+        await Objects.CreateBuckets();
         await Admin("create database template_tc");
         await using (var db = Open(Url("template_tc"))) await db.Database.MigrateAsync();
         NpgsqlConnection.ClearAllPools();
@@ -42,7 +63,11 @@ public sealed class Fixture : IAsyncLifetime
         await new NpgsqlCommand(sql, c).ExecuteNonQueryAsync();
     }
 
-    public ValueTask DisposeAsync() => postgres.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await postgres.DisposeAsync();
+        await objects.DisposeAsync();
+    }
 }
 
 /// <summary>Real time plus an offset the test controls.</summary>
@@ -70,7 +95,9 @@ public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
         var host = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:Main", url ?? Url);
+            foreach (var (key, value) in fixture.StorageSettings) b.UseSetting(key, value);
             b.UseSetting("Logging:LogLevel:Default", "None");
+            b.UseSetting("Logging:LogLevel:TraceCase.Api.FaultHandler", "Error");
             b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(Clock));
             Configure(b);
         });

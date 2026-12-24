@@ -44,6 +44,12 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
         return await db.Documents.SingleAsync(d => d.Id == documentId);
     }
 
+    /// <summary>Hides spaces where the person has no role at all, not even in one folder.</summary>
+    public async Task DemandSpace(Guid personId, Guid spaceId)
+    {
+        if (!await Held(personId).AnyAsync(g => g.SpaceId == spaceId && g.DocumentId == null)) throw Missing();
+    }
+
     public async Task<SpaceRole> DemandPlace(Guid personId, Guid spaceId, Guid? folderId, SpaceRole needed)
     {
         var role = await RoleIn(personId, spaceId, folderId) ?? throw Missing();

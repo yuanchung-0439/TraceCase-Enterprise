@@ -38,8 +38,8 @@ static class SpaceEndpoints
 
         app.MapGet("/api/spaces/{id:guid}/folders", async (Guid id, TraceDb db, AccessPolicy access, HttpContext http) =>
         {
+            await access.DemandSpace(http.PersonId(), id);
             var held = access.Held(http.PersonId()).Where(g => g.SpaceId == id && g.DocumentId == null);
-            if (!await held.AnyAsync()) throw AccessPolicy.Missing();
             return await db.Folders
                 .Where(f => f.SpaceId == id && held.Any(g => g.FolderId == f.AccessRootId || g.FolderId == null && g.Role == SpaceRole.Manager))
                 .OrderBy(f => f.Name)
