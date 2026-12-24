@@ -1504,6 +1504,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{id}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditTicket"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}/editors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditingView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SeatInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditingView"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{id}/comments": {
         parameters: {
             query?: never;
@@ -3281,6 +3380,7 @@ export interface components {
             effectiveVersion: null | number;
             primaryAction: null | string;
             checkOut: null | components["schemas"]["CheckOutView"];
+            editing: null | components["schemas"]["EditingView"];
         };
         DoneInput: {
             done: boolean;
@@ -3294,6 +3394,30 @@ export interface components {
         /** @enum {unknown} */
         DownloadRule: "Direct" | "Purpose" | "Approval";
         Duty: string;
+        EditingView: {
+            state: components["schemas"]["EditState"];
+            /** Format: date-time */
+            savedAt: string;
+            editors: components["schemas"]["EditorRef"][];
+            removed: string[];
+        };
+        EditorRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            joinedAt: string;
+        };
+        /** @enum {unknown} */
+        EditState: "Open" | "Finishing" | "Held" | "Done";
+        EditTicket: {
+            /** Format: uuid */
+            seat: string;
+            action: string;
+            token: string;
+            /** Format: int64 */
+            tokenTtl: number;
+        };
         EventView: {
             /** Format: int64 */
             id: number;
@@ -3699,6 +3823,12 @@ export interface components {
             next: null | string;
             namesOnly: boolean;
             skipped: string[];
+        };
+        SeatInput: {
+            /** Format: uuid */
+            seat: string;
+            /** @default false */
+            left: boolean;
         };
         SeatView: {
             /** Format: uuid */

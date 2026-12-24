@@ -40,7 +40,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
                 var (zone, key) = (ObjectStore.ZoneOf(version.Level!.Value), $"versions/{version.Id:n}");
                 string copied;
                 await using (var source = await objects.Open(Zone.Q, version.ObjectKey!, lost.Token))
-                    copied = await objects.Write(zone, key, source, lost.Token);
+                    (copied, _) = await objects.Write(zone, key, source, lost.Token);
                 // Reads the copy back, because only what was stored matters.
                 if (copied != version.Sha256 || await Hash(zone, key, lost.Token) != version.Sha256)
                 {

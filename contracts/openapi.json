@@ -1233,6 +1233,104 @@
         }
       }
     },
+    "/api/documents/{id}/edit": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditTicket"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/documents/{id}/editors": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditingView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/documents/{id}/comments": {
       "get": {
         "tags": [
@@ -3516,7 +3614,8 @@
           "type",
           "effectiveVersion",
           "primaryAction",
-          "checkOut"
+          "checkOut",
+          "editing"
         ],
         "type": "object",
         "properties": {
@@ -3613,6 +3712,16 @@
                 "$ref": "#/components/schemas/CheckOutView"
               }
             ]
+          },
+          "editing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EditingView"
+              }
+            ]
           }
         }
       },
@@ -3658,6 +3767,91 @@
       },
       "Duty": {
         "type": "string"
+      },
+      "EditingView": {
+        "required": [
+          "state",
+          "savedAt",
+          "editors",
+          "removed"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/EditState"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "editors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditorRef"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "EditorRef": {
+        "required": [
+          "id",
+          "name",
+          "joinedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EditState": {
+        "enum": [
+          "Open",
+          "Finishing",
+          "Held",
+          "Done"
+        ]
+      },
+      "EditTicket": {
+        "required": [
+          "seat",
+          "action",
+          "token",
+          "tokenTtl"
+        ],
+        "type": "object",
+        "properties": {
+          "seat": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "tokenTtl": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "EventView": {
         "required": [
@@ -5296,6 +5490,22 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SeatInput": {
+        "required": [
+          "seat"
+        ],
+        "type": "object",
+        "properties": {
+          "seat": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "left": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

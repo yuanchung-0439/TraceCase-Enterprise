@@ -41,6 +41,8 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<UploadPart> UploadParts => Set<UploadPart>();
     public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<CheckOut> CheckOuts => Set<CheckOut>();
+    public DbSet<EditSession> EditSessions => Set<EditSession>();
+    public DbSet<EditSeat> EditSeats => Set<EditSeat>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Approval> Approvals => Set<Approval>();
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
@@ -159,6 +161,20 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasKey(x => x.DocumentId);
             e.HasIndex(x => x.PersonId);
             e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<EditSession>(e =>
+        {
+            e.HasIndex(x => x.DocumentId).IsUnique().HasFilter($"state <> {(int)EditState.Done}");
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.BaseVersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<EditSeat>(e =>
+        {
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.SessionId);
+            e.HasOne<EditSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<Job>(e =>

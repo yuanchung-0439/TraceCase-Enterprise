@@ -1,6 +1,9 @@
+using TraceCase.Core.Access;
 using TraceCase.Core.Editing;
 
 namespace TraceCase.Api.Endpoints;
+
+public sealed record SeatInput(Guid Seat, bool Left = false);
 
 static class EditingEndpoints
 {
@@ -15,6 +18,18 @@ static class EditingEndpoints
         {
             await checkOuts.Release(http.PersonId(), id);
             return Results.NoContent();
+        });
+        // Starts, joins, or gets a new token before the old one ends.
+        app.MapPost("/api/documents/{id:guid}/edit", (Guid id, EditingService editing, HttpContext http) => editing.Join(http.PersonId(), http.Actor().SessionId, id));
+        app.MapGet("/api/documents/{id:guid}/editors", async (Guid id, AccessPolicy access, EditingService editing, HttpContext http) =>
+        {
+            await access.Demand(http.PersonId(), id, DocAction.Edit);
+            return await editing.Current(id);
+        });
+        app.MapPost("/api/documents/{id:guid}/editors", async (Guid id, SeatInput input, EditingService editing, HttpContext http) =>
+        {
+            await editing.Seen(http.PersonId(), id, input.Seat, input.Left);
+            return await editing.Current(id);
         });
     }
 }

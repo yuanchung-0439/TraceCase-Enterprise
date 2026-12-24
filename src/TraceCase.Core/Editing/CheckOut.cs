@@ -63,6 +63,12 @@ public sealed class CheckOutService(TraceDb db, AccessPolicy access, Notifier no
     public async Task DemandEditable(Guid actor, Guid documentId)
     {
         await Lifecycle.DemandNotInReview(db, documentId);
+        if (await db.EditSessions.AsNoTracking().SingleOrDefaultAsync(s => s.DocumentId == documentId && s.State == EditState.Open) is { } session)
+        {
+            var since = calendar.Now - EditSeat.Present;
+            var names = await db.People.Where(p => db.EditSeats.Any(s => s.SessionId == session.Id && s.PersonId == p.Id && !s.Left && s.SeenAt > since)).OrderBy(p => p.Name).Select(p => p.Name).ToListAsync();
+            throw new Fault("editing", $"{(names.Count == 0 ? "這份文件剛剛還有人" : string.Join("、", names) + "正在")}線上編輯。所有人都完成後，才能做這項變更。");
+        }
         if (await Current(documentId) is not { } held || held.PersonId == actor) return;
         var name = await db.People.Where(p => p.Id == held.PersonId).Select(p => p.Name).SingleAsync();
         throw new Fault("checked_out", $"{name}正在編輯這份文件，最晚到 {calendar.At(held.Until):M 月 d 日 HH:mm}。請等對方完成，或請空間管理者解除簽出。");

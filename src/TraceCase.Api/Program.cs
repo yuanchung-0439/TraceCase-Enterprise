@@ -48,6 +48,8 @@ builder.Services.AddScoped<UploadService>();
 builder.Services.AddScoped<CheckOutService>();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<DocumentTypes>();
+builder.Services.AddScoped<EditingService>();
+builder.Services.AddHttpClient<EditorClient>(c => c.Timeout = TimeSpan.FromSeconds(5)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
 builder.Services.AddScoped<CommentService>();
 builder.Services.AddScoped<SearchService>();
 builder.Services.AddScoped<AnswerService>();
@@ -117,7 +119,7 @@ app.Use((http, next) =>
     http.Response.Headers["X-Request-Id"] = http.TraceIdentifier;
     // A cross-site form cannot add a custom header, so this stops forged writes. People outside have no session to misuse.
     if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method)
-        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal") && !http.Request.Path.StartsWithSegments(ExternalEndpoints.Prefix))
+        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal") && !http.Request.Path.StartsWithSegments("/wopi") && !http.Request.Path.StartsWithSegments(ExternalEndpoints.Prefix))
         throw new Fault("marker_required", "請求來源無法確認，請重新整理頁面後再試。", 403);
     return next();
 });
@@ -143,6 +145,7 @@ app.MapSpaces();
 app.MapUploads();
 app.MapDocuments();
 app.MapEditing();
+app.MapWopi();
 app.MapComments();
 app.MapSearch();
 app.MapDownloads();

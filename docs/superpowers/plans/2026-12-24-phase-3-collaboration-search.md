@@ -323,7 +323,7 @@ Question_text_is_not_logged_or_audited();
   - `CheckFileInfo` 固定送出 `DisablePrint`、`DisableExport`、`UserCanNotWriteRelative`、`EnableInsertRemoteImage: false`，L3 另加 `WatermarkText` 與 `DisableCopy`
   - 單檔上限 100 MB，超過時請使用者改用簽出。超過 8 MB 的檔案和一般上傳相同，編輯後要由資安人員查核，所以進入編輯前先說明
 
-- [ ] **Step 1: 寫失敗測試**
+- [x] **Step 1: 寫失敗測試**
 
 ```csharp
 Two_people_join_one_session_and_both_saves_stay();
@@ -341,10 +341,10 @@ Changed_saves_keep_the_sign_in_alive_and_unchanged_ones_do_not();  // 31 分鐘
 Working_file_is_not_listed_previewed_downloaded_or_searched();
 ```
 
-- [ ] **Step 2: 執行並確認失敗**
-- [ ] **Step 3: 實作**。每次存檔寫入新的物件鍵，資料庫更新成功後才刪除舊檔。工作檔放在隔離區。權杖為 32 位元組亂數，資料庫只存 SHA-256。
-- [ ] **Step 4: 測試通過**，再執行 `scripts/test.sh`。
-- [ ] **Step 5: Commit** `feat(editing): let several people edit one Office file at once`
+- [x] **Step 2: 執行並確認失敗**
+- [x] **Step 3: 實作**。每次存檔寫入新的物件鍵，資料庫更新成功後才刪除舊檔。工作檔放在隔離區。權杖為 32 位元組亂數，資料庫只存 SHA-256。
+- [x] **Step 4: 測試通過**，再執行 `scripts/test.sh`。
+- [x] **Step 5: Commit** `feat(editing): let several people edit one Office file at once`
 
 ### Task 8: 編輯結束後成為新版本
 

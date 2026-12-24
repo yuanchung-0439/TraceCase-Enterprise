@@ -22,11 +22,12 @@ static class InternalEndpoints
     /// <summary>Uses the port that accepted the connection. The Host header would be easy to forge.</summary>
     public static void UsePortSeparation(this WebApplication app)
     {
-        var port = app.Configuration.GetValue("Engine:Port", 8081);
+        var (engine, editor) = (app.Configuration.GetValue("Engine:Port", 8081), app.Configuration.GetValue("Editing:Port", 8082));
         app.Use((http, next) =>
         {
             var path = http.Request.Path;
-            if (path.StartsWithSegments("/health") || path.StartsWithSegments("/internal") == (http.Connection.LocalPort == port)) return next();
+            var port = http.Connection.LocalPort;
+            if (path.StartsWithSegments("/health") || path.StartsWithSegments("/internal") == (port == engine) && path.StartsWithSegments("/wopi") == (port == editor)) return next();
             throw new Fault("not_found", "找不到這個項目。", 404);
         });
     }

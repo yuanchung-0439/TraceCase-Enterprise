@@ -94,8 +94,8 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
     public async Task<Stream> Open(Zone zone, string key, CancellationToken stop = default) =>
         (await Guard(key, () => places[zone].Client.GetObjectAsync(places[zone].Bucket, key, stop))).ResponseStream;
 
-    /// <summary>Returns the SHA-256 of what was read from <paramref name="content"/>.</summary>
-    public async Task<string> Write(Zone zone, string key, Stream content, CancellationToken stop = default)
+    /// <summary>Returns the SHA-256 and the length of what was read from <paramref name="content"/>.</summary>
+    public async Task<(string Sha256, long Size)> Write(Zone zone, string key, Stream content, CancellationToken stop = default)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(PartSize);
@@ -112,7 +112,7 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
                 parts.Add((parts.Count + 1, await PutPart(zone, key, upload, parts.Count + 1, new MemoryStream(buffer, 0, read))));
             }
             await Complete(zone, key, upload, size, parts);
-            return Convert.ToHexStringLower(hash.GetHashAndReset());
+            return (Convert.ToHexStringLower(hash.GetHashAndReset()), size);
         }
         catch
         {

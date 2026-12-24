@@ -1218,6 +1218,122 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("check_outs", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Editing.EditSeat", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Changed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("changed");
+
+                    b.Property<DateTimeOffset>("JoinedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("joined_at");
+
+                    b.Property<bool>("Left")
+                        .HasColumnType("boolean")
+                        .HasColumnName("left");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_at");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid>("SignInId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sign_in_id");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset>("Until")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("until");
+
+                    b.HasKey("Id")
+                        .HasName("pk_edit_seats");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_edit_seats_person_id");
+
+                    b.HasIndex("SessionId")
+                        .HasDatabaseName("ix_edit_seats_session_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_edit_seats_token_hash");
+
+                    b.ToTable("edit_seats", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Editing.EditSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BaseVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("base_version_id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<DateTimeOffset>("SavedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("saved_at");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer")
+                        .HasColumnName("state");
+
+                    b.Property<Guid?>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.Property<string>("WorkingKey")
+                        .HasColumnType("text")
+                        .HasColumnName("working_key");
+
+                    b.Property<string>("WorkingSha256")
+                        .HasColumnType("text")
+                        .HasColumnName("working_sha256");
+
+                    b.Property<long>("WorkingSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("working_size");
+
+                    b.HasKey("Id")
+                        .HasName("pk_edit_sessions");
+
+                    b.HasIndex("BaseVersionId")
+                        .HasDatabaseName("ix_edit_sessions_base_version_id");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_edit_sessions_document_id")
+                        .HasFilter("state <> 3");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_edit_sessions_version_id");
+
+                    b.ToTable("edit_sessions", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Jobs.Job", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1895,6 +2011,46 @@ namespace TraceCase.Core.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_check_outs_people_person_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Editing.EditSeat", b =>
+                {
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_edit_seats_people_person_id");
+
+                    b.HasOne("TraceCase.Core.Editing.EditSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_edit_seats_edit_sessions_session_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Editing.EditSession", b =>
+                {
+                    b.HasOne("TraceCase.Core.Documents.Version", null)
+                        .WithMany()
+                        .HasForeignKey("BaseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_edit_sessions_versions_base_version_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_edit_sessions_documents_document_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Version", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_edit_sessions_versions_version_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Jobs.Job", b =>
