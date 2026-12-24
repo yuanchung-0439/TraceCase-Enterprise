@@ -46,7 +46,7 @@ flowchart TB
 | HTTP 入口 | [server.py](../enterprise/server.py) · ASGI、FastAPI、Pydantic | 本機部署限回環 Host。企業模式核對 HTTPS 來源與 Host。容器另允許監控服務取得指標。POST 需 Content-Length，原檔按各層配額檢查，其他請求依路由限 4 至 128 KiB。欄位錯誤不回顯輸入值 |
 | 帳密與 JWT | [passwords.py](../enterprise/passwords.py) · scrypt、EdDSA、PyJWT | 帳號驗證與密碼更新共用限流，每帳號每分鐘 6 次、閘道 120 次，最多同時驗證兩筆。檢查 jti 和帳號版本，停權撤銷相關分享、代理、申請與工作 |
 | 外部目錄與分權 | [identity.py](../enterprise/identity.py)、[sso.py](../enterprise/sso.py) · OIDC、PKCE、PyJWT、RS256 | 登入與 API 使用不同 audience。比對 issuer、subject、單位與角色。目錄變動後撤銷受影響的取得權與工作，舊工作階段失效 |
-| 文件檢測 | [inspection.py](../enterprise/inspection.py)、[screen.py](../enterprise/screen.py) · Python 子程序、openpyxl、PDFium、Tesseract | 解析後以 Unicode 正規化文字辨識個資、憑證與受限指令。原始位元組用於雜湊及儲存，不修改原檔 |
+| 文件檢測 | [inspection.py](../engine/inspection.py)、[screen.py](../engine/screen.py) · Python 子程序、openpyxl、PDFium、Tesseract | 解析後以 Unicode 正規化文字辨識個資、憑證與受限指令。原始位元組用於雜湊及儲存，不修改原檔 |
 | 授權與隔離 | [ledger.py](../enterprise/ledger.py)、[security.py](../enterprise/security.py) · SQLAlchemy Core、資料列鎖 | 文件鎖保護狀態轉換。SQLite 用 BEGIN IMMEDIATE，PostgreSQL 先鎖文件再處理申請或任務。隔離中的新操作回 403 |
 | 模型輸入與檢索 | [retrieval.py](../enterprise/retrieval.py)、[answers.py](../enterprise/answers.py) · HTTPX、詞組雜湊、向量內積 | 問題先檢查，來源先驗權並回讀驗證。規則遮罩先於切段與向量化。共享預覽資格不能用於內文問答 |
 | 模型輸出 | [answers.py](../enterprise/answers.py)、[catalog.py](../enterprise/catalog.py)、[query.py](../enterprise/query.py) · JSON Schema、列舉、伺服器選句 | 模型只提出條件、事件分類或候選句編號。型別錯誤、越界或額外欄位不得成為引文。模型無下載、授權、SQL 或發布介面 |
@@ -261,7 +261,7 @@ python -m benchmarks.protection
 
 [ClamAV INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html) 透過本機 Unix socket 以 64 KiB 區塊傳送原檔，完整 clean 回覆才繼續，偵測命中回 422，無法取得有效回覆則回 503。接著以 file 讀取前 256 KiB，核對 MIME、PDF 或 ZIP 檔頭，再由格式解析器讀取內容。這些檢查不能排除所有惡意內容。
 
-[規則 DLP](../enterprise/dlp.py) 使用台灣統編檢查碼、Luhn、健保卡上下文、MR 加八位數的病歷格式與地址規則。機密詞經正規化後以 Aho-Corasick 比對。detect-secrets 僅使用 AWS、GitHub 和 JWT 的離線字串偵測。高熵偵測需要憑證上下文，連線字串另行檢查。命中憑證或注入規則時不送模型。
+[規則 DLP](../engine/dlp.py) 使用台灣統編檢查碼、Luhn、健保卡上下文、MR 加八位數的病歷格式與地址規則。機密詞經正規化後以 Aho-Corasick 比對。detect-secrets 僅使用 AWS、GitHub 和 JWT 的離線字串偵測。高熵偵測需要憑證上下文，連線字串另行檢查。命中憑證或注入規則時不送模型。
 
 [Presidio Analyzer](https://presidio.dataprivacystack.org/analyzer/) 以中文 spaCy 配合自訂辨識器處理姓名、證號、電話、統編、帳號和地址。偵測程序取得正規化原文和等長遮罩副本，回傳類別、位置、分數與判定。分類前將連續遮罩符號壓成「已遮罩」。輸入超過 48,000 字時拒絕深度檢測，避免只採前段內容。原檔保存在受限文件庫，檢測不會改寫取得授權後交付的原檔。
 

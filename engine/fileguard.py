@@ -103,8 +103,15 @@ def identify(body, ext):
         validate_office(body, ext)
     elif ext in TEXT or ext == "musicxml":
         if not (
-            mime.startswith("text/")
-            or mime in ("application/json", "application/xml")
+            # Other names file(1) has for plain text: a saved e-mail, SVG markup, JSON lines.
+            mime.startswith(("text/", "message/"))
+            or mime
+            in (
+                "application/json",
+                "application/x-ndjson",
+                "application/xml",
+                "image/svg+xml",
+            )
             or len(body) < 4
         ):
             raise ValueError()

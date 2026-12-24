@@ -11,7 +11,8 @@ from guard.ollama import endpoint
 import networkx as nx
 from pydantic import BaseModel, Field
 
-from . import security, screen as text_screen
+from . import security
+from engine import screen as text_screen
 from .ledger import Rejected
 from .seal import canonical
 

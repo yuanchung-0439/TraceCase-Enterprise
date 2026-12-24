@@ -26,7 +26,8 @@ from .ledger import (
     record,
     requests,
 )
-from . import dlp, governance
+from . import governance
+from engine import dlp
 
 POLICY = "document-3"
 ACTIONS = ("allow", "sanitize", "flag", "block")

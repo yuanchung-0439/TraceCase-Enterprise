@@ -1,0 +1,202 @@
+// Starts the whole platform for browser tests: throwaway PostgreSQL and storage in Docker,
+// the C# service and the Python engine as local processes. Everything is removed afterwards.
+const { spawn, spawnSync, execFileSync } = require("node:child_process");
+const { randomBytes } = require("node:crypto");
+const { createServer } = require("node:net");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const MINIO =
+  "cgr.dev/chainguard/minio@sha256:e3f3dae77e33e315e56da348d614832c226cd3a8a9600e0b6eb65c083ec5f666";
+const docker = (...args) =>
+  execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" }).trim();
+const secret = (exports.secret = () => randomBytes(18).toString("base64url"));
+
+async function until(check, what, seconds = 60) {
+  for (let i = 0; i < seconds * 4; i++) {
+    // The check may throw at once or later. Either way it is not ready yet.
+    if (await (async () => check())().catch(() => false)) return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw Error(what + " did not start");
+}
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+
+exports.start = async () => {
+  const name = "tc-ui-" + randomBytes(4).toString("hex");
+  const [db, store] = [name + "-db", name + "-store"];
+  const [databasePassword, storePassword, token] = [
+    secret(),
+    secret(),
+    secret(),
+  ];
+  const children = [];
+  const stop = () => {
+    for (const child of children) child.kill("SIGKILL"); // Nothing here is worth a slow, orderly stop.
+    spawnSync("docker", ["rm", "-f", "-v", db, store], { stdio: "ignore" });
+  };
+  try {
+    docker(
+      ...["run", "-d", "--name", db, "-p", "127.0.0.1::5432"],
+      ...["-e", "POSTGRES_PASSWORD=" + databasePassword, "postgres:16-alpine"],
+    );
+    docker(
+      ...["run", "-d", "--name", store, "-p", "127.0.0.1::9000"],
+      ...["-e", "MINIO_ROOT_USER=tracecase"],
+      ...["-e", "MINIO_ROOT_PASSWORD=" + storePassword],
+      ...[MINIO, "server", "/tmp/data"],
+    );
+    const port = (c, p) => docker("port", c, p).split("\n")[0].split(":").pop();
+    const storeUrl = "http://127.0.0.1:" + port(store, "9000");
+    const [web, engine] = [await freePort(), await freePort()];
+    const env = {
+      ...process.env,
+      ConnectionStrings__Main: `Host=127.0.0.1;Port=${port(db, "5432")};Database=postgres;Username=postgres;Password=${databasePassword}`,
+      Storage__Endpoint: storeUrl,
+      Storage__AccessKey: "tracecase",
+      Storage__SecretKey: storePassword,
+      Storage__CreateBuckets: "true",
+      Engine__Port: String(engine),
+      Engine__Token: token,
+      ASPNETCORE_URLS: `http://127.0.0.1:${web};http://127.0.0.1:${engine}`,
+      Logging__LogLevel__Default: "Warning",
+    };
+    const project = path.join(ROOT, "src/TraceCase.Api");
+    const dll = path.join(project, "bin/Debug/net10.0/TraceCase.Api.dll");
+    const cli = (args, input) =>
+      execFileSync("dotnet", [dll, ...args], {
+        env,
+        cwd: project,
+        input,
+        stdio: ["pipe", "inherit", "pipe"],
+      });
+    await until(
+      () =>
+        docker("exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"),
+      "PostgreSQL",
+    );
+    await until(
+      async () => (await fetch(storeUrl + "/minio/health/live")).ok,
+      "Storage",
+    );
+    cli(["migrate"]);
+    const admin = { login: "admin", password: secret() };
+    cli(["admin", "create", admin.login], admin.password + "\n");
+    children.push(
+      spawn("dotnet", [dll], { env, cwd: project, stdio: "inherit" }),
+    );
+    const origin = "http://127.0.0.1:" + web;
+    await until(
+      async () => (await fetch(origin + "/health/ready")).ok,
+      "The service",
+    );
+    children.push(
+      spawn(process.env.PYTHON || "python", ["-m", "engine.worker"], {
+        cwd: ROOT,
+        env: {
+          ...process.env,
+          TRACECASE_API: "http://127.0.0.1:" + engine,
+          TRACECASE_ENGINE_TOKEN: token,
+        },
+        stdio: "inherit",
+      }),
+    );
+    return { origin, admin, stop };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+};
+
+/** A signed-in HTTP client, for preparing data without the browser. */
+exports.client = async (origin, login, password) => {
+  let cookie = "";
+  const send = async (method, url, body, headers) => {
+    const r = await fetch(origin + url, {
+      method,
+      headers: { "X-TraceCase": "1", Cookie: cookie, ...headers },
+      body,
+    });
+    if (!r.ok) throw Error(`${method} ${url}: ${r.status} ${await r.text()}`);
+    const set = r.headers.getSetCookie();
+    if (set.length) cookie = set.map((c) => c.split(";")[0]).join("; ");
+    return Buffer.from(await r.arrayBuffer());
+  };
+  const call = async (method, url, body, revision) => {
+    const answer = await send(
+      method,
+      url,
+      body === undefined ? undefined : JSON.stringify(body),
+      {
+        ...(revision == null ? {} : { "If-Match": `"${revision}"` }),
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+    );
+    return answer.length ? JSON.parse(answer) : null;
+  };
+  call.raw = send;
+  await call("POST", "/api/auth/login", { login, password });
+  return call;
+};
+
+/** Three departments with spaces, and one person in each. */
+exports.seed = async (origin, admin) => {
+  const run = randomBytes(3).toString("hex");
+  const call = await exports.client(origin, admin.login, admin.password);
+  if ((await call("GET", "/api/me")).passwordTemporary) {
+    const next = secret();
+    await call("POST", "/api/auth/password", {
+      current: admin.password,
+      next,
+    });
+    admin.password = next;
+  }
+  const people = {};
+  const names = { fin: "財務部", hr: "人資部", ga: "總務部" };
+  const staff = { fin: "陳惠如", hr: "林志明", ga: "王美玲" };
+  const suffix = " " + run;
+  for (const key of Object.keys(names)) {
+    const department = await call("POST", "/api/admin/departments", {
+      code: `${key}-${run}`,
+      name: names[key] + suffix,
+    });
+    await call("POST", "/api/spaces", {
+      kind: "Department",
+      name: names[key] + suffix,
+      departmentId: department.id,
+    });
+    const person = {
+      login: `${key}-${run}`,
+      name: staff[key] + suffix,
+      password: secret(),
+      next: secret(),
+      space: names[key] + suffix,
+    };
+    const { id, revision } = await call("POST", "/api/admin/people", {
+      login: person.login,
+      name: person.name,
+      password: person.password,
+    });
+    await call(
+      "PUT",
+      `/api/admin/people/${id}/positions`,
+      [
+        {
+          departmentId: department.id,
+          kind: "Primary",
+          from: "2020-01-01",
+          isManager: true,
+        },
+      ],
+      revision,
+    );
+    people[key] = person;
+  }
+  return people;
+};

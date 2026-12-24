@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/TraceCase.Core/TraceCase.Core.csproj" />
+  <Project Path="src/TraceCase.Api/TraceCase.Api.csproj" />
+  <Project Path="tests/TraceCase.Tests/TraceCase.Tests.csproj" />
+</Solution>

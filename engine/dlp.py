@@ -12,6 +12,7 @@ from detect_secrets.plugins.github_token import GitHubTokenDetector
 from detect_secrets.plugins.jwt import JwtTokenDetector
 from pydantic import BaseModel, FiniteFloat, StrictBool, StrictInt
 from guard.fusion import decision
+from .errors import Rejected
 from .screen import normalize, instruction, secret, redact
 
 EXTRA = {
@@ -36,8 +37,6 @@ class Verdict(BaseModel, extra="forbid"):
 
 
 def service(path, payload=None):
-    from .ledger import Rejected
-
     try:
         transport = httpx.HTTPTransport(uds=os.environ["TRACECASE_GUARD_SOCKET"])
         with httpx.Client(
@@ -105,8 +104,6 @@ def valid(kind, match):
 
 
 def analyze(raw, policy, *, use_service=True):
-    from .ledger import Rejected
-
     text = normalize(raw)
     findings = Counter()
     if sensitive(text):

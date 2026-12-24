@@ -164,9 +164,9 @@ flowchart TD
 | PNG、JPEG、GIF、WebP、BMP、TIFF | 符合條件時顯示重新編碼的 WebP，動圖過大時只顯示首幀 | 檢查格式、像素及幀數，送交 OCR。一般預覽要求 L2 以下且無敏感欄位 |
 | MusicXML | 標題、作品資訊、聲部及歌詞等文字 | 以安全 XML 解析器確認樂譜結構，不提供五線譜排版或播放 |
 
-[Office 服務](../ops/office_preview.py)透過內部 Unix socket 收件，僅接受列出的格式，不接收使用者路徑。容器使用非特權帳號、唯讀根目錄、獨立 tmpfs、停用網路，每次建立新的 LibreOffice 設定檔並限制巨集。一次轉一份，轉檔逾 22 秒終止，輸出上限 32 MiB。轉檔用的原檔與 PDF 在請求結束後清除。DOCX、PPTX、XLSX 轉出超過 100 頁時改嘗試文字。舊格式轉檔後依 PDF 的 25 頁上限檢測。[頁面處理](../enterprise/office.py)會將單頁長邊限制為 1,920 像素。字型、分頁、公式與原軟體顯示可能有差異。
+[Office 服務](../ops/office_preview.py)透過內部 Unix socket 收件，僅接受列出的格式，不接收使用者路徑。容器使用非特權帳號、唯讀根目錄、獨立 tmpfs、停用網路，每次建立新的 LibreOffice 設定檔並限制巨集。一次轉一份，轉檔逾 22 秒終止，輸出上限 32 MiB。轉檔用的原檔與 PDF 在請求結束後清除。DOCX、PPTX、XLSX 轉出超過 100 頁時改嘗試文字。舊格式轉檔後依 PDF 的 25 頁上限檢測。[頁面處理](../engine/office.py)會將單頁長邊限制為 1,920 像素。字型、分頁、公式與原軟體顯示可能有差異。
 
-[媒體解析器](../enterprise/media.py)限定影像累計 2,400 萬像素、最多 120 幀。圖片預覽取自重新編碼的像素。OCR 可能漏掉細小或低對比文字。含圖片、聲音或影片的文件如有較嚴格的審查需求，應設定人工核對。
+[媒體解析器](../engine/media.py)限定影像累計 2,400 萬像素、最多 120 幀。圖片預覽取自重新編碼的像素。OCR 可能漏掉細小或低對比文字。含圖片、聲音或影片的文件如有較嚴格的審查需求，應設定人工核對。
 
 部分圖像雜訊與重複標記會讓分類器報警。只有新支援的圖片、PPTX 及 MusicXML，在沒有確定性風險、僅分類器發出指令警示且最多伴隨人名時，才可交由本機模型分段覆核遮罩文字。超過 12,000 字、模型無法判定或任一段未通過，均保留攔截。通過的版本標示 displayOnly，限制索引、文件問答與流程執行。文字閱讀時再次檢測並核對遮罩摘要。明確提示指令、憑證、機密詞等規則仍獨立生效。
 
@@ -278,7 +278,7 @@ flowchart LR
 | 元件 | 責任 |
 | --- | --- |
 | [server.py](../enterprise/server.py) 與 [intake.py](../enterprise/intake.py) | FastAPI 身分與角色檢查、串流收件、政策合併、收件歷程、分頁與版本討論 |
-| [fileguard.py](../enterprise/fileguard.py)、[inspection.py](../enterprise/inspection.py)、[dlp.py](../enterprise/dlp.py) | ClamAV、檔案型別、受限解析、個資與指令偵測 |
+| [fileguard.py](../engine/fileguard.py)、[inspection.py](../engine/inspection.py)、[dlp.py](../engine/dlp.py) | ClamAV、檔案型別、受限解析、個資與指令偵測 |
 | [vault.py](../enterprise/vault.py) 與 [storage.py](../enterprise/storage.py) | 隔離檔及大型正式檔以 4 MiB 分段儲存。隨機鍵由服務產生，分段與整檔驗雜湊 |
 | [ledger.py](../enterprise/ledger.py) | 在同一 SQL 交易提交版本與放行狀態。版本、授權、下載及交付各留事件 |
 | [archive.py](../enterprise/archive.py) 與 [backup.py](../enterprise/backup.py) | 聯合快照、簽章校驗、復原至空庫、取消未完成授權 |

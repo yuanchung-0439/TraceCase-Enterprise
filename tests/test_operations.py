@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy import select, update
 
 from enterprise.identity import Directory
-from enterprise.inspection import inspect
+from engine.inspection import inspect
 from enterprise.ledger import Rejected, cases, files
 from enterprise.seal import signing_key
 from enterprise.server import make_app

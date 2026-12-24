@@ -1,0 +1,110 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using TraceCase.Api;
+using TraceCase.Api.Endpoints;
+using TraceCase.Core;
+using TraceCase.Core.Access;
+using TraceCase.Core.Audit;
+using TraceCase.Core.Directory;
+using TraceCase.Core.Documents;
+using TraceCase.Core.Jobs;
+using TraceCase.Core.Spaces;
+using TraceCase.Core.Storage;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Read lazily so tests and deployments can override it after this line.
+builder.Services.AddDbContext<TraceDb>((services, o) => o.UseTraceCase(
+    services.GetRequiredService<IConfiguration>().GetConnectionString("Main") ?? "Host=127.0.0.1;Database=tracecase;Username=tracecase_app"));
+builder.Services.AddDataProtection().SetApplicationName("TraceCase").PersistKeysToDbContext<TraceDb>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<RequestInfo>();
+builder.Services.AddScoped<AuditLog>();
+builder.Services.AddScoped<SignIn>();
+builder.Services.AddScoped<Organization>();
+builder.Services.AddSingleton(services => new OrganizationCalendar(services.GetRequiredService<TimeProvider>(),
+    TimeZoneInfo.FindSystemTimeZoneById(services.GetRequiredService<IConfiguration>()["TimeZone"] ?? "Asia/Taipei")));
+builder.Services.AddScoped<AccessPolicy>();
+builder.Services.AddScoped<SpaceService>();
+builder.Services.AddSingleton<ObjectStore>();
+builder.Services.AddSingleton(services => services.GetRequiredService<IConfiguration>().GetSection("Policy").Get<Policy>() ?? new());
+builder.Services.AddScoped<JobQueue>();
+builder.Services.AddScoped<InspectionOutcome>();
+builder.Services.AddScoped<JobRunner>();
+if (builder.Configuration.GetValue("Runner:Enabled", true)) builder.Services.AddHostedService<InternalRunner>();
+builder.Services.AddScoped<UploadService>();
+builder.Services.AddScoped<DocumentService>();
+builder.Services.AddExceptionHandler<FaultHandler>();
+builder.Services.AddProblemDetails();
+builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
+builder.Services.ConfigureHttpJsonOptions(o =>
+{
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+    o.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+    o.SerializerOptions.RespectNullableAnnotations = true;
+    o.SerializerOptions.RespectRequiredConstructorParameters = true;
+});
+// Only read at build time. The running service does not publish it.
+builder.Services.AddOpenApi(o => o.AddSchemaTransformer((schema, _, _) =>
+{
+    // Each nullable use says so itself, so the shared enum must not allow null everywhere.
+    if (schema.Enum?.Any(v => v is null || v.GetValueKind() == JsonValueKind.Null) == true)
+        schema.Enum = [.. schema.Enum.Where(v => v is not null && v.GetValueKind() != JsonValueKind.Null)];
+    return Task.CompletedTask;
+}));
+builder.AddPlatformAccess();
+// The build starts this program once to write contracts/openapi.json. Background work needs a database, and there is none.
+if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
+
+var app = builder.Build();
+if (args is ["migrate"] or ["admin", "create", _])
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    return await Commands.Run(args, scope.ServiceProvider);
+}
+
+app.UseExceptionHandler();
+app.UsePortSeparation();
+app.Use((http, next) =>
+{
+    http.RequestServices.GetRequiredService<RequestInfo>().Id = http.TraceIdentifier;
+    http.Response.Headers["X-Request-Id"] = http.TraceIdentifier;
+    // A cross-site form cannot add a custom header, so this stops forged writes.
+    if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method)
+        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal"))
+        throw new Fault("marker_required", "請求來源無法確認，請重新整理頁面後再試。", 403);
+    return next();
+});
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = file => Pages.Headers(file.Context.Response) });
+app.UseAuthentication();
+app.UseAuthorization();
+app.Use((http, next) =>
+{
+    var path = http.Request.Path;
+    if (http.Items[typeof(Actor)] is Actor { PasswordTemporary: true }
+        && path != AuthEndpoints.PasswordPath && path != AuthEndpoints.LogoutPath && path != AuthEndpoints.MePath
+        && path.StartsWithSegments("/api"))
+        throw new Fault("password_change_required", "請先將臨時密碼改成自己的密碼。", 403);
+    return next();
+});
+
+app.MapGet("/health/live", () => Results.Ok()).AllowAnonymous();
+app.MapGet("/health/ready", async (TraceDb db, CancellationToken stop) =>
+    await db.Database.CanConnectAsync(stop) ? Results.Ok() : Results.StatusCode(503)).AllowAnonymous();
+app.MapAuth();
+app.MapAdmin();
+app.MapSpaces();
+app.MapUploads();
+app.MapDocuments();
+app.MapDownloads();
+app.MapInternal();
+app.MapPages();
+
+app.Run();
+return 0;
+
+public partial class Program;

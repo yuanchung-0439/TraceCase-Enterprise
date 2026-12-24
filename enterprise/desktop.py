@@ -36,7 +36,7 @@ def check():
             raise RuntimeError("Redis offline")
     Bucket(os.environ["TRACECASE_BUCKET"])
     if os.getenv("TRACECASE_PREVIEW_SOCKET"):
-        from . import office
+        from engine import office
 
         office.request()
         print("LibreOffice preview OK")
@@ -47,7 +47,7 @@ def check():
 def check_protection():
     import httpx
     from guard.ollama import endpoint
-    from . import dlp, fileguard
+    from engine import dlp, fileguard
 
     fileguard.preflight()
     available = dlp.capabilities()

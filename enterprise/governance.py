@@ -15,7 +15,7 @@ from sqlalchemy import (
     text,
 )
 from .ledger import meta, Rejected, index, requests, record
-from .screen import normalize
+from engine.screen import normalize
 
 changes = Table(
     "tc_security_policy",
@@ -85,7 +85,8 @@ def current(db, lock=False):
 
 
 def overview(ledger):
-    from . import dlp, deployment, fileguard
+    from . import deployment
+    from engine import dlp, fileguard
 
     with ledger.engine.connect() as db:
         rev, spec = current(db)

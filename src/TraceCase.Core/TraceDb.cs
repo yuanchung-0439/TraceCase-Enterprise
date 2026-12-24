@@ -1,0 +1,130 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using TraceCase.Core.Access;
+using TraceCase.Core.Audit;
+using TraceCase.Core.Directory;
+using TraceCase.Core.Documents;
+using TraceCase.Core.Jobs;
+using TraceCase.Core.Spaces;
+
+namespace TraceCase.Core;
+
+public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(options), IDataProtectionKeyContext
+{
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<Person> People => Set<Person>();
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<Position> Positions => Set<Position>();
+    public DbSet<Session> Sessions => Set<Session>();
+    public DbSet<SignInAttempt> SignInAttempts => Set<SignInAttempt>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+    public DbSet<Space> Spaces => Set<Space>();
+    public DbSet<Folder> Folders => Set<Folder>();
+    public DbSet<Grant> Grants => Set<Grant>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<Documents.Version> Versions => Set<Documents.Version>();
+    public DbSet<Upload> Uploads => Set<Upload>();
+    public DbSet<UploadPart> UploadParts => Set<UploadPart>();
+    public DbSet<Job> Jobs => Set<Job>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.Entity<AuditEvent>(e =>
+        {
+            e.HasIndex(x => new { x.DocumentId, x.Id });
+            e.HasIndex(x => x.At);
+        });
+        model.Entity<Person>(e =>
+        {
+            e.Property(x => x.Revision).IsRowVersion();
+            e.HasIndex(x => x.Login).IsUnique();
+            e.HasIndex(x => new { x.Issuer, x.Subject }).IsUnique();
+            e.HasMany(x => x.Positions).WithOne().HasForeignKey(x => x.PersonId);
+        });
+        model.Entity<Department>(e =>
+        {
+            e.Property(x => x.Revision).IsRowVersion();
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Position>(e =>
+        {
+            e.Property(x => x.Kind).HasConversion<string>();
+            e.HasOne(x => x.Department).WithMany().OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<SignInAttempt>().HasKey(x => x.Login);
+        model.Entity<Space>(e =>
+        {
+            e.HasIndex(x => x.DepartmentId).IsUnique();
+            e.HasIndex(x => x.OwnerId).IsUnique();
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Folder>(e =>
+        {
+            e.Property(x => x.Revision).IsRowVersion();
+            e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Folder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.ParentId);
+        });
+        model.Entity<Grant>(e =>
+        {
+            e.HasIndex(x => new { x.SpaceId, x.FolderId, x.DocumentId, x.Kind, x.PrincipalId }).IsUnique().AreNullsDistinct(false);
+            e.HasIndex(x => x.PrincipalId);
+            e.HasIndex(x => x.DocumentId);
+            e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Document>(e =>
+        {
+            e.Property(x => x.Revision).IsRowVersion();
+            e.HasIndex(x => new { x.UpdatedAt, x.Id }).IsDescending();
+            e.HasIndex(x => new { x.SpaceId, x.FolderId });
+            e.HasIndex(x => x.ResponsibleId);
+            e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.ResponsibleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Documents.Version>(e =>
+        {
+            e.HasIndex(x => new { x.DocumentId, x.Number }).IsUnique();
+            e.HasIndex(x => x.UploadedById);
+            e.HasOne(x => x.Document).WithMany().OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Upload>(e =>
+        {
+            e.HasIndex(x => new { x.OwnerId, x.CreatedAt });
+            e.HasMany(x => x.Parts).WithOne().HasForeignKey(x => x.UploadId);
+        });
+        model.Entity<UploadPart>().HasKey(x => new { x.UploadId, x.Number });
+        model.Entity<Job>(e =>
+        {
+            e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });
+            e.HasIndex(x => x.VersionId);
+            e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+}
+
+public static class TraceDbSetup
+{
+    public static DbContextOptionsBuilder UseTraceCase(this DbContextOptionsBuilder options, string url) =>
+        options.UseNpgsql(url).UseSnakeCaseNamingConvention();
+
+    public static DbContextOptionsBuilder<T> UseTraceCase<T>(this DbContextOptionsBuilder<T> options, string url)
+        where T : DbContext
+    {
+        UseTraceCase((DbContextOptionsBuilder)options, url);
+        return options;
+    }
+}
+
+/// <summary>Lets dotnet-ef build migrations without starting the API.</summary>
+sealed class DesignTimeDb : IDesignTimeDbContextFactory<TraceDb>
+{
+    public TraceDb CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<TraceDb>().UseTraceCase("Host=design-time").Options);
+}

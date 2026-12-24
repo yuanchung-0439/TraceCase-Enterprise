@@ -8,6 +8,10 @@
 
 # TraceCase Enterprise ｜ 企業文件管理平台
 
+> **新平台（第一階段）**　以部門空間為中心，由 C# 管理權限、Python 檢測檔案，兩台 API 同時服務。執行 `deploy/up.sh` 後開啟 <http://127.0.0.1:8096>。目前適合試用，不可存放正式機密文件。[啟動、角色與限制](docs/platform.md) · [重新設計方案](docs/superpowers/specs/2026-12-24-enterprise-document-platform-redesign-design.md)
+>
+> 以下說明的是目前的平台（8095），兩者的資料互不相通。
+
 上傳前在「防禦等級」選擇 L1 至 L5，或保留「自動判定」。把文件拖進「我的文件」，檢測與入庫政策通過就能在同一頁閱讀。從名單選擇同部門主管或同事，按「分享」開放目前版本，或按「交辦審閱」請對方回覆。對方可在「與我共用」找到待審閱文件，留下版本留言、同意或退回。
 
 管理員從「組織與權限」建立部門與帳號、指派主管、資安人員及獨立稽核。資安人員可調整入庫條件、檢查上傳紀錄或隔離已入庫的版本。極機密文件由主管和獨立稽核分別確認，審核畫面不提供原文。
@@ -344,15 +348,15 @@ stateDiagram-v2
 | 認證 | scrypt、PyJWT、EdDSA、HttpOnly Cookie | 驗簽與撤銷檢查，依帳號取得角色及單位。外部目錄可選 RS256 與 JWKS | [passwords.py](enterprise/passwords.py) · [identity.py](enterprise/identity.py) |
 | 文件交易 | SQLAlchemy Core、SQLite 或 PostgreSQL、psycopg | 版本鎖、簽核、授權撤回、事件寫入、告警判定及重啟對帳 | [ledger.py](enterprise/ledger.py) |
 | 原檔保管 | Boto3、S3 相容 MinIO、SHA-256 | 隨機物件鍵、後端取件、交付前驗長度與摘要。預設使用資料庫 BLOB | [storage.py](enterprise/storage.py) |
-| 內容處理 | openpyxl、pypdfium2、Pillow、Tesseract、正規表示式 | 子程序解析試算表、PDF 與文字，命中統計、分級及遮罩 | [inspection.py](enterprise/inspection.py) |
+| 內容處理 | openpyxl、pypdfium2、Pillow、Tesseract、正規表示式 | 子程序解析試算表、PDF 與文字，命中統計、分級及遮罩 | [inspection.py](engine/inspection.py) |
 | 模型與目錄 | HTTPX、Ollama、JSON Schema | 問題轉目錄條件、事件查詢草稿與補查問題。由程式計數、校驗及判斷降級 | [catalog.py](enterprise/catalog.py) · [query.py](enterprise/query.py) · [assistant.py](enterprise/assistant.py) |
 | 流程編排 | React Flow、Zustand、TypeScript、Pydantic、NetworkX | 圖形編輯、拓撲分層、分支合併、跨角色會簽及證據 | [畫布](studio/) · [執行服務](enterprise/workflows.py) |
 | 排程 | SQL 任務表、Python Thread、Langflow lfx | 本機模式由單一執行緒領取任務，以獨立程序執行圖，逾時 60 秒，禁止使用者上傳可執行圖 | [jobs.py](enterprise/jobs.py) · [flow_worker.py](enterprise/flow_worker.py) |
-| 入庫防護 | ClamAV、libmagic、DLP、Aho-Corasick、detect-secrets | 格式、防毒、企業詞庫、個資 | [fileguard](enterprise/fileguard.py) · [dlp](enterprise/dlp.py) |
+| 入庫防護 | ClamAV、libmagic、DLP、Aho-Corasick、detect-secrets | 格式、防毒、企業詞庫、個資 | [fileguard](engine/fileguard.py) · [dlp](engine/dlp.py) |
 | 模型防護 | Presidio、中文 spaCy、PyTorch、Ollama | 主機端遮罩與分類器覆核 | [獨立模型程序](guard/service.py) · [判定規則](guard/fusion.py) |
 | 政策管理 | Pydantic、SQLAlchemy | 試算、送審、回復、單次例外 | [governance](enterprise/governance.py) |
 | 行為分析與圖譜 | scikit-learn、ES Modules | Isolation Forest、自編碼器與事件追查 | [analytics](enterprise/analytics.py) · [操作頁](enterprise/static/governance.mjs) |
-| 分層防護與隔離 | Python、ContextVar、SQLAlchemy、BoundedSemaphore | 輸入與來源檢查、限制模型用量、隔離、撤權及解封 | [screen.py](enterprise/screen.py) · [security.py](enterprise/security.py) · [工作台](enterprise/static/security.mjs) |
+| 分層防護與隔離 | Python、ContextVar、SQLAlchemy、BoundedSemaphore | 輸入與來源檢查、限制模型用量、隔離、撤權及解封 | [screen.py](engine/screen.py) · [security.py](enterprise/security.py) · [工作台](enterprise/static/security.mjs) |
 | 文件整理與畫布 | SQL 交易、SVG、Pointer Events | 批次移動、回收、鎖定、比對與條件範本 | [library.py](enterprise/library.py) · [toolbox.mjs](enterprise/static/toolbox.mjs) |
 | 內文問答 | BGE-M3、詞組索引、Ollama | 版本限定、句子排序、來源回查 | [retrieval.py](enterprise/retrieval.py) · [answers.py](enterprise/answers.py) |
 | 覆核與風險 | SQLAlchemy、DLP 等級與滑動時間窗 | 條件路由、代理、帳號統計 | [policies.py](enterprise/policies.py) |
@@ -452,7 +456,7 @@ flowchart TB
 | 安全攔截 | 疑似提示指令、機密詞或檢測達隔離門檻 | 留收據，無法用人工核准覆寫 |
 | 拒絕發布 | 私鑰或憑證格式、解析錯誤、空白內容或逾時 | 不建立版本 |
 
-[檢測器](enterprise/inspection.py) 可自動處理 8 MiB 內的 UTF-8 TXT、CSV、Markdown、DOCX 段落、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要 Tesseract，容器版含繁中與英文。主機版設定 TRACECASE_OCR_ZH=1 可啟用已安裝的繁中語言包。混合頁面在入庫時讀取文字層，預覽版面時另檢測頁面 OCR。桌面版附帶隔離的 Office 轉檔服務，版面預覽與原檔下載分別授權。另有結構預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
+[檢測器](engine/inspection.py) 可自動處理 8 MiB 內的 UTF-8 TXT、CSV、Markdown、DOCX 段落、XLSX 儲存格和最多 25 頁的 PDF。無文字的 PDF 頁面需要 Tesseract，容器版含繁中與英文。主機版設定 TRACECASE_OCR_ZH=1 可啟用已安裝的繁中語言包。混合頁面在入庫時讀取文字層，預覽版面時另檢測頁面 OCR。桌面版附帶隔離的 Office 轉檔服務，版面預覽與原檔下載分別授權。另有結構預覽取前六行，每行最多八欄，僅保留白名單內的欄名，其餘一律遮罩。舊版未檢測文件可重新上傳建立新版本。格式比對可能漏判，也不代表文件沒有惡意內容。
 
 ### 調查與簽章
 

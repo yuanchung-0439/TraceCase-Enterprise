@@ -13,7 +13,7 @@ from sqlalchemy import (
     select,
 )
 
-from .inspection import inspect
+from engine.inspection import inspect
 from .security import passage, note
 from .ledger import Rejected, docs, document, index, record
 

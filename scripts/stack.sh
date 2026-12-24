@@ -17,8 +17,9 @@ umask 022
 stage=$(mktemp -d /tmp/tracecase.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 cp Dockerfile .dockerignore compose.yaml requirements.txt "$stage/"
-mkdir -p "$stage/enterprise" "$stage/web" "$stage/guard"
+mkdir -p "$stage/engine" "$stage/enterprise" "$stage/web" "$stage/guard"
 cp guard/*.py guard/requirements.txt guard/Dockerfile "$stage/guard/"
+cp engine/*.py "$stage/engine/"
 cp enterprise/*.py enterprise/*requirements.txt "$stage/enterprise/"
 cp -R ops "$stage/"
 cp -R enterprise/static "$stage/enterprise/"

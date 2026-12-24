@@ -3,6 +3,39 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  platform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r engine/requirements.txt
+      - run: npm ci --ignore-scripts
+      - run: dotnet test --solution TraceCase.slnx
+      - run: npm run types:client && npm run build:client
+      - name: Check that the committed contract and client types match the endpoints
+        run: git diff --exit-code contracts client
+      - name: Walk through the platform in a browser
+        run: BROWSER_CHANNEL=chrome node tests/spaces.cjs
+  failover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Start two servers, stop them in turn, and walk through the platform again
+        run: BROWSER_CHANNEL=chrome tests/failover.sh
   windows-launcher:
     runs-on: windows-latest
     timeout-minutes: 5
@@ -33,7 +66,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt
+      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt jsonschema==4.26.0
       - run: sudo apt-get update && sudo apt-get install -y file tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra
       - run: python -m unittest discover -s tests
         env:

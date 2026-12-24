@@ -1,0 +1,144 @@
+using System.Net.Http;
+using System.Security.Cryptography;
+using Amazon.Runtime;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using TraceCase.Core.Audit;
+using TraceCase.Core.Documents;
+using TraceCase.Core.Storage;
+
+namespace TraceCase.Core.Jobs;
+
+/// <summary>The steps that move bytes without reading their meaning, so they stay in C#.</summary>
+public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outcome, ObjectStore objects, RequestInfo request,
+    IServiceScopeFactory scopes, TimeProvider clock, ILogger<JobRunner> log)
+{
+    /// <summary>False when nothing was ready.</summary>
+    public async Task<bool> RunOne(CancellationToken stop)
+    {
+        if (await outcome.CloseAbandoned()) return true;
+        if (await jobs.Claim([JobKind.Finalize, JobKind.Release], TimeSpan.Zero, stop) is not { } claimed) return false;
+        request.Id = "job:" + claimed.Id;
+        var lease = claimed.Lease!.Value;
+        using var lost = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var beating = KeepAlive(claimed.Id, lease, lost);
+        try
+        {
+            var version = (await jobs.Check(claimed.Id, lease)).Version;
+            if (claimed.Kind == JobKind.Finalize)
+                await outcome.Hashed(claimed.Id, lease, await Hash(Zone.Q, version.ObjectKey!, lost.Token));
+            else
+            {
+                var (zone, key) = (ObjectStore.ZoneOf(version.Level!.Value), $"versions/{version.Id:n}");
+                string copied;
+                await using (var source = await objects.Open(Zone.Q, version.ObjectKey!, lost.Token))
+                    copied = await objects.Write(zone, key, source, lost.Token);
+                // Reads the copy back, because only what was stored matters.
+                if (copied != version.Sha256 || await Hash(zone, key, lost.Token) != version.Sha256)
+                {
+                    await objects.Delete(zone, key);
+                    log.LogError("Version {Version} does not match its recorded SHA-256", version.Id);
+                    await outcome.Fail(claimed.Id, lease, "integrity", true);
+                }
+                else await outcome.Released(claimed.Id, lease, key);
+            }
+        }
+        catch (Fault fault) when (fault.Code == "lease_lost") { log.LogWarning("Lost the lease of job {Job}", claimed.Id); }
+        catch (OperationCanceledException) when (lost.IsCancellationRequested) { stop.ThrowIfCancellationRequested(); }
+        catch (Exception e)
+        {
+            log.LogError(e, "Job {Job} failed", claimed.Id);
+            var outage = e is AmazonServiceException or HttpRequestException or IOException;
+            await using var scope = scopes.CreateAsyncScope(); // This context may hold half-made changes.
+            await scope.ServiceProvider.GetRequiredService<InspectionOutcome>().Fail(claimed.Id, lease, outage ? InspectionOutcome.Outage : "error", true);
+        }
+        finally
+        {
+            await lost.CancelAsync();
+            await beating;
+        }
+        return true;
+    }
+
+    async Task<string> Hash(Zone zone, string key, CancellationToken stop)
+    {
+        await using var content = await objects.Open(zone, key, stop);
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(content, stop));
+    }
+
+    async Task KeepAlive(Guid id, Guid lease, CancellationTokenSource lost)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(JobQueue.LeaseTime / 4, lost.Token);
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<JobQueue>().Beat(id, lease);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            log.LogWarning(e, "Stopped job {Job} because its lease could not be extended", id);
+            await lost.CancelAsync();
+        }
+    }
+
+    /// <summary>Removes uploads nobody finished within a day, and expired sign-in records. One node at a time.</summary>
+    public async Task CleanUp()
+    {
+        var day = clock.GetUtcNow().AddDays(-1);
+        await using var tx = await db.Database.BeginTransactionAsync();
+        if (!(await db.Database.SqlQuery<bool>($"""select pg_try_advisory_xact_lock({Locks.CleanUp}) as "Value" """).ToListAsync()).Single()) return;
+        var stale = await db.Uploads.FromSql($"select * from uploads where version_id is null and created_at < {day} limit 500 for update skip locked").ToListAsync();
+        foreach (var upload in stale)
+        {
+            await objects.Abort(Zone.Q, upload.Key, upload.StorageId);
+            await objects.Delete(Zone.Q, upload.Key);
+            db.Uploads.Remove(upload);
+        }
+        await db.SaveChangesAsync();
+        await db.Sessions.Where(s => s.CreatedAt < day).ExecuteDeleteAsync();
+        await db.SignInAttempts.Where(a => a.Until < day).ExecuteDeleteAsync();
+        await tx.CommitAsync();
+    }
+}
+
+public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<InternalRunner> log) : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stop) => Task.WhenAll(Loop(stop), Loop(stop), CleanUpHourly(stop));
+
+    async Task Loop(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            var busy = false;
+            await Guard(async runner => busy = await runner.RunOne(stop), stop);
+            if (!busy) await Task.Delay(TimeSpan.FromSeconds(1), stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    async Task CleanUpHourly(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            await Guard(runner => runner.CleanUp(), stop);
+            await Task.Delay(TimeSpan.FromHours(1), stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    /// <summary>A database outage must not stop the loop for good.</summary>
+    async Task Guard(Func<JobRunner, Task> work, CancellationToken stop)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await work(scope.ServiceProvider.GetRequiredService<JobRunner>());
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception e) { log.LogError(e, "Background step failed"); }
+    }
+}

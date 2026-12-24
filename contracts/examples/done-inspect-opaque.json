@@ -1,0 +1,12 @@
+{
+  "result": {
+    "verdict": "opaque",
+    "level": "L4",
+    "fields": {},
+    "method": "opaque",
+    "antivirus": "off",
+    "displayOnly": false,
+    "displayDigest": null,
+    "reason": null
+  }
+}

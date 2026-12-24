@@ -1,0 +1,141 @@
+# Two API servers behind one entrance. Start it with deploy/up.sh.
+name: tracecase-platform
+x-locked: &locked
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+x-core: &core
+  <<: *locked
+  image: tracecase-platform-api:local
+  mem_limit: 768m
+  # One 8 MiB piece per upload in progress is spooled here.
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777"]
+  environment: &settings
+    ConnectionStrings__Main: Host=postgres;GSS Encryption Mode=Disable;Database=tracecase;Username=tracecase_app;Password=${APP_SECRET}
+    Storage__Endpoint: http://objects:9000
+    Storage__AccessKey: tracecase
+    Storage__SecretKey: ${OBJECT_SECRET}
+    Engine__Token: ${ENGINE_SECRET}
+    ASPNETCORE_URLS: http://+:8080;http://+:8081
+    Logging__LogLevel__Default: Warning
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+  networks:
+    data: {}
+    entrance: {}
+    inspection: {aliases: [core]}
+
+services:
+  postgres:
+    restart: unless-stopped
+    image: tracecase-platform-postgres:local
+    build:
+      context: ..
+      dockerfile_inline: |
+        FROM postgres:16-alpine
+        COPY deploy/init.sql /srv/init.sql
+        COPY --chmod=0755 deploy/init.sh /docker-entrypoint-initdb.d/init.sh
+    environment:
+      POSTGRES_PASSWORD: ${ROOT_SECRET:?Start the platform with deploy/up.sh}
+      OWNER_SECRET: ${OWNER_SECRET}
+      APP_SECRET: ${APP_SECRET}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      # The first start runs init.sh with the network closed, so ask over TCP.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [data]
+  objects:
+    <<: *locked
+    image: cgr.dev/chainguard/minio@sha256:e3f3dae77e33e315e56da348d614832c226cd3a8a9600e0b6eb65c083ec5f666
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: tracecase
+      MINIO_ROOT_PASSWORD: ${OBJECT_SECRET}
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"]
+    volumes: [objects:/data]
+    networks: [data]
+  migrate:
+    <<: *core
+    restart: "no"
+    build: {context: .., dockerfile: deploy/Api.Dockerfile}
+    command: [migrate]
+    environment:
+      <<: *settings
+      # The owner may change the schema. The servers sign in as tracecase_app, which cannot.
+      ConnectionStrings__Main: Host=postgres;GSS Encryption Mode=Disable;Database=tracecase;Username=tracecase_owner;Password=${OWNER_SECRET}
+      Storage__CreateBuckets: "true"
+    depends_on:
+      postgres: {condition: service_healthy}
+      objects: {condition: service_started}
+    healthcheck: {disable: true}
+    networks: !override [data]
+  api1: *core
+  api2: *core
+  proxy:
+    <<: *locked
+    image: tracecase-platform-proxy:local
+    build:
+      context: ..
+      dockerfile_inline: |
+        FROM nginx:1.27-alpine
+        COPY deploy/proxy.conf /etc/nginx/nginx.conf
+    user: "101:101"
+    depends_on:
+      api1: {condition: service_healthy}
+      api2: {condition: service_healthy}
+    ports: ["127.0.0.1:${PLATFORM_PORT:-8096}:8080"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    networks: [entrance]
+  engine:
+    <<: *locked
+    image: tracecase-engine:local
+    build: {context: .., dockerfile: deploy/Engine.Dockerfile}
+    environment:
+      TRACECASE_API: http://core:8081
+      TRACECASE_ENGINE_TOKEN: ${ENGINE_SECRET}
+      TRACECASE_PREVIEW_SOCKET: /run/preview/office.sock
+    depends_on:
+      preview: {condition: service_healthy}
+    mem_limit: 2g
+    pids_limit: 128
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777"]
+    volumes: [preview-socket:/run/preview:ro]
+    networks: [inspection]
+  preview:
+    <<: *locked
+    image: tracecase-platform-preview:local
+    build: {context: .., dockerfile: ops/Preview}
+    user: "10001:10001"
+    network_mode: none
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=384m,mode=1777"]
+    mem_limit: 768m
+    pids_limit: 96
+    volumes: [preview-socket:/run/preview]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/preview/office.sock'); s.sendall(b'GET /ready HTTP/1.0\\r\\n\\r\\n'); assert b'204' in s.recv(80)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+networks:
+  entrance:
+  data: {internal: true}
+  inspection: {internal: true}
+volumes:
+  database:
+  objects:
+  preview-socket:

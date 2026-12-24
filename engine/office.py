@@ -4,6 +4,8 @@ import base64
 from io import BytesIO
 import os
 
+from .errors import Unavailable
+
 LEGACY = {"doc", "xls", "ppt", "odt", "ods", "odp", "rtf"}
 OFFICE = LEGACY | {"docx", "xlsx", "pptx"}
 PAGED = OFFICE | {"pdf"}
@@ -43,6 +45,16 @@ def request(ext=None, body=None):
                 return bytes(data)
     except httpx.HTTPError:
         raise ValueError("Office conversion unavailable") from None
+
+
+def check():
+    """Tell a file that cannot be converted from a converter that is down."""
+    import httpx
+
+    try:
+        request()
+    except (ValueError, OSError, httpx.HTTPError):
+        raise Unavailable("office") from None
 
 
 def render(body, ext, number):

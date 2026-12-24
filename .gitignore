@@ -16,3 +16,7 @@ runs/
 /dist/
 
 .venv-guard/
+
+bin/
+obj/
+src/TraceCase.Api/wwwroot/assets/

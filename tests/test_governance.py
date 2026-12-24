@@ -6,7 +6,8 @@ from unittest.mock import patch, MagicMock
 from concurrent.futures import ThreadPoolExecutor
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from enterprise import analytics, governance, dlp, fileguard
+from enterprise import analytics, governance
+from engine import dlp, fileguard
 from enterprise.ledger import Rejected, requests, index
 from enterprise.sso import BrowserLogin
 from enterprise.server import make_app
@@ -145,7 +146,7 @@ class Governance(unittest.TestCase):
         with patch.dict(os.environ, TRACECASE_GUARD_SOCKET="/nonexistent/tc-test"):
             self.api("search", {"question": "report"}, "FIN-17", 503)
             with patch(
-                "enterprise.dlp.service",
+                "engine.dlp.service",
                 return_value=dict(
                     spans=[], scores={"zh": 0.78}, block=False, reviewed=True
                 ),
@@ -162,7 +163,7 @@ class Governance(unittest.TestCase):
                     )["action"],
                     "block",
                 )
-            with patch("enterprise.dlp.service", return_value={"block": False}):
+            with patch("engine.dlp.service", return_value={"block": False}):
                 self.api("search", {"question": "report"}, "FIN-17", 503)
 
     def test_type_mismatch_clamd_and_fail_closed(self):
@@ -172,7 +173,7 @@ class Governance(unittest.TestCase):
             with self.assertRaises(Rejected) as exc:
                 self.db.publish("FIN-17", "report.txt", b"text")
             self.assertEqual(exc.exception.status, 503)
-            with patch("enterprise.fileguard.socket.socket") as mock:
+            with patch("engine.fileguard.socket.socket") as mock:
                 sock = mock.return_value.__enter__.return_value
                 sock.recv.side_effect = [
                     b"stream:",
