@@ -1535,7 +1535,26 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -3400,6 +3419,9 @@ export interface components {
             savedAt: string;
             editors: components["schemas"]["EditorRef"][];
             removed: string[];
+            reason?: null | string;
+            /** Format: date-time */
+            keptUntil?: null | string;
         };
         EditorRef: {
             /** Format: uuid */
@@ -3596,7 +3618,7 @@ export interface components {
             name: string;
         };
         /** @enum {unknown} */
-        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone";
+        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone" | "EditHeld" | "EditExpiring" | "EditGivenUp";
         NoticesView: {
             /** Format: int32 */
             unread: number;
@@ -3988,6 +4010,7 @@ export interface components {
             signedAt: null | string;
             /** Format: date-time */
             downloadUntil: null | string;
+            editors: string[];
         };
         /** @enum {unknown} */
         Who: "RequesterManager" | "DepartmentManager" | "Duty" | "Person";

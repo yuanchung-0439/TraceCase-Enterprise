@@ -36,6 +36,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
     public DbSet<Documents.Version> Versions => Set<Documents.Version>();
+    public DbSet<VersionEditor> VersionEditors => Set<VersionEditor>();
     public DbSet<Passage> Passages => Set<Passage>();
     public DbSet<Upload> Uploads => Set<Upload>();
     public DbSet<UploadPart> UploadParts => Set<UploadPart>();
@@ -161,6 +162,12 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasKey(x => x.DocumentId);
             e.HasIndex(x => x.PersonId);
             e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<VersionEditor>(e =>
+        {
+            e.HasKey(x => new { x.VersionId, x.PersonId });
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<EditSession>(e =>

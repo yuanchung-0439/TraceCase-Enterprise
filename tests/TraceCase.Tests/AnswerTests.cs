@@ -194,7 +194,7 @@ sealed class FakeModel : HttpMessageHandler
     }
 }
 
-sealed class Lines : ILoggerProvider, ILogger
+public sealed class Lines : ILoggerProvider, ILogger
 {
     public readonly ConcurrentQueue<string> Written = [];
     public ILogger CreateLogger(string category) => this;

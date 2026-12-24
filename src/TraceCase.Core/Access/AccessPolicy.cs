@@ -45,7 +45,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     {
         var (inForce, placed, deciding) = (InForce(document.Id), Placed(personId), Deciding(personId));
         return db.Versions.Where(v => v.DocumentId == document.Id
-            && (v.UploadedById == personId || document.ResponsibleId == personId
+            && (v.UploadedById == personId || document.ResponsibleId == personId || db.VersionEditors.Any(e => e.VersionId == v.Id && e.PersonId == personId)
                 || v.Safety == Safety.Available && (role >= SpaceRole.Editor || deciding.Any(a => a.VersionId == v.Id)
                     || placed.Any(r => r.DocumentId == document.Id)
                         && v.Number == (document.TypeId == null ? document.CurrentVersion : inForce.Max(x => (int?)x.Number)))));

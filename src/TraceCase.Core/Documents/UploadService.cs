@@ -115,19 +115,27 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
             { SpaceId = upload.SpaceId, FolderId = upload.FolderId, Name = upload.Name, ResponsibleId = actor, CreatedAt = now, UpdatedAt = now });
         }
         else await checkOuts.Finish(actor, document.Id);
+        var version = await AddVersion(document, actor, upload.Key, upload.Size, sha256, upload.Chosen);
+        upload.VersionId = version.Id;
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return version;
+    }
+
+    /// <summary>The next version from a file in quarantine, on its way to inspection. Joins the caller's unit of work, which holds the document.</summary>
+    public async Task<Version> AddVersion(Document document, Guid uploadedBy, string objectKey, long size, string? sha256, Level? chosen = null)
+    {
+        var now = clock.GetUtcNow();
         document.UpdatedAt = now;
         var version = new Version
         {
-            DocumentId = document.Id, Document = document, Size = upload.Size, Chosen = upload.Chosen, UploadedById = actor, CreatedAt = now, ObjectKey = upload.Key,
+            DocumentId = document.Id, Document = document, Size = size, Chosen = chosen, UploadedById = uploadedBy, CreatedAt = now, ObjectKey = objectKey,
             Number = 1 + (await db.Versions.Where(v => v.DocumentId == document.Id).MaxAsync(v => (int?)v.Number) ?? 0),
             Sha256 = sha256?.ToLowerInvariant(), // The sender's claim until Finalize has read the file.
         };
         db.Versions.Add(version);
-        upload.VersionId = version.Id;
         jobs.Add(JobKind.Finalize, version.Id);
-        audit.Append(new(actor, "version.upload", "ok", document.SpaceId, document.Id, version.Id, new { document.Name, version.Number, version.Size, chosen = version.Chosen?.ToString() }));
-        await db.SaveChangesAsync();
-        await tx.CommitAsync();
+        audit.Append(new(uploadedBy, "version.upload", "ok", document.SpaceId, document.Id, version.Id, new { document.Name, version.Number, version.Size, chosen = version.Chosen?.ToString() }));
         return version;
     }
 }

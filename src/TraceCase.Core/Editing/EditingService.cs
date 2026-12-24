@@ -8,6 +8,7 @@ using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Notices;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -17,15 +18,19 @@ namespace TraceCase.Core.Editing;
 public sealed record EditTicket(Guid Seat, string Action, string Token, long TokenTtl);
 public sealed record EditorRef(Guid Id, string Name, DateTimeOffset JoinedAt);
 /// <summary>Removed lists people who are still in the editor but lost their rights. The pages of the others send them away.</summary>
-public sealed record EditingView(EditState State, DateTimeOffset SavedAt, IReadOnlyList<EditorRef> Editors, IReadOnlyList<Guid> Removed);
+public sealed record EditingView(EditState State, DateTimeOffset SavedAt, IReadOnlyList<EditorRef> Editors, IReadOnlyList<Guid> Removed,
+    string? Reason = null, DateTimeOffset? KeptUntil = null);
 /// <summary>What the editor may know about the file and the person.</summary>
 public sealed record EditFile(EditSession Session, Document Document, Version Base, Person Person);
 
-public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutService checkOuts, SignIn signIn, EditorClient editor, ObjectStore objects, AuditLog audit,
+public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutService checkOuts, SignIn signIn, EditorClient editor, ObjectStore objects, UploadService uploads, EditOutcome outcome, AuditLog audit,
     OrganizationCalendar calendar, IConfiguration configuration, ILogger<EditingService> log)
 {
     public const long MaxSize = 100 * 1024 * 1024;
     static readonly TimeSpan TokenTime = TimeSpan.FromHours(1);
+    /// <summary>Long enough for a page to load, and for the last save to arrive after everyone left.</summary>
+    static readonly TimeSpan Settling = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan Abandoned = TimeSpan.FromMinutes(15);
     static readonly string[] Types = [".docx", ".xlsx", ".pptx"];
 
     static Fault Refused() => new("edit_token", "這次線上編輯的授權已失效，請重新開啟文件。", 401);
@@ -51,7 +56,12 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlAsync($"select 1 from documents where id = {documentId} for update");
         var document = await access.Demand(actor, documentId, DocAction.Edit);
-        var session = await db.EditSessions.SingleOrDefaultAsync(s => s.DocumentId == documentId && s.State == EditState.Open);
+        var session = await db.EditSessions.SingleOrDefaultAsync(s => s.DocumentId == documentId && s.State != EditState.Done && s.State != EditState.Finishing);
+        if (session is { State: EditState.Held })
+        {
+            if (!await TookPart(actor, session.Id)) await checkOuts.DemandEditable(actor, documentId);
+            session.State = EditState.Open;
+        }
         if (session is null)
         {
             await checkOuts.DemandEditable(actor, documentId);
@@ -111,38 +121,59 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
     /// The editor sends everyone's work with the token of one person. When that person lost their rights, it still
     /// counts as long as someone else who may edit is there. Returns the time of the content that is stored now.
     /// </summary>
-    public async Task<DateTimeOffset> Save(string token, Guid sessionId, Stream body, DateTimeOffset? knownTime, bool changed, CancellationToken stop = default)
+    public async Task<DateTimeOffset> Save(string token, Guid sessionId, Stream body, DateTimeOffset? knownTime, bool changed, bool closing, CancellationToken stop = default)
     {
         var seat = await Seat(token, sessionId);
         var found = await db.EditSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
         var own = await Able(seat, found.DocumentId, changed);
         if (!own && !await Others()) throw Refused();
-        if (!changed) return found.SavedAt;
+        var saved = changed ? await Store() : found.SavedAt;
+        if (closing) await Close(sessionId);
+        return saved;
 
-        var key = $"edits/{sessionId:n}/{Guid.NewGuid():n}";
-        var (sha256, size) = await objects.Write(Zone.Q, key, body, stop);
-        string? unused = key;
-        try
+        async Task<DateTimeOffset> Store()
         {
-            await using var tx = await db.Database.BeginTransactionAsync(stop);
-            await db.Database.ExecuteSqlAsync($"select 1 from documents where id = {found.DocumentId} for update", stop);
-            var session = await db.EditSessions.SingleAsync(s => s.Id == sessionId, stop);
-            if (session.State != EditState.Open) throw Refused();
-            // The answer to the last save got lost, so the editor sends the same content again.
-            if (session.WorkingSha256 == sha256) return session.SavedAt;
-            if (knownTime is { } known && known != session.SavedAt)
-                throw new Fault("file_changed", "這份文件在別處被改過了，請重新開啟。") { Data = { ["COOLStatusCode"] = 1010 } };
-            var before = session.WorkingKey;
-            (session.WorkingKey, session.WorkingSha256, session.WorkingSize, session.SavedAt) = (key, sha256, size, Now);
-            if (own) seat.Changed = true;
-            else audit.Append(new(seat.PersonId, "document.edit.save", "kept", DocumentId: session.DocumentId, VersionId: session.BaseVersionId));
-            await db.SaveChangesAsync(stop);
-            await Live(sessionId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Changed, true), stop);
-            await tx.CommitAsync(stop);
-            unused = before;
-            return session.SavedAt;
+            var key = $"edits/{sessionId:n}/{Guid.NewGuid():n}";
+            var (sha256, size) = await objects.Write(Zone.Q, key, body, stop);
+            string? unused = key;
+            try
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(stop);
+                await db.Database.ExecuteSqlAsync($"select 1 from documents where id = {found.DocumentId} for update", stop);
+                var session = await db.EditSessions.SingleAsync(s => s.Id == sessionId, stop);
+                // The answer to the last save got lost, so the editor sends the same content again.
+                if (session.WorkingSha256 == sha256) return session.SavedAt;
+                if (knownTime is { } known && known != session.SavedAt)
+                    throw new Fault("file_changed", "這份文件在別處被改過了，請重新開啟。") { Data = { ["COOLStatusCode"] = 1010 } };
+                if (session.State == EditState.Done)
+                {
+                    // It came after everybody seemed to be gone. It can wait for its editors unless the document went on without it.
+                    var current = await db.Versions.Where(v => v.DocumentId == session.DocumentId && v.Number == v.Document.CurrentVersion).Select(v => v.Id).SingleAsync(stop);
+                    if (current != session.BaseVersionId || await db.EditSessions.AnyAsync(s => s.DocumentId == session.DocumentId && s.State != EditState.Done, stop)
+                        || await db.Versions.AnyAsync(v => v.DocumentId == session.DocumentId && (v.Safety == Safety.Checking || v.Safety == Safety.NeedsReview), stop))
+                    {
+                        audit.Append(new(seat.PersonId, "document.edit.save", "refused", DocumentId: session.DocumentId, VersionId: session.BaseVersionId));
+                        await db.SaveChangesAsync(stop);
+                        await tx.CommitAsync(stop);
+                        throw Refused();
+                    }
+                    if (own) seat.Changed = true;
+                    await db.SaveChangesAsync(stop);
+                    await outcome.Hold(session);
+                }
+                // While a version made from it is being inspected, the last content belongs to that version.
+                var before = session.State == EditState.Finishing && await db.Versions.AnyAsync(v => v.Id == session.VersionId && v.ObjectKey == session.WorkingKey, stop) ? null : session.WorkingKey;
+                (session.WorkingKey, session.WorkingSha256, session.WorkingSize, session.SavedAt) = (key, sha256, size, Now);
+                if (own) seat.Changed = true;
+                else audit.Append(new(seat.PersonId, "document.edit.save", "kept", DocumentId: session.DocumentId, VersionId: session.BaseVersionId));
+                await db.SaveChangesAsync(stop);
+                await Live(sessionId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Changed, true), stop);
+                await tx.CommitAsync(stop);
+                unused = before;
+                return session.SavedAt;
+            }
+            finally { if (unused is not null) await Drop(unused); }
         }
-        finally { if (unused is not null) await Drop(unused); }
 
         async Task<bool> Others()
         {
@@ -170,10 +201,110 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
         if (seats == 0) throw AccessPolicy.Missing();
     }
 
-    /// <summary>Null when nobody is editing. Only for people who may edit too.</summary>
-    public async Task<EditingView?> Current(Guid documentId)
+    Task<bool> TookPart(Guid personId, Guid sessionId) => db.EditSeats.AnyAsync(s => s.SessionId == sessionId && s.PersonId == personId && s.Changed);
+
+    /// <summary>The editor has closed the file. Pages it still knows nothing about may be loading, so those keep it open.</summary>
+    async Task Close(Guid sessionId)
     {
-        if (await db.EditSessions.AsNoTracking().SingleOrDefaultAsync(s => s.DocumentId == documentId && s.State == EditState.Open) is not { } session) return null;
+        var loaded = calendar.Now - Settling;
+        await db.EditSeats.Where(s => s.SessionId == sessionId && s.JoinedAt < loaded).ExecuteUpdateAsync(s => s.SetProperty(x => x.Left, true));
+        if (await Live(sessionId).AnyAsync()) return;
+        try { await Finish(sessionId); }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The content is stored, so the editor must not be told otherwise. Tidy tries again.
+            log.LogError(e, "Could not finish editing session {Session}", sessionId);
+        }
+    }
+
+    /// <summary>Turns the last saved content into one version. Safe to repeat.</summary>
+    public async Task Finish(Guid sessionId)
+    {
+        db.ChangeTracker.Clear();
+        string? unused = null;
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.ExecuteSqlAsync($"select 1 from documents where id = (select document_id from edit_sessions where id = {sessionId}) for update");
+            var session = await db.EditSessions.SingleAsync(s => s.Id == sessionId);
+            if (session.State != EditState.Open) return;
+            var last = await db.Versions.SingleOrDefaultAsync(v => v.Id == session.VersionId);
+            if (last is { Safety: Safety.Blocked } && last.Sha256 == session.WorkingSha256) session.State = EditState.Held; // Opened, but not corrected.
+            else if (session.WorkingKey is not { } key || await db.Versions.AnyAsync(v => v.Id == session.BaseVersionId && v.Sha256 == session.WorkingSha256))
+                (session.State, unused, session.WorkingKey) = (EditState.Done, session.WorkingKey, null);
+            else
+            {
+                var editors = await db.EditSeats.Where(s => s.SessionId == sessionId && s.Changed).GroupBy(s => s.PersonId).OrderBy(g => g.Min(s => s.JoinedAt)).Select(g => g.Key).ToListAsync();
+                var document = await db.Documents.SingleAsync(d => d.Id == session.DocumentId);
+                var version = await uploads.AddVersion(document, editors[0], key, session.WorkingSize, session.WorkingSha256);
+                db.AddRange(editors.Select(person => new VersionEditor { VersionId = version.Id, PersonId = person }));
+                (session.State, session.VersionId) = (EditState.Finishing, version.Id);
+            }
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        if (unused is not null) await Drop(unused);
+    }
+
+    /// <summary>Ends sessions everyone has left, and removes held content whose time is up.</summary>
+    public async Task Tidy(CancellationToken stop = default)
+    {
+        var now = calendar.Now;
+        var (settled, silent, tomorrow) = (now - Settling, now - Abandoned, now.AddDays(1));
+        var ended = await db.EditSessions.Where(s => s.State == EditState.Open
+                && !db.EditSeats.Any(x => x.SessionId == s.Id && (x.SeenAt > settled || !x.Left && x.SeenAt > silent))
+                && (s.SavedAt <= silent || !db.EditSeats.Any(x => x.SessionId == s.Id && !x.Left)))
+            .Select(s => s.Id).ToListAsync(stop);
+        foreach (var id in ended)
+            try { await Finish(id); }
+            catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "Could not finish editing session {Session}", id); }
+
+        foreach (var id in await db.EditSessions.Where(s => s.State == EditState.Held && (s.HeldUntil <= now || !s.Warned && s.HeldUntil <= tomorrow)).Select(s => s.Id).ToListAsync(stop))
+            await End(id, async session =>
+            {
+                if (session.HeldUntil <= now) return true;
+                if (!session.Warned) await outcome.Tell(session, NoticeKind.EditExpiring);
+                session.Warned = true;
+                return false;
+            });
+    }
+
+    /// <summary>Drops held content, so that others can go on. Only for those who wrote it, and managers.</summary>
+    public async Task GiveUp(Guid actor, Guid documentId)
+    {
+        await access.Demand(actor, documentId, DocAction.Edit);
+        var held = await db.EditSessions.Where(s => s.DocumentId == documentId && s.State == EditState.Held).Select(s => (Guid?)s.Id).SingleOrDefaultAsync() ?? throw AccessPolicy.Missing();
+        if (!await TookPart(actor, held)) await access.Demand(actor, documentId, DocAction.Manage);
+        await End(held, async session =>
+        {
+            await outcome.Tell(session, NoticeKind.EditGivenUp, actor);
+            audit.Append(new(actor, "document.edit.giveup", "ok", DocumentId: documentId, VersionId: session.VersionId));
+            return true;
+        });
+    }
+
+    async Task End(Guid sessionId, Func<EditSession, Task<bool>> decide)
+    {
+        db.ChangeTracker.Clear();
+        string? unused = null;
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.ExecuteSqlAsync($"select 1 from documents where id = (select document_id from edit_sessions where id = {sessionId}) for update");
+            var session = await db.EditSessions.SingleAsync(s => s.Id == sessionId);
+            if (session.State != EditState.Held) return; // Someone went on with it just now.
+            if (await decide(session)) (session.State, unused, session.WorkingKey) = (EditState.Done, session.WorkingKey, null);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        if (unused is not null) await Drop(unused);
+    }
+
+    /// <summary>Null when nobody is editing. Held content is mentioned only to those who wrote it. For people who may edit too.</summary>
+    public async Task<EditingView?> Current(Guid me, Guid documentId)
+    {
+        if (await db.EditSessions.AsNoTracking().SingleOrDefaultAsync(s => s.DocumentId == documentId && (s.State == EditState.Open || s.State == EditState.Held)) is not { } session) return null;
+        if (session.State == EditState.Held)
+            return await TookPart(me, session.Id)
+                ? new(session.State, session.SavedAt, [], [], await db.Versions.Where(v => v.Id == session.VersionId).Select(v => v.Reason).SingleOrDefaultAsync(), session.HeldUntil) : null;
         var present = await Live(session.Id).GroupBy(s => s.PersonId).Select(g => new { Id = g.Key, At = g.Min(s => s.JoinedAt) })
             .Join(db.People, s => s.Id, p => p.Id, (s, p) => new EditorRef(p.Id, p.Name, s.At)).ToListAsync();
         List<EditorRef> editors = [];

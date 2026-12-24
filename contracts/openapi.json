@@ -1261,6 +1261,27 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
       }
     },
     "/api/documents/{id}/editors": {
@@ -3796,6 +3817,19 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "keptUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -4519,7 +4553,10 @@
           "Replied",
           "Assigned",
           "TaskDue",
-          "TaskDone"
+          "TaskDone",
+          "EditHeld",
+          "EditExpiring",
+          "EditGivenUp"
         ]
       },
       "NoticesView": {
@@ -5990,7 +6027,8 @@
           "retiredOn",
           "approvalId",
           "signedAt",
-          "downloadUntil"
+          "downloadUntil",
+          "editors"
         ],
         "type": "object",
         "properties": {
@@ -6094,6 +6132,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "editors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

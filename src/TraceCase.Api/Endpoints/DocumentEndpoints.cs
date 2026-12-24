@@ -25,7 +25,7 @@ public sealed record DocumentItem(Guid Id, string Name, Guid SpaceId, string Spa
 public sealed record PersonRef(Guid Id, string Name);
 public sealed record VersionView(Guid Id, int Number, long Size, string? Sha256, Level? Level, Safety Safety, string? Reason, string? ReviewNote,
     PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt, Stage Stage, DateOnly? EffectiveOn,
-    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt, DateTimeOffset? DownloadUntil);
+    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt, DateTimeOffset? DownloadUntil, IReadOnlyList<string> Editors);
 /// <summary>Who keeps others from changing the document, and until when.</summary>
 public sealed record CheckOutView(PersonRef Person, DateTimeOffset Until, bool Mine);
 public sealed record TypeRef(Guid Id, string Name, SignatureLevel Signature);
@@ -112,7 +112,7 @@ static class DocumentEndpoints
             var rows = await db.Versions.Where(v => v.Safety == Safety.NeedsReview && v.Document.DeletedAt == null).OrderBy(v => v.CreatedAt).Take(200)
                 .Select(v => new
                 {
-                    Version = v, v.Document.Name,
+                    Version = v, v.Document.Name, Mine = v.UploadedById == me || db.VersionEditors.Any(e => e.VersionId == v.Id && e.PersonId == me),
                     Space = db.Spaces.Where(s => s.Id == v.Document.SpaceId).Select(s => s.Name).First(),
                     By = db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(),
                 }).AsNoTracking().ToListAsync();
@@ -120,7 +120,7 @@ static class DocumentEndpoints
             {
                 var found = r.Version.Findings?.Deserialize<InspectResult>(Contract.Json);
                 return new ReviewItem(r.Version.Id, r.Name, r.Version.Number, r.Space, r.Version.Size, r.Version.Level, r.Version.Reason, r.By,
-                    r.Version.CreatedAt, r.Version.UploadedById == me, found?.Antivirus, found?.Method);
+                    r.Version.CreatedAt, r.Mine, found?.Antivirus, found?.Method);
             }).ToList();
         }).RequireDuty(Duty.Security);
         app.MapPost("/api/versions/{id:guid}/clearance", async (Guid id, ReviewInput input, InspectionOutcome outcome, HttpContext http) =>
@@ -180,7 +180,7 @@ static class DocumentEndpoints
             .Select(d => new DocumentItem(d.Id, d.Name, d.SpaceId, db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).First(), d.FolderId, d.Level, d.CurrentVersion,
                 d.UpdatedAt, db.People.Where(p => p.Id == d.ResponsibleId).Select(p => p.Name).First(),
                 db.Versions.Where(v => v.DocumentId == d.Id).OrderByDescending(v => v.Number)
-                    .Select(v => v.Safety != Safety.Available && (v.UploadedById == me || d.ResponsibleId == me) ? (Safety?)v.Safety : null).FirstOrDefault(),
+                    .Select(v => v.Safety != Safety.Available && (v.UploadedById == me || d.ResponsibleId == me || db.VersionEditors.Any(e => e.VersionId == v.Id && e.PersonId == me)) ? (Safety?)v.Safety : null).FirstOrDefault(),
                 d.DeletedAt))
             .ToListAsync(http.RequestAborted);
         var next = rows.Count > PageSize ? string.Create(CultureInfo.InvariantCulture, $"{rows[PageSize - 1].UpdatedAt.UtcTicks}_{rows[PageSize - 1].Id:n}") : null;
@@ -201,7 +201,8 @@ static class DocumentEndpoints
                 v.PreviewPages, v.PreviewNotice, db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt, v.Stage, v.EffectiveOn, v.RetiredOn,
                 cases.Where(a => a.VersionId == v.Id).OrderByDescending(a => a.Id).Select(a => (Guid?)a.Id).FirstOrDefault(),
                 db.Renditions.Where(r => r.VersionId == v.Id && r.SignedAt != null).Select(r => r.SignedAt).FirstOrDefault(),
-                db.DownloadPasses.Where(p => p.VersionId == v.Id && p.PersonId == me && p.UsedAt == null && p.Until > now).Max(p => (DateTimeOffset?)p.Until))).ToListAsync();
+                db.DownloadPasses.Where(p => p.VersionId == v.Id && p.PersonId == me && p.UsedAt == null && p.Until > now).Max(p => (DateTimeOffset?)p.Until),
+                db.VersionEditors.Where(e => e.VersionId == v.Id).Join(db.People, e => e.PersonId, p => p.Id, (e, p) => p.Name).ToList())).ToListAsync();
         var type = await db.DocumentTypes.Where(t => t.Id == d.TypeId).Select(t => new TypeRef(t.Id, t.Name, t.Signature)).SingleOrDefaultAsync();
         var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
         var opens = await access.Shown(me).Where(s => s.DocumentId == id).Select(s => (Guid?)s.VersionId).SingleOrDefaultAsync();
@@ -215,7 +216,7 @@ static class DocumentEndpoints
                 .. role >= SpaceRole.Editor && versions.FirstOrDefault(v => v.Number == d.CurrentVersion) is { } newest && editing.Offered(d.Name, LevelRules.Highest(d.Level, newest.Level), newest.Size) ? ["editOnline"] : Array.Empty<string>()], versions, type, effective, type is null ? null : await Primary(),
             role >= SpaceRole.Editor && await checkOuts.Current(id) is { } held
                 ? new(await db.People.Where(p => p.Id == held.PersonId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(), held.Until, held.PersonId == me) : null,
-            role >= SpaceRole.Editor ? await editing.Current(id) : null);
+            role >= SpaceRole.Editor ? await editing.Current(me, id) : null);
 
         async Task<string?> Primary()
         {

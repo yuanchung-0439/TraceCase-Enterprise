@@ -27,7 +27,7 @@ public sealed class Inbox(TraceDb db, AccessPolicy access, OrganizationCalendar 
             // shortcut: the 200 most urgent of each kind; page it if someone ever has more waiting.
             var cases = await Rows(Waiting(me).OrderBy(a => a.DueAt).Take(200), me);
             if (actor.Duties.HasFlag(Duty.Security))
-                cases.AddRange((await db.Versions.Where(v => v.Safety == Safety.NeedsReview && v.Document.DeletedAt == null && v.UploadedById != me).OrderBy(v => v.CreatedAt).Take(200)
+                cases.AddRange((await db.Versions.Where(v => v.Safety == Safety.NeedsReview && v.Document.DeletedAt == null && v.UploadedById != me && !db.VersionEditors.Any(e => e.VersionId == v.Id && e.PersonId == me)).OrderBy(v => v.CreatedAt).Take(200)
                     .Select(v => new { v.Id, v.Document.Name, By = db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt }).ToListAsync())
                     .Select(v => new InboxItem(v.Id, null, InboxKind.Inspection, v.Name, v.By, null, ApprovalState.Open, null, v.CreatedAt)));
             return new([.. cases.OrderBy(c => c.DueAt ?? c.CreatedAt)], null);

@@ -26,6 +26,13 @@ public sealed class Document
     public uint Revision { get; private set; }
 }
 
+/// <summary>Everyone who was there while a version was edited online.</summary>
+public sealed class VersionEditor
+{
+    public required Guid VersionId { get; init; }
+    public required Guid PersonId { get; init; }
+}
+
 /// <summary>The bytes never change after upload. Only the inspection outcome is filled in.</summary>
 public sealed class Version
 {

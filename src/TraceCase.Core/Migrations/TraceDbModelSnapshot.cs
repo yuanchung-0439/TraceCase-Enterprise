@@ -1191,6 +1191,25 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("versions", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Documents.VersionEditor", b =>
+                {
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.HasKey("VersionId", "PersonId")
+                        .HasName("pk_version_editors");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_version_editors_person_id");
+
+                    b.ToTable("version_editors", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Editing.CheckOut", b =>
                 {
                     b.Property<Guid>("DocumentId")
@@ -1293,6 +1312,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("document_id");
 
+                    b.Property<DateTimeOffset?>("HeldUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("held_until");
+
                     b.Property<DateTimeOffset>("SavedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("saved_at");
@@ -1304,6 +1327,10 @@ namespace TraceCase.Core.Migrations
                     b.Property<Guid?>("VersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("version_id");
+
+                    b.Property<bool>("Warned")
+                        .HasColumnType("boolean")
+                        .HasColumnName("warned");
 
                     b.Property<string>("WorkingKey")
                         .HasColumnType("text")
@@ -1994,6 +2021,23 @@ namespace TraceCase.Core.Migrations
                         .HasConstraintName("fk_versions_people_uploaded_by_id");
 
                     b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Documents.VersionEditor", b =>
+                {
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_version_editors_people_person_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Version", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_version_editors_versions_version_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Editing.CheckOut", b =>

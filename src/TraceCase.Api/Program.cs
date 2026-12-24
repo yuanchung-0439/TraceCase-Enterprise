@@ -49,6 +49,7 @@ builder.Services.AddScoped<CheckOutService>();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<DocumentTypes>();
 builder.Services.AddScoped<EditingService>();
+builder.Services.AddScoped<EditOutcome>();
 builder.Services.AddHttpClient<EditorClient>(c => c.Timeout = TimeSpan.FromSeconds(5)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
 builder.Services.AddScoped<CommentService>();
 builder.Services.AddScoped<SearchService>();

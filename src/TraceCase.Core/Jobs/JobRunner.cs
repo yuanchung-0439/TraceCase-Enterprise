@@ -9,6 +9,7 @@ using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Discussion;
+using TraceCase.Core.Editing;
 using TraceCase.Core.Notices;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
@@ -108,6 +109,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
         }
         await db.SaveChangesAsync();
         await db.Sessions.Where(s => s.CreatedAt < day).ExecuteDeleteAsync();
+        await db.EditSeats.Where(s => s.Until < day && db.EditSessions.Any(e => e.Id == s.SessionId && e.State == EditState.Done)).ExecuteDeleteAsync();
         await db.SignInAttempts.Where(a => a.Until < day).ExecuteDeleteAsync();
         await tx.CommitAsync();
     }
@@ -119,6 +121,7 @@ public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<Internal
         Every<JobRunner>(TimeSpan.FromHours(1), r => r.CleanUp(), stop),
         Every<Overdue>(TimeSpan.FromMinutes(1), o => o.Run(stop), stop),
         Every<Publishing>(TimeSpan.FromMinutes(1), p => p.TakeEffect(stop), stop),
+        Every<EditingService>(TimeSpan.FromSeconds(15), e => e.Tidy(stop), stop),
         Every<CommentService>(TimeSpan.FromMinutes(1), c => c.Remind(stop), stop),
         Every<MailOutbox>(TimeSpan.FromMinutes(1), m => m.Run(stop), stop));
 

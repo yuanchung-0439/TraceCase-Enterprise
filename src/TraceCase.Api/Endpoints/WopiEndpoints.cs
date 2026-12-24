@@ -36,7 +36,7 @@ static class WopiEndpoints
         {
             var headers = http.Request.Headers;
             DateTimeOffset? known = DateTimeOffset.TryParse(headers["X-COOL-WOPI-Timestamp"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time) ? time : null;
-            var saved = await editing.Save(Token(http), id, http.Request.Body, known, headers["X-COOL-WOPI-IsModifiedByUser"] != "false", http.RequestAborted);
+            var saved = await editing.Save(Token(http), id, http.Request.Body, known, headers["X-COOL-WOPI-IsModifiedByUser"] != "false", headers["X-COOL-WOPI-IsExitSave"] == "true", http.RequestAborted);
             return Results.Json(new Dictionary<string, string> { ["LastModifiedTime"] = Text(saved) }, System.Text.Json.JsonSerializerOptions.Default);
         }).WithMetadata(new RequestSizeLimitAttribute(EditingService.MaxSize));
     }

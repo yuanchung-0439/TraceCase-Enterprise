@@ -92,6 +92,9 @@ public sealed class MailOutbox(TraceDb db, MailSettings settings, PublicAddress 
         NoticeKind.Assigned => "有人交辦事項給您",
         NoticeKind.TaskDue => "您有交辦事項到期",
         NoticeKind.TaskDone => "您交辦的事項已完成",
+        NoticeKind.EditHeld => "您參與的線上編輯沒有成為新版本，內容已保留，需要修正",
+        NoticeKind.EditExpiring => "您參與的線上編輯內容一天後會移除",
+        NoticeKind.EditGivenUp => "您參與的線上編輯內容已被放棄",
         _ => "有項目即將到期",
     };
 

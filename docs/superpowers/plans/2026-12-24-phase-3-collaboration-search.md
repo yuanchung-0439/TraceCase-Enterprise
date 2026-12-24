@@ -360,7 +360,7 @@ Working_file_is_not_listed_previewed_downloaded_or_searched();
   - `VersionEditor { Guid VersionId; Guid PersonId }`，`VersionView` 新增 `Editors`
   - `EditingService.Reopen(Guid actor, Guid documentId)`：`Held` 時以保留的內容繼續
 
-- [ ] **Step 1: 寫失敗測試**
+- [x] **Step 1: 寫失敗測試**
 
 ```csharp
 Finished_session_becomes_one_inspected_version_with_all_editors();
@@ -375,9 +375,9 @@ Editing_a_controlled_document_makes_a_draft_and_readers_keep_the_effective_versi
 Higher_level_found_after_editing_suspends_shares_as_an_upload_does();
 ```
 
-- [ ] **Step 2: 執行並確認失敗**
-- [ ] **Step 3: 實作**，測試通過後執行 `scripts/test.sh`。
-- [ ] **Step 4: Commit** `feat(editing): turn a finished session into one inspected version`
+- [x] **Step 2: 執行並確認失敗**
+- [x] **Step 3: 實作**，測試通過後執行 `scripts/test.sh`。
+- [x] **Step 4: Commit** `feat(editing): turn a finished session into one inspected version`
 
 ### Task 9: 編輯服務的部署與隔離
 

@@ -15,7 +15,11 @@ public sealed class EditSession
     public long WorkingSize { get; set; }
     /// <summary>Whole milliseconds, because the editor sends it back to prove that it knows the newest content.</summary>
     public required DateTimeOffset SavedAt { get; set; }
+    /// <summary>The last version made from this work.</summary>
     public Guid? VersionId { get; set; }
+    /// <summary>Set when the content did not become a version. Its editors have until then to correct it.</summary>
+    public DateTimeOffset? HeldUntil { get; set; }
+    public bool Warned { get; set; }
 }
 
 /// <summary>One open editor page. Renewing its token makes a new seat, so a save under way with the old one still counts.</summary>

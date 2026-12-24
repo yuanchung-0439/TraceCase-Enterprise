@@ -24,12 +24,17 @@ static class EditingEndpoints
         app.MapGet("/api/documents/{id:guid}/editors", async (Guid id, AccessPolicy access, EditingService editing, HttpContext http) =>
         {
             await access.Demand(http.PersonId(), id, DocAction.Edit);
-            return await editing.Current(id);
+            return await editing.Current(http.PersonId(), id);
         });
         app.MapPost("/api/documents/{id:guid}/editors", async (Guid id, SeatInput input, EditingService editing, HttpContext http) =>
         {
             await editing.Seen(http.PersonId(), id, input.Seat, input.Left);
-            return await editing.Current(id);
+            return await editing.Current(http.PersonId(), id);
+        });
+        app.MapDelete("/api/documents/{id:guid}/edit", async (Guid id, EditingService editing, HttpContext http) =>
+        {
+            await editing.GiveUp(http.PersonId(), id);
+            return Results.NoContent();
         });
     }
 }
