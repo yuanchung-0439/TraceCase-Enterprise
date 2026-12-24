@@ -94,7 +94,7 @@ static class DownloadEndpoints
         }
         var pass = await documents.Spend(ticket.Person, version);
         await using var content = await objects.Open(file.Zone, file.Key, http.RequestAborted);
-        await Log("download.start", "ok", new { ticket.Purpose, ticket.Signed, approval = pass });
+        await Log("download.start", "ok", new { ticket.Purpose, ticket.Signed, approval = pass, level = LevelRules.Of(version).ToString() });
         await Transfer(http, content, file, () => documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose, pass), (result, bytes) => Log("download.end", result, new { bytes }));
     }
 

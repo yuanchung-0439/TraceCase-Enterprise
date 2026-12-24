@@ -17,6 +17,7 @@ using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
 using TraceCase.Core.Search;
 using TraceCase.Core.Sharing;
+using TraceCase.Core.Security;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
 
@@ -58,6 +59,9 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Delegation> Delegations => Set<Delegation>();
     public DbSet<LegalHold> LegalHolds => Set<LegalHold>();
     public DbSet<HeldDocument> HeldDocuments => Set<HeldDocument>();
+    public DbSet<SecurityCase> SecurityCases => Set<SecurityCase>();
+    public DbSet<CaseNote> CaseNotes => Set<CaseNote>();
+    public DbSet<LevelPolicy> LevelPolicies => Set<LevelPolicy>();
     public DbSet<Handover> Handovers => Set<Handover>();
     public DbSet<DestructionCertificate> DestructionCertificates => Set<DestructionCertificate>();
 
@@ -149,6 +153,26 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.DocumentId);
             e.HasOne(x => x.Hold).WithMany().HasForeignKey(x => x.HoldId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<SecurityCase>(e =>
+        {
+            e.Property(x => x.Number).UseIdentityAlwaysColumn();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.OpenedAt);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<CaseNote>(e =>
+        {
+            e.HasIndex(x => x.CaseId);
+            e.HasOne<SecurityCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<LevelPolicy>(e =>
+        {
+            e.HasKey(x => x.Revision);
+            e.Property(x => x.Revision).UseIdentityAlwaysColumn();
+            e.HasIndex(x => x.State).IsUnique().HasFilter($"state in ({(int)PolicyState.Proposed}, {(int)PolicyState.Active})");
+            e.Property(x => x.Terms).HasColumnType("jsonb").HasConversion(x => JsonSerializer.Serialize(x, StepJson), x => JsonSerializer.Deserialize<PolicyTerms>(x, StepJson)!);
         });
         model.Entity<Handover>(e =>
         {

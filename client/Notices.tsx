@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, CalendarCheck, Check, ClipboardCheck, MessageCircle, PenLine, TriangleAlert, Undo2, UserRoundCheck } from "lucide-react";
+import { Bell, CalendarCheck, Check, ClipboardCheck, MessageCircle, PenLine, ShieldAlert, ShieldCheck, TriangleAlert, Undo2, UserRoundCheck } from "lucide-react";
 import { request, type S } from "./api";
 import { useChanges } from "./live";
 import { KINDS } from "./Trail";
@@ -25,6 +25,8 @@ const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (n
   ReviewOverdue: { icon: CalendarCheck, tone: "red", says: (n) => `${n} 已到複審日，請確認續用、改版或廢止` },
   HandoverWaiting: { icon: UserRoundCheck, says: () => "有同仁離職或調職，請指定文件的接手人" },
   HandedOver: { icon: UserRoundCheck, says: () => "有文件交接給你，你現在是責任人" },
+  CaseOpened: { icon: ShieldAlert, tone: "red", says: () => "資安中心有新的案件" },
+  PolicyProposed: { icon: ShieldCheck, says: () => "有分級政策變更等待核准" },
   EditGivenUp: { icon: Undo2, says: (n) => `${n} 保留的編輯內容已被放棄` },
 };
 

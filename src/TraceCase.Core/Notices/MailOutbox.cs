@@ -99,6 +99,8 @@ public sealed class MailOutbox(TraceDb db, MailSettings settings, PublicAddress 
         NoticeKind.ReviewOverdue => "您負責的文件已到複審日",
         NoticeKind.HandoverWaiting => "有同仁離職或調職，需要您指定文件的接手人",
         NoticeKind.HandedOver => "有文件交接給您",
+        NoticeKind.CaseOpened => "資安中心有新的案件",
+        NoticeKind.PolicyProposed => "有分級政策變更等待核准",
         _ => "有項目即將到期",
     };
 

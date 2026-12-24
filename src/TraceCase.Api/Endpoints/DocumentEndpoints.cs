@@ -10,6 +10,7 @@ using TraceCase.Core.Documents;
 using TraceCase.Core.Editing;
 using TraceCase.Core.Governance;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Security;
 using TraceCase.Core.Sharing;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
@@ -52,11 +53,11 @@ static class DocumentEndpoints
     public static void MapDocuments(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/documents", List);
-        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, ApprovalService approvals, CheckOutService checkOuts, EditingService editing, OrganizationCalendar calendar, ExternalSettings external, HttpContext http) => View(db, access, approvals, checkOuts, editing, calendar, external, http.Actor(), id));
-        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, ApprovalService approvals, CheckOutService checkOuts, EditingService editing, OrganizationCalendar calendar, ExternalSettings external, HttpContext http) =>
+        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, ApprovalService approvals, CheckOutService checkOuts, EditingService editing, OrganizationCalendar calendar, ExternalSettings external, LevelPolicies policies, HttpContext http) => View(db, access, approvals, checkOuts, editing, calendar, external, policies, http.Actor(), id));
+        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, ApprovalService approvals, CheckOutService checkOuts, EditingService editing, OrganizationCalendar calendar, ExternalSettings external, LevelPolicies policies, HttpContext http) =>
         {
             await documents.Update(http.PersonId(), id, http.Revision(), change);
-            return await View(db, access, approvals, checkOuts, editing, calendar, external, http.Actor(), id);
+            return await View(db, access, approvals, checkOuts, editing, calendar, external, policies, http.Actor(), id);
         });
         app.MapGet("/api/document-types", (TraceDb db) => db.DocumentTypes.OrderBy(t => t.Name).AsNoTracking().ToListAsync());
         app.MapPost("/api/admin/document-types", (DocumentTypeInput input, DocumentTypes types, HttpContext http) => types.Save(http.PersonId(), null, input)).RequireDuty(Duty.Records);
@@ -191,7 +192,7 @@ static class DocumentEndpoints
         return new([.. rows.Take(PageSize)], next);
     }
 
-    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, ApprovalService approvals, CheckOutService checkOuts, EditingService editing, OrganizationCalendar calendar, ExternalSettings external, Actor actor, Guid id)
+    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, ApprovalService approvals, CheckOutService checkOuts, EditingService editing, OrganizationCalendar calendar, ExternalSettings external, LevelPolicies policies, Actor actor, Guid id)
     {
         var (me, now) = (actor.Id, calendar.Now);
         var d = await access.Demand(me, id, DocAction.Read);
@@ -217,7 +218,7 @@ static class DocumentEndpoints
         var level = LevelRules.Highest(d.Level, versions.FirstOrDefault(v => v.Number == current)?.Level);
         return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, level, current,
             await db.People.Where(p => p.Id == d.ResponsibleId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(),
-            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(level), [.. AccessPolicy.Actions(role, d, await access.OnlyDeciding(me, id)),
+            d.CreatedAt, d.UpdatedAt, d.Revision, await policies.Download(level), [.. AccessPolicy.Actions(role, d, await access.OnlyDeciding(me, id)),
                 .. external.On && role >= SpaceRole.Editor && d.CurrentVersion is not null && d.Level <= Level.L3 ? ["shareExternal"] : Array.Empty<string>(),
                 .. role >= SpaceRole.Editor && versions.FirstOrDefault(v => v.Number == d.CurrentVersion) is { } newest && editing.Offered(d.Name, LevelRules.Highest(d.Level, newest.Level), newest.Size) ? ["editOnline"] : Array.Empty<string>()], versions, type, effective, type is null ? null : await Primary(),
             role >= SpaceRole.Editor && await checkOuts.Current(id) is { } held
@@ -238,7 +239,7 @@ static class DocumentEndpoints
         }
     }
 
-    static async Task<List<EventView>> Events(TraceDb db, IQueryable<AuditEvent> events, int limit)
+    internal static async Task<List<EventView>> Events(TraceDb db, IQueryable<AuditEvent> events, int limit)
     {
         var rows = await events.OrderByDescending(e => e.Id).Take(limit).Select(e => new
         {

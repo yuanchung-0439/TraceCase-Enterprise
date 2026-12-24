@@ -3139,6 +3139,273 @@
           }
         }
       }
+    },
+    "/api/security/cases": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/CaseState"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfCaseView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/security/cases/{id}": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/security/cases/{id}/take": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/security/cases/{id}/notes": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/security/cases/{id}/conclude": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/security/cases/{id}/review": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerdictInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/security/policies": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoliciesView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyRef"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/security/policies/{revision}/decide": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerdictInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3372,6 +3639,189 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CaseDetail": {
+        "required": [
+          "case",
+          "notes",
+          "events",
+          "canReview"
+        ],
+        "type": "object",
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/CaseView"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseNoteView"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventView"
+            }
+          },
+          "canReview": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CaseKind": {
+        "enum": [
+          "BulkDownloads",
+          "NightDownloads",
+          "SignInGuessing",
+          "AuditChain"
+        ]
+      },
+      "CaseNoteView": {
+        "required": [
+          "person",
+          "step",
+          "text",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "string"
+          },
+          "step": {
+            "$ref": "#/components/schemas/CaseStep"
+          },
+          "text": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CaseState": {
+        "enum": [
+          "Open",
+          "Review",
+          "Closed"
+        ]
+      },
+      "CaseStep": {
+        "enum": [
+          "Note",
+          "Taken",
+          "Concluded",
+          "Returned",
+          "Closed"
+        ]
+      },
+      "CaseView": {
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "state",
+          "subject",
+          "detail",
+          "count",
+          "openedAt",
+          "lastAt",
+          "owner",
+          "conclusion",
+          "concludedBy",
+          "reviewedBy",
+          "closedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CaseKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CaseState"
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              }
+            ]
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "openedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "owner": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              }
+            ]
+          },
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "concludedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              }
+            ]
+          },
+          "reviewedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              }
+            ]
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -5313,7 +5763,9 @@
           "ReviewDue",
           "ReviewOverdue",
           "HandoverWaiting",
-          "HandedOver"
+          "HandedOver",
+          "CaseOpened",
+          "PolicyProposed"
         ]
       },
       "NoticesView": {
@@ -5398,6 +5850,27 @@
           },
           "read": {
             "type": "boolean"
+          }
+        }
+      },
+      "PageOfCaseView": {
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseView"
+            }
+          },
+          "next": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -5730,6 +6203,157 @@
             "type": "string"
           },
           "match": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PoliciesView": {
+        "required": [
+          "current",
+          "history"
+        ],
+        "type": "object",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/PolicyTerms"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyView"
+            }
+          }
+        }
+      },
+      "PolicyInput": {
+        "required": [
+          "terms",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "terms": {
+            "$ref": "#/components/schemas/PolicyTerms"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "PolicyRef": {
+        "required": [
+          "revision"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PolicyState": {
+        "enum": [
+          "Proposed",
+          "Active",
+          "Rejected",
+          "Superseded"
+        ]
+      },
+      "PolicyTerms": {
+        "required": [
+          "l1",
+          "l2",
+          "l3",
+          "downloadMinutes",
+          "bulkDownloads",
+          "nightFrom",
+          "nightTo"
+        ],
+        "type": "object",
+        "properties": {
+          "l1": {
+            "$ref": "#/components/schemas/DownloadRule"
+          },
+          "l2": {
+            "$ref": "#/components/schemas/DownloadRule"
+          },
+          "l3": {
+            "$ref": "#/components/schemas/DownloadRule"
+          },
+          "downloadMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "bulkDownloads": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nightFrom": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nightTo": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PolicyView": {
+        "required": [
+          "revision",
+          "state",
+          "terms",
+          "reason",
+          "proposedBy",
+          "proposedAt",
+          "decidedBy",
+          "decidedAt",
+          "note",
+          "canDecide"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PolicyState"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/PolicyTerms"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "proposedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canDecide": {
             "type": "boolean"
           }
         }
@@ -6861,6 +7485,21 @@
           "Returned",
           "Transferred"
         ]
+      },
+      "VerdictInput": {
+        "required": [
+          "approve",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
       },
       "VersionView": {
         "required": [

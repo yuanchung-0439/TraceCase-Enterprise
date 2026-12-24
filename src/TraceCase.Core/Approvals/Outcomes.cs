@@ -102,7 +102,7 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
 }
 
 /// <summary>One download of a file that is too sensitive to be taken freely.</summary>
-public sealed class DownloadOutcome(TraceDb db, AccessPolicy access, OrganizationCalendar calendar, IConfiguration configuration) : IApprovalOutcome
+public sealed class DownloadOutcome(TraceDb db, AccessPolicy access, OrganizationCalendar calendar, Security.LevelPolicies policies) : IApprovalOutcome
 {
     public ApprovalKind Kind => ApprovalKind.Download;
 
@@ -110,7 +110,7 @@ public sealed class DownloadOutcome(TraceDb db, AccessPolicy access, Organizatio
     {
         if (await access.OnlyDeciding(approval.RequesterId, version.DocumentId)) throw DocumentService.ReadingOnly();
         if (LevelRules.Of(version) == Level.L5) throw DocumentService.TopLevel();
-        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Approval) throw new Fault("not_needed", "這份文件可以直接下載，不需要申請。", 422);
+        if (await policies.Download(LevelRules.Of(version)) != DownloadRule.Approval) throw new Fault("not_needed", "這份文件可以直接下載，不需要申請。", 422);
         if (await db.Approvals.AnyAsync(a => a.Kind == Kind && a.VersionId == version.Id && a.RequesterId == approval.RequesterId && a.State == ApprovalState.Open)
             || await db.DownloadPasses.AnyAsync(p => p.VersionId == version.Id && p.PersonId == approval.RequesterId && p.UsedAt == null && p.Until > calendar.Now))
             throw new Fault("already_requested", "你已經申請過，請等待核准，或使用還有效的下載許可。");
@@ -123,14 +123,14 @@ public sealed class DownloadOutcome(TraceDb db, AccessPolicy access, Organizatio
         catch (Fault) { throw new Fault("requester_access", "申請人目前已無法檢視這份文件，不能核准。請退回案件。"); }
     }
 
-    public Task<ApprovalState> Apply(Approval approval, Version version)
+    public async Task<ApprovalState> Apply(Approval approval, Version version)
     {
         db.DownloadPasses.Add(new()
         {
             ApprovalId = approval.Id, PersonId = approval.RequesterId, VersionId = version.Id,
-            Until = calendar.Now.AddMinutes(configuration.GetValue("Approvals:DownloadMinutes", 15)),
+            Until = calendar.Now.AddMinutes((await policies.Current()).DownloadMinutes),
         });
-        return Task.FromResult(ApprovalState.Done);
+        return ApprovalState.Done;
     }
 
     public Task Close(Approval approval, Version version) => Task.CompletedTask;

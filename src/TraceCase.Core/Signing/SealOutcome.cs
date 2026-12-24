@@ -212,7 +212,7 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
 }
 
 /// <summary>For reading the final PDF while a case is open.</summary>
-public sealed class RenditionFiles(AccessPolicy access, ApprovalService approvals, ObjectStore objects, AuditLog audit, TraceDb db)
+public sealed class RenditionFiles(AccessPolicy access, ApprovalService approvals, ObjectStore objects, AuditLog audit, Security.LevelPolicies policies, TraceDb db)
 {
     public Task<Stream> Page(Guid actor, Guid approval, int number) => Open(actor, approval, r => number >= 1 && number <= r.Pages, $"page-{number}.webp", "approval.page", new { approval, page = number });
     public Task<Stream> Diff(Guid actor, Guid approval) => Open(actor, approval, r => r.Changes is not null, "diff.json", "approval.diff", new { approval });
@@ -223,7 +223,7 @@ public sealed class RenditionFiles(AccessPolicy access, ApprovalService approval
         if (approval.Rendition is not { } file || !exists(file)) throw AccessPolicy.Missing();
         var version = await access.DemandContent(actor, approval.VersionId);
         // Nothing is masked here, so everyone except the signer needs a level they could download freely.
-        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Direct && !await access.Deciding(actor).AnyAsync(a => a.Id == id))
+        if (await policies.Download(LevelRules.Of(version)) != DownloadRule.Direct && !await access.Deciding(actor).AnyAsync(a => a.Id == id))
             throw new Fault("signer_only", "這份文件的定稿沒有遮罩，只有正在簽核的人可以看。你可以使用一般預覽。", 403);
         var content = await objects.Open(version.Zone, file.Key(name));
         audit.Append(new(actor, action, "ok", version.Document.SpaceId, version.DocumentId, version.Id, detail));

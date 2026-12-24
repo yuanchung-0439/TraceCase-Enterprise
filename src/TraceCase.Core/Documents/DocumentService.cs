@@ -4,6 +4,7 @@ using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Editing;
 using TraceCase.Core.Governance;
+using TraceCase.Core.Security;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core.Documents;
@@ -11,7 +12,7 @@ namespace TraceCase.Core.Documents;
 public sealed record DocumentChange(string Name, Guid ResponsibleId, Guid? FolderId = null, Guid? TypeId = null);
 public sealed record ShareInput(PrincipalKind Kind, Guid PrincipalId, SpaceRole Role, DateTimeOffset? ExpiresAt = null);
 
-public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, Publishing publishing, CheckOutService checkOuts, AuditLog audit, TimeProvider clock)
+public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, Publishing publishing, CheckOutService checkOuts, LevelPolicies policies, AuditLog audit, TimeProvider clock)
 {
     public async Task Update(Guid actor, Guid id, uint revision, DocumentChange change)
     {
@@ -135,12 +136,12 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
             throw ReadingOnly();
         var level = LevelRules.Of(version);
         if (level == Level.L5) throw TopLevel();
-        switch (LevelRules.Download(level))
+        switch (await policies.Download(level))
         {
             case DownloadRule.Approval when !await (pass is null ? Passes(actor, versionId) : db.DownloadPasses.Where(p => p.ApprovalId == pass && p.PersonId == actor && p.VersionId == versionId)).AnyAsync():
-                throw ApprovalRequired();
+                throw ApprovalRequired(level);
             case DownloadRule.Purpose when string.IsNullOrWhiteSpace(purpose):
-                throw new Fault("purpose_required", "這是 L3 敏感文件，請填寫下載用途。", 422);
+                throw new Fault("purpose_required", $"這是 {level} 文件，請填寫下載用途。", 422);
         }
         return version;
     }
@@ -154,14 +155,15 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     /// <summary>Takes the pass for one transfer. Null when this file needs none. Of two transfers at once, one gets it.</summary>
     public async Task<Guid?> Spend(Guid actor, Version version)
     {
-        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Approval) return null;
+        var level = LevelRules.Of(version);
+        if (await policies.Download(level) != DownloadRule.Approval) return null;
         var now = clock.GetUtcNow();
         foreach (var id in await Passes(actor, version.Id).OrderBy(p => p.Until).Select(p => p.ApprovalId).ToListAsync())
             if (await Passes(actor, version.Id).Where(p => p.ApprovalId == id).ExecuteUpdateAsync(p => p.SetProperty(x => x.UsedAt, now)) == 1) return id;
-        throw ApprovalRequired();
+        throw ApprovalRequired(level);
     }
 
-    static Fault ApprovalRequired() => new("approval_required", "L4 機密文件需要核准才能下載。請先申請下載，核准後可在期限內下載一次。", 403);
+    static Fault ApprovalRequired(Level level) => new("approval_required", $"{level} 文件需要核准才能下載。請先申請下載，核准後可在期限內下載一次。", 403);
     public static Fault TopLevel() => new("l5_not_available", "L5 極機密文件不提供下載，只能線上預覽。", 403);
     public static Fault ReadingOnly() => new("reading_only", "簽核期間只能線上閱讀這份文件，不能下載。", 403);
 

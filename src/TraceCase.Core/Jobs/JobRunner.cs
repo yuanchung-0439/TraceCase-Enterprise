@@ -126,6 +126,7 @@ public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<Internal
         Every<EditingService>(TimeSpan.FromSeconds(15), e => e.Tidy(stop), stop),
         Every<CommentService>(TimeSpan.FromMinutes(1), c => c.Remind(stop), stop),
         Every<Reviews>(TimeSpan.FromHours(1), r => r.Remind(stop), stop),
+        Every<Security.Alerts>(TimeSpan.FromMinutes(1), a => a.Run(stop), stop),
         Every<MailOutbox>(TimeSpan.FromMinutes(1), m => m.Run(stop), stop));
 
     async Task Loop(CancellationToken stop)

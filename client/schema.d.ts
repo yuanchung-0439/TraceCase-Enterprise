@@ -3671,6 +3671,330 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/security/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    state?: components["schemas"]["CaseState"];
+                    cursor?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PageOfCaseView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/cases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CaseDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/cases/{id}/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/cases/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NoteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/cases/{id}/conclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NoteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/cases/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VerdictInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PoliciesView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PolicyInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PolicyRef"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/policies/{revision}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    revision: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VerdictInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3732,6 +4056,47 @@ export interface components {
         };
         ApproveInput: {
             comment?: null | string;
+        };
+        CaseDetail: {
+            case: components["schemas"]["CaseView"];
+            notes: components["schemas"]["CaseNoteView"][];
+            events: components["schemas"]["EventView"][];
+            canReview: boolean;
+        };
+        /** @enum {unknown} */
+        CaseKind: "BulkDownloads" | "NightDownloads" | "SignInGuessing" | "AuditChain";
+        CaseNoteView: {
+            person: string;
+            step: components["schemas"]["CaseStep"];
+            text: string;
+            /** Format: date-time */
+            at: string;
+        };
+        /** @enum {unknown} */
+        CaseState: "Open" | "Review" | "Closed";
+        /** @enum {unknown} */
+        CaseStep: "Note" | "Taken" | "Concluded" | "Returned" | "Closed";
+        CaseView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            number: number;
+            kind: components["schemas"]["CaseKind"];
+            state: components["schemas"]["CaseState"];
+            subject: null | components["schemas"]["PersonRef"];
+            detail: null | string;
+            /** Format: int32 */
+            count: number;
+            /** Format: date-time */
+            openedAt: string;
+            /** Format: date-time */
+            lastAt: string;
+            owner: null | components["schemas"]["PersonRef"];
+            conclusion: null | string;
+            concludedBy: null | components["schemas"]["PersonRef"];
+            reviewedBy: null | components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            closedAt: null | string;
         };
         CertificateView: {
             /** Format: uuid */
@@ -4246,7 +4611,7 @@ export interface components {
             note: string;
         };
         /** @enum {unknown} */
-        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone" | "EditHeld" | "EditExpiring" | "EditGivenUp" | "ReviewDue" | "ReviewOverdue" | "HandoverWaiting" | "HandedOver";
+        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone" | "EditHeld" | "EditExpiring" | "EditGivenUp" | "ReviewDue" | "ReviewOverdue" | "HandoverWaiting" | "HandedOver" | "CaseOpened" | "PolicyProposed";
         NoticesView: {
             /** Format: int32 */
             unread: number;
@@ -4266,6 +4631,10 @@ export interface components {
             /** Format: date-time */
             at: string;
             read: boolean;
+        };
+        PageOfCaseView: {
+            items: components["schemas"]["CaseView"][];
+            next: null | string;
         };
         PageOfDocumentItem: {
             items: components["schemas"]["DocumentItem"][];
@@ -4336,6 +4705,48 @@ export interface components {
         Piece: {
             text: string;
             match: boolean;
+        };
+        PoliciesView: {
+            current: components["schemas"]["PolicyTerms"];
+            history: components["schemas"]["PolicyView"][];
+        };
+        PolicyInput: {
+            terms: components["schemas"]["PolicyTerms"];
+            reason: string;
+        };
+        PolicyRef: {
+            /** Format: int32 */
+            revision: number;
+        };
+        /** @enum {unknown} */
+        PolicyState: "Proposed" | "Active" | "Rejected" | "Superseded";
+        PolicyTerms: {
+            l1: components["schemas"]["DownloadRule"];
+            l2: components["schemas"]["DownloadRule"];
+            l3: components["schemas"]["DownloadRule"];
+            /** Format: int32 */
+            downloadMinutes: number;
+            /** Format: int32 */
+            bulkDownloads: number;
+            /** Format: int32 */
+            nightFrom: number;
+            /** Format: int32 */
+            nightTo: number;
+        };
+        PolicyView: {
+            /** Format: int32 */
+            revision: number;
+            state: components["schemas"]["PolicyState"];
+            terms: components["schemas"]["PolicyTerms"];
+            reason: string;
+            proposedBy: string;
+            /** Format: date-time */
+            proposedAt: string;
+            decidedBy: null | string;
+            /** Format: date-time */
+            decidedAt: null | string;
+            note: null | string;
+            canDecide: boolean;
         };
         PositionInput: {
             /** Format: uuid */
@@ -4633,6 +5044,10 @@ export interface components {
         };
         /** @enum {unknown} */
         Verdict: "Approved" | "Returned" | "Transferred";
+        VerdictInput: {
+            approve: boolean;
+            note: string;
+        };
         VersionView: {
             /** Format: uuid */
             id: string;
