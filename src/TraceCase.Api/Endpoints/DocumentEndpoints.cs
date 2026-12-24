@@ -8,6 +8,7 @@ using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Sharing;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -44,11 +45,11 @@ static class DocumentEndpoints
     public static void MapDocuments(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/documents", List);
-        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, HttpContext http) => View(db, access, approvals, calendar, http.Actor(), id));
-        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, HttpContext http) =>
+        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, ExternalSettings external, HttpContext http) => View(db, access, approvals, calendar, external, http.Actor(), id));
+        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, ExternalSettings external, HttpContext http) =>
         {
             await documents.Update(http.PersonId(), id, http.Revision(), change);
-            return await View(db, access, approvals, calendar, http.Actor(), id);
+            return await View(db, access, approvals, calendar, external, http.Actor(), id);
         });
         app.MapGet("/api/document-types", (TraceDb db) => db.DocumentTypes.OrderBy(t => t.Name).AsNoTracking().ToListAsync());
         app.MapPost("/api/admin/document-types", (DocumentTypeInput input, DocumentTypes types, HttpContext http) => types.Save(http.PersonId(), null, input)).RequireDuty(Duty.Records);
@@ -185,7 +186,7 @@ static class DocumentEndpoints
         return new([.. rows.Take(PageSize)], next);
     }
 
-    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, Actor actor, Guid id)
+    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, ExternalSettings external, Actor actor, Guid id)
     {
         var (me, now) = (actor.Id, calendar.Now);
         var d = await access.Demand(me, id, DocAction.Read);
@@ -206,7 +207,8 @@ static class DocumentEndpoints
         var current = type is not null && role < SpaceRole.Editor ? effective ?? d.CurrentVersion : d.CurrentVersion;
         return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, d.Level, current,
             await db.People.Where(p => p.Id == d.ResponsibleId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(),
-            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), AccessPolicy.Actions(role, d, await access.OnlyDeciding(me, id)), versions, type, effective, type is null ? null : await Primary());
+            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), [.. AccessPolicy.Actions(role, d, await access.OnlyDeciding(me, id)),
+                .. external.On && role >= SpaceRole.Editor && d.CurrentVersion is not null && d.Level <= Level.L3 ? ["shareExternal"] : Array.Empty<string>()], versions, type, effective, type is null ? null : await Primary());
 
         async Task<string?> Primary()
         {

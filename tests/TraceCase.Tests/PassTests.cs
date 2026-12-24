@@ -64,12 +64,6 @@ public class PassTests(Fixture fixture) : ApprovalTest(fixture)
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden], answers.Select(a => a.StatusCode).Order());
     }
 
-    async Task<int> Blocked()
-    {
-        await using var db = Db();
-        return (await db.Database.SqlQuery<int>($"""select count(*)::int as "Value" from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'""").ToListAsync()).Single();
-    }
-
     [Fact]
     public async Task Pass_is_for_one_person_and_one_version()
     {

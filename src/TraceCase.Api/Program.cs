@@ -14,6 +14,7 @@ using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Sharing;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
 using TraceCase.Core.Storage;
@@ -57,6 +58,8 @@ builder.Services.AddScoped<RenditionFiles>();
 builder.Services.AddScoped<IApprovalOutcome, PublishOutcome>();
 builder.Services.AddScoped<IApprovalOutcome, DownloadOutcome>();
 builder.Services.AddScoped<IApprovalOutcome, LowerLevelOutcome>();
+builder.Services.AddScoped<IApprovalOutcome, ExternalOutcome>();
+builder.Services.AddScoped<ExternalLinkService>();
 builder.Services.AddScoped<Overdue>();
 builder.Services.AddScoped<Inbox>();
 builder.Services.AddScoped<Notifier>();
@@ -83,6 +86,7 @@ builder.Services.AddOpenApi(o => o.AddSchemaTransformer((schema, _, _) =>
     return Task.CompletedTask;
 }));
 builder.AddPlatformAccess();
+builder.AddOutside();
 // The build starts this program once to write contracts/openapi.json. Background work needs a database, and there is none.
 if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
 
@@ -93,15 +97,17 @@ if (args is ["migrate"] or ["admin", "create", _])
     return await Commands.Run(args, scope.ServiceProvider);
 }
 
+app.UseTrustedProxy();
 app.UseExceptionHandler();
 app.UsePortSeparation();
+app.UseRateLimiter();
 app.Use((http, next) =>
 {
     http.RequestServices.GetRequiredService<RequestInfo>().Id = http.TraceIdentifier;
     http.Response.Headers["X-Request-Id"] = http.TraceIdentifier;
-    // A cross-site form cannot add a custom header, so this stops forged writes.
+    // A cross-site form cannot add a custom header, so this stops forged writes. People outside have no session to misuse.
     if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method)
-        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal"))
+        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal") && !http.Request.Path.StartsWithSegments(ExternalEndpoints.Prefix))
         throw new Fault("marker_required", "請求來源無法確認，請重新整理頁面後再試。", 403);
     return next();
 });
@@ -128,6 +134,7 @@ app.MapUploads();
 app.MapDocuments();
 app.MapDownloads();
 app.MapApprovals();
+app.MapExternal();
 app.MapRoutes();
 app.MapNotices();
 app.MapInternal();

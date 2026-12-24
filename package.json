@@ -7,7 +7,7 @@
     "format": "prettier --write 'web/*.{mjs,css,html}' 'tests/*.{mjs,cjs}'",
     "build:studio": "tsc -p studio && esbuild studio/index.tsx --bundle --format=esm --target=es2022 --outdir=enterprise/static/workbench --minify --legal-comments=linked",
     "types:client": "openapi-typescript contracts/openapi.json -o client/schema.d.ts",
-    "build:client": "tsc -p client && esbuild client/main.tsx --bundle --format=esm --target=es2022 --outdir=src/TraceCase.Api/wwwroot/assets --minify --legal-comments=linked --loader:.woff2=file --external:*.woff --asset-names=fonts/[name]-[hash]"
+    "build:client": "tsc -p client && esbuild client/main.tsx client/outside.css --bundle --format=esm --target=es2022 --outdir=src/TraceCase.Api/wwwroot/assets --minify --legal-comments=linked --loader:.woff2=file --external:*.woff --asset-names=fonts/[name]-[hash]"
   },
   "devDependencies": {
     "@fontsource/lxgw-wenkai-tc": "5.3.2",

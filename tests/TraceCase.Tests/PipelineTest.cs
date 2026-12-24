@@ -104,4 +104,11 @@ public abstract class PipelineTest(Fixture fixture) : ApiTest(fixture)
         await using var db = Db();
         return await db.Versions.AsNoTracking().Include(v => v.Document).SingleAsync(v => v.Id == id);
     }
+
+    /// <summary>Requests waiting for a row that this test holds.</summary>
+    protected async Task<int> Blocked()
+    {
+        await using var db = Db();
+        return (await db.Database.SqlQuery<int>($"""select count(*)::int as "Value" from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'""").ToListAsync()).Single();
+    }
 }

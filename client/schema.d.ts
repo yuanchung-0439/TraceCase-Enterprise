@@ -1606,6 +1606,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/versions/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ExternalTerms"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LinkAddress"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LinkAddress"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LinkView"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/links/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/routes": {
         parameters: {
             query?: never;
@@ -2708,6 +2858,14 @@ export interface components {
             versionNumber: null | number;
             detail: null | components["schemas"]["JsonElement"];
         };
+        ExternalTerms: {
+            recipient?: null | string;
+            /** Format: date */
+            until?: null | string;
+            /** Format: int32 */
+            downloads?: null | number;
+            level?: null | components["schemas"]["Level"];
+        };
         FolderChange: {
             name: string;
             restricted: boolean;
@@ -2784,6 +2942,29 @@ export interface components {
         JsonElement: unknown;
         /** @enum {unknown} */
         Level: "L1" | "L2" | "L3" | "L4" | "L5";
+        LinkAddress: {
+            url: string;
+        };
+        LinkView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            version: number;
+            recipient: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: int32 */
+            maxDownloads: number;
+            /** Format: int32 */
+            downloads: number;
+            live: boolean;
+            revoked: boolean;
+            createdBy: string;
+            /** Format: uuid */
+            approvalId: null | string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         /** @enum {unknown} */
         ListScope: "All" | "Shared" | "Trash";
         LoginInput: {

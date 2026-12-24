@@ -24,5 +24,8 @@ public sealed class OrganizationCalendar(TimeProvider clock, TimeZoneInfo zone)
         return today <= Now ? today : Utc(Today.AddDays(-1).ToDateTime(time));
     }
 
+    /// <summary>The moment this day is over here.</summary>
+    public DateTimeOffset EndOf(DateOnly day) => Utc(day.AddDays(1).ToDateTime(TimeOnly.MinValue));
+
     DateTimeOffset Utc(DateTime local) => new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
 }

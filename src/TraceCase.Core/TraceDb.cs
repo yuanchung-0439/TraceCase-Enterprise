@@ -11,6 +11,7 @@ using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Sharing;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
 
@@ -38,6 +39,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<Decision> Decisions => Set<Decision>();
+    public DbSet<ExternalLink> ExternalLinks => Set<ExternalLink>();
     public DbSet<DownloadPass> DownloadPasses => Set<DownloadPass>();
     public DbSet<Rendition> Renditions => Set<Rendition>();
     public DbSet<Route> Routes => Set<Route>();
@@ -133,6 +135,13 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.VersionId);
             e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<ExternalLink>(e =>
+        {
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.ApprovalId).IsUnique();
+            e.HasOne<Approval>().WithOne().HasForeignKey<ExternalLink>(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<DownloadPass>(e =>
         {

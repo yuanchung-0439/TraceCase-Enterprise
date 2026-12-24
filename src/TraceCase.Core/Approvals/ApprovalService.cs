@@ -220,7 +220,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     {
         List<string> actions = [];
         if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.Add("retry");
-        if (approval.RequesterId == actor.Id) return CanWithdraw(approval) ? ["withdraw", .. actions] : actions;
+        if (approval.RequesterId == actor.Id) return CanWithdraw(approval) ? ["withdraw", .. actions] : await HasLink(approval) ? ["link", .. actions] : actions;
         if (approval.State == ApprovalState.Open && await Waiting(actor.Id, approval) is not null) actions.AddRange(["approve", "return", "transfer", "add"]);
         if (actor.Duties.HasFlag(Duty.Records) && approval.Steps.Any(s => s.Seats.Any(x => CanReassign(approval, s, x)))) actions.Add("reassign");
         return actions;
@@ -338,6 +338,9 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         (approval.State, approval.DueAt, approval.ClosedAt) = (state, null, calendar.Now);
         if (state == ApprovalState.Returned) notices.Tell(approval.RequesterId, NoticeKind.Returned, approval.Id);
     }
+
+    async Task<bool> HasLink(Approval approval) => approval is { Kind: ApprovalKind.External, State: ApprovalState.Done }
+        && await db.ExternalLinks.AnyAsync(l => l.ApprovalId == approval.Id && l.RevokedAt == null && l.ExpiresAt > calendar.Now && l.Downloads < l.MaxDownloads);
 
     void Log(Guid? actor, string action, Approval approval, Version version, object? detail = null) =>
         audit.Append(new(actor, "approval." + action, "ok", version.Document.SpaceId, version.DocumentId, version.Id, new { approval = approval.Id, detail }));

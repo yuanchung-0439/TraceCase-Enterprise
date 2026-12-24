@@ -23,7 +23,7 @@ public sealed record DownloadLink(string Url);
 static class DownloadEndpoints
 {
     sealed record Ticket(Guid Person, Guid Version, string? Purpose, DateTimeOffset Until, bool Signed = false);
-    sealed record Copy(Zone Zone, string Key, string Sha256, long Size, string Name);
+    internal sealed record Copy(Zone Zone, string Key, string Sha256, long Size, string Name);
 
     const int CheckEvery = 16 * 1024 * 1024;
     static readonly TimeSpan Valid = TimeSpan.FromMinutes(1);
@@ -56,14 +56,29 @@ static class DownloadEndpoints
         return new(version.Zone, file.SignedKey!, file.SignedSha256!, file.SignedSize, Path.GetFileNameWithoutExtension(version.Document.Name) + "（已簽章）.pdf");
     }
 
+    /// <summary>What people outside get: the signed PDF when there is one.</summary>
+    internal static async Task<Copy> Official(TraceDb db, Version version) =>
+        await Find(db, version, await db.Renditions.AnyAsync(r => r.VersionId == version.Id && r.SignedAt != null));
+
+    /// <summary>Reads the whole file before the first byte leaves. Looks twice, because lowering the level may just have moved it. Null when it is damaged.</summary>
+    internal static async Task<Copy?> Checked(ObjectStore objects, Func<Task<Copy?>> find, CancellationToken stop)
+    {
+        Copy? last = null;
+        for (var i = 0; i < 2 && await find() is { } file && file != last; i++)
+        {
+            if (await Intact(objects, file, stop)) return file;
+            last = file;
+        }
+        return null;
+    }
+
     static async Task Send(string token, DocumentService documents, ObjectStore objects, AuditLog audit, TraceDb db, TimeProvider clock, HttpContext http)
     {
         Ticket ticket;
         try { ticket = JsonSerializer.Deserialize<Ticket>(Protector(http).Unprotect(token))!; }
         catch (CryptographicException) { throw AccessPolicy.Missing(); }
         if (ticket.Person != http.PersonId() || ticket.Until < clock.GetUtcNow()) throw AccessPolicy.Missing();
-        var version = await documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose);
-        var file = await Find(db, version, ticket.Signed);
+        Version version = null!;
 
         async Task Log(string action, string result, object detail)
         {
@@ -71,22 +86,21 @@ static class DownloadEndpoints
             await db.SaveChangesAsync(CancellationToken.None);
         }
 
-        if (!await Intact(objects, file, http.RequestAborted))
+        var file = await Checked(objects, async () => await Find(db, version = await documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose), ticket.Signed), http.RequestAborted);
+        if (file is null)
         {
-            // Lowering the level may just have moved it, so look once more.
-            version = await documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose);
-            var again = await Find(db, version, ticket.Signed);
-            if (again == file || !await Intact(objects, again, http.RequestAborted))
-            {
-                await Log("download.start", "integrity", new { ticket.Purpose });
-                throw new Fault("integrity", "檔案內容與紀錄不符，已停止下載。請通知平台管理員。");
-            }
-            file = again;
+            await Log("download.start", "integrity", new { ticket.Purpose });
+            throw new Fault("integrity", "檔案內容與紀錄不符，已停止下載。請通知平台管理員。");
         }
         var pass = await documents.Spend(ticket.Person, version);
         await using var content = await objects.Open(file.Zone, file.Key, http.RequestAborted);
         await Log("download.start", "ok", new { ticket.Purpose, ticket.Signed, approval = pass });
+        await Transfer(http, content, file, () => documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose, pass), (result, bytes) => Log("download.end", result, new { bytes }));
+    }
 
+    /// <summary>Asks again every 16 MiB whether it is still allowed, and breaks off when it is not.</summary>
+    internal static async Task Transfer(HttpContext http, Stream content, Copy file, Func<Task> allowed, Func<string, long, Task> ended)
+    {
         var headers = http.Response.Headers;
         var disposition = new ContentDispositionHeaderValue("attachment");
         disposition.SetHttpFileName(file.Name);
@@ -106,15 +120,14 @@ static class DownloadEndpoints
                 sent += read;
                 if (sent < checkAt) continue;
                 checkAt += CheckEvery;
-                await documents.DemandDownload(ticket.Person, ticket.Version, ticket.Purpose, pass);
+                await allowed();
             }
             if (sent == file.Size) result = "ok";
         }
         catch (Exception e) when (e is Fault or OperationCanceledException or IOException) { http.Abort(); }
-        finally { await Log("download.end", result, new { bytes = sent }); }
+        finally { await ended(result, sent); }
     }
 
-    /// <summary>Reads the whole file once before the first byte leaves, because a sent byte cannot be taken back.</summary>
     static async Task<bool> Intact(ObjectStore objects, Copy file, CancellationToken stop)
     {
         try
