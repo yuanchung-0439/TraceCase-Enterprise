@@ -186,6 +186,28 @@
         }
       }
     },
+    "/api/people/signers": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonRef"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/spaces": {
       "get": {
         "tags": [
@@ -2635,6 +2657,85 @@
         }
       }
     },
+    "/api/admin/people/{id}/certificate": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/approvals": {
       "post": {
         "tags": [
@@ -2956,6 +3057,85 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/signing-file": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/signature": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/decline": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
           }
         }
       }
@@ -3515,7 +3695,8 @@
           "actions",
           "companySignature",
           "rendition",
-          "problem"
+          "problem",
+          "signers"
         ],
         "type": "object",
         "properties": {
@@ -3628,6 +3809,12 @@
               "null",
               "string"
             ]
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignerView"
+            }
           }
         }
       },
@@ -3639,6 +3826,26 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CardView": {
+        "required": [
+          "subject",
+          "thumbprint",
+          "notAfter"
+        ],
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "thumbprint": {
+            "type": "string"
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -4239,6 +4446,17 @@
           },
           "counts": {
             "type": "boolean"
+          }
+        }
+      },
+      "DeclineInput": {
+        "required": [
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string"
           }
         }
       },
@@ -7089,8 +7307,63 @@
       "SignatureLevel": {
         "enum": [
           "S1",
-          "S2"
+          "S2",
+          "S3"
         ]
+      },
+      "SignerState": {
+        "enum": [
+          "Signed",
+          "Checking",
+          "Turn",
+          "Later"
+        ]
+      },
+      "SignerView": {
+        "required": [
+          "order",
+          "person",
+          "state",
+          "signedAt",
+          "timeStamped",
+          "problem",
+          "problemText"
+        ],
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SignerState"
+          },
+          "signedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "timeStamped": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "problemText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "SignInOptions": {
         "required": [
@@ -7522,7 +7795,8 @@
           "approvalId",
           "signedAt",
           "downloadUntil",
-          "editors"
+          "editors",
+          "longTerm"
         ],
         "type": "object",
         "properties": {
@@ -7632,6 +7906,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "longTerm": {
+            "type": "boolean"
           }
         }
       },

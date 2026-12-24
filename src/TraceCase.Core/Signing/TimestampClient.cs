@@ -9,9 +9,14 @@ namespace TraceCase.Core.Signing;
 /// <summary>Asks a time-stamping service (RFC 3161) when a signature existed. The service sees a digest, never the file.</summary>
 public sealed class TimestampClient(HttpClient http, IConfiguration configuration)
 {
-    public async Task<byte[]> Stamp(SignerInfo signer, CancellationToken stop)
+    public Task<byte[]> Stamp(SignerInfo signer, CancellationToken stop) =>
+        Ask(Rfc3161TimestampRequest.CreateFromSignerInfo(signer, HashAlgorithmName.SHA256, requestSignerCertificates: true, nonce: RandomNumberGenerator.GetBytes(8)), stop);
+
+    public Task<byte[]> Stamp(byte[] sha256, CancellationToken stop) =>
+        Ask(Rfc3161TimestampRequest.CreateFromHash(sha256, HashAlgorithmName.SHA256, requestSignerCertificates: true, nonce: RandomNumberGenerator.GetBytes(8)), stop);
+
+    async Task<byte[]> Ask(Rfc3161TimestampRequest request, CancellationToken stop)
     {
-        var request = Rfc3161TimestampRequest.CreateFromSignerInfo(signer, HashAlgorithmName.SHA256, requestSignerCertificates: true, nonce: RandomNumberGenerator.GetBytes(8));
         using var body = new ByteArrayContent(request.Encode()) { Headers = { ContentType = new MediaTypeHeaderValue("application/timestamp-query") } };
         byte[] answer;
         try

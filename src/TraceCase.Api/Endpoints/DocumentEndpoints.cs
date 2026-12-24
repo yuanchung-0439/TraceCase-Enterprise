@@ -27,7 +27,7 @@ public sealed record DocumentItem(Guid Id, string Name, Guid SpaceId, string Spa
 public sealed record PersonRef(Guid Id, string Name);
 public sealed record VersionView(Guid Id, int Number, long Size, string? Sha256, Level? Level, Safety Safety, string? Reason, string? ReviewNote,
     PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt, Stage Stage, DateOnly? EffectiveOn,
-    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt, DateTimeOffset? DownloadUntil, IReadOnlyList<string> Editors);
+    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt, DateTimeOffset? DownloadUntil, IReadOnlyList<string> Editors, bool LongTerm);
 /// <summary>Who keeps others from changing the document, and until when.</summary>
 public sealed record CheckOutView(PersonRef Person, DateTimeOffset Until, bool Mine);
 public sealed record TypeRef(Guid Id, string Name, SignatureLevel Signature);
@@ -209,7 +209,8 @@ static class DocumentEndpoints
                 cases.Where(a => a.VersionId == v.Id).OrderByDescending(a => a.Id).Select(a => (Guid?)a.Id).FirstOrDefault(),
                 db.Renditions.Where(r => r.VersionId == v.Id && r.SignedAt != null).Select(r => r.SignedAt).FirstOrDefault(),
                 db.DownloadPasses.Where(p => p.VersionId == v.Id && p.PersonId == me && p.UsedAt == null && p.Until > now).Max(p => (DateTimeOffset?)p.Until),
-                db.VersionEditors.Where(e => e.VersionId == v.Id).Join(db.People, e => e.PersonId, p => p.Id, (e, p) => p.Name).ToList())).ToListAsync();
+                db.VersionEditors.Where(e => e.VersionId == v.Id).Join(db.People, e => e.PersonId, p => p.Id, (e, p) => p.Name).ToList(),
+                db.Renditions.Any(r => r.VersionId == v.Id && r.LongTermAt != null))).ToListAsync();
         var type = await db.DocumentTypes.Where(t => t.Id == d.TypeId).Select(t => new TypeRef(t.Id, t.Name, t.Signature)).SingleOrDefaultAsync();
         var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
         var opens = await access.Shown(me).Where(s => s.DocumentId == id).Select(s => (Guid?)s.VersionId).SingleOrDefaultAsync();
@@ -231,6 +232,7 @@ static class DocumentEndpoints
         {
             var open = await access.Deciding(me).Where(a => a.DocumentId == id && a.Kind == ApprovalKind.Publish).Select(a => (Guid?)a.Id).FirstOrDefaultAsync();
             if (open is not null && (await approvals.Actions(actor, await approvals.Find(me, open.Value))).Contains("approve")) return "sign";
+            if (await access.Signing(me).AnyAsync(a => a.DocumentId == id)) return "sign";
             // While a newer upload is being inspected there is nothing to submit yet.
             // A refused one is out of the race.
             if (role < SpaceRole.Editor || d.ArchivedAt is not null || versions.FirstOrDefault(v => v.Safety != Safety.Blocked) is not { Safety: Safety.Available } latest

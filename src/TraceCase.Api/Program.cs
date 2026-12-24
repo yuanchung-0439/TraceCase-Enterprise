@@ -68,6 +68,12 @@ builder.Services.AddHttpClient<TimestampClient>(c => c.Timeout = TimeSpan.FromSe
 builder.Services.AddScoped<Publishing>();
 builder.Services.AddScoped<Relocation>();
 builder.Services.AddScoped<CompanySigner>();
+builder.Services.AddSingleton<Roots>();
+// The addresses stand in certificates, so a redirect must not lead somewhere else.
+builder.Services.AddHttpClient<RevocationLists>(RevocationLists.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<PersonCertificates>();
+builder.Services.AddScoped<PersonalSigning>();
+builder.Services.AddScoped<LongTerm>();
 builder.Services.AddScoped<SealOutcome>();
 builder.Services.AddScoped<RenditionFiles>();
 builder.Services.AddScoped<IApprovalOutcome, PublishOutcome>();

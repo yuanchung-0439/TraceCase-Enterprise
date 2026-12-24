@@ -49,11 +49,11 @@ public sealed class Inbox(TraceDb db, AccessPolicy access, OrganizationCalendar 
     /// <summary>The current step is this person's, or one they stand in for, and they have not approved this case yet.</summary>
     IQueryable<Approval> Waiting(Guid me)
     {
-        var absent = access.StandsInFor(me, null);
-        return access.Deciding(me).Where(a =>
+        var (absent, signing) = (access.StandsInFor(me, null), access.Signing(me));
+        return db.Approvals.Where(a => signing.Any(s => s.Id == a.Id)).Union(access.Deciding(me).Where(a =>
             a.Steps.Any(s => s.Order == a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && !x.Decisions.Any(d => d.Verdict == Verdict.Approved && d.Round == s.Round)
                 && (x.PersonId == me || absent.Contains(x.PersonId))))
-            && !a.Steps.Any(s => s.Order <= a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && x.Decisions.Any(d => d.PersonId == me && d.Verdict == Verdict.Approved && d.Round == s.Round))));
+            && !a.Steps.Any(s => s.Order <= a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && x.Decisions.Any(d => d.PersonId == me && d.Verdict == Verdict.Approved && d.Round == s.Round)))));
     }
 
     /// <summary>Same rule as <see cref="ApprovalStep.Stuck"/>.</summary>

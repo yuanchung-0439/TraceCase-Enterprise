@@ -28,11 +28,34 @@ public sealed partial class CompanySigner(SignatureKeys keys, TimestampClient ti
     public async Task<Sealed> Sign(byte[] prepared, SealResult place, byte[] approved, CancellationToken stop = default)
     {
         if (!Sound(prepared, place, approved)) throw new SealRefused("prepared_changed");
-        var hex = Convert.ToHexStringLower(await Detached([.. prepared.AsSpan(0, place.Before), .. prepared.AsSpan(place.After)], stop));
+        return new(Fill(prepared, place, await Detached([.. prepared.AsSpan(0, place.Before), .. prepared.AsSpan(place.After)], stop)), keys.Current().Certificate);
+    }
+
+    /// <summary>A trusted time over a signed file and everything that was added to it.</summary>
+    public async Task<byte[]> TimeStamp(byte[] prepared, SealResult place, byte[] signed, CancellationToken stop = default)
+    {
+        if (!Sound(prepared, place, signed)) throw new SealRefused("prepared_changed");
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(prepared.AsSpan(0, place.Before));
+        digest.AppendData(prepared.AsSpan(place.After));
+        return Fill(prepared, place, await time.Stamp(digest.GetHashAndReset(), stop));
+    }
+
+    static byte[] Fill(byte[] prepared, SealResult place, byte[] content)
+    {
+        var hex = Convert.ToHexStringLower(content);
         if (hex.Length > place.After - place.Before - 2) throw new SealRefused("signature_too_large");
         var signed = prepared.ToArray();
         Encoding.ASCII.GetBytes(hex).CopyTo(signed, place.Before + 1);
-        return new(signed, keys.Current().Certificate);
+        return signed;
+    }
+
+    /// <summary>Where the signatures in a file are, with their angle brackets.</summary>
+    internal static IEnumerable<(int Before, int After)> Gaps(byte[] pdf)
+    {
+        foreach (Match range in Ranges().Matches(Encoding.Latin1.GetString(pdf)))
+            if (int.TryParse(range.Groups[2].Value, out var before) && int.TryParse(range.Groups[3].Value, out var after)
+                && before + 2 < after && after <= pdf.Length && pdf[before] == '<' && pdf[after - 1] == '>') yield return (before, after);
     }
 
     /// <summary>A time-stamped CMS signature that does not contain what it signs.</summary>

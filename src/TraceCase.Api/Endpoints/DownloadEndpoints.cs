@@ -53,7 +53,8 @@ static class DownloadEndpoints
     {
         if (!signed) return new(version.Zone, version.ObjectKey!, version.Sha256!, version.Size, version.Document.Name);
         var file = await db.Renditions.AsNoTracking().SingleOrDefaultAsync(r => r.VersionId == version.Id && r.SignedAt != null) ?? throw AccessPolicy.Missing();
-        return new(version.Zone, file.SignedKey!, file.SignedSha256!, file.SignedSize, Path.GetFileNameWithoutExtension(version.Document.Name) + "（已簽章）.pdf");
+        var (key, sha256, size) = file.LongTermAt is null ? (file.SignedKey!, file.SignedSha256!, file.SignedSize) : (file.ExtendedKey!, file.ExtendedSha256!, file.ExtendedSize);
+        return new(version.Zone, key, sha256, size, Path.GetFileNameWithoutExtension(version.Document.Name) + "（已簽章）.pdf");
     }
 
     /// <summary>What people outside get: the signed PDF when there is one.</summary>

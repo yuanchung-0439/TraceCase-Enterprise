@@ -22,15 +22,17 @@ public abstract class SigningTest(Fixture fixture) : ApprovalTest(fixture)
     protected Authority authority = new();
     protected TestKeys keys = null!;
     protected TimestampLine line = null!;
+    protected ListLine lists = null!;
 
     protected override void Configure(IWebHostBuilder builder)
     {
-        (keys, line) = (new(authority), new(authority));
+        (keys, line, lists) = (new(authority), new(authority), new(authority));
         builder.UseSetting("Signing:RootsPath", authority.Roots).UseSetting("Signing:TimestampUrl", "http://time.test/").UseSetting("Signing:Notice", "測試憑證，不具效力");
         builder.ConfigureTestServices(s =>
         {
             s.AddSingleton<SignatureKeys>(keys);
             s.AddHttpClient<TimestampClient>().ConfigurePrimaryHttpMessageHandler(() => line);
+            s.AddHttpClient<RevocationLists>().ConfigurePrimaryHttpMessageHandler(() => lists);
         });
     }
 

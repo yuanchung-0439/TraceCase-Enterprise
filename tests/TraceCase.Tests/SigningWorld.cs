@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -48,12 +49,27 @@ public sealed class Authority : IDisposable
 
     static CertificateRequest Request(string name, RSA key) => new(new X500DistinguishedName("CN=" + name), key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 
-    X509Certificate2 Issue(string name, int days, bool timeStamping = false)
+    /// <summary>Where the certificates of people say that their list is.</summary>
+    public const string ListAddress = "http://crl.test/people.crl";
+
+    /// <summary>For one person's own card.</summary>
+    public X509Certificate2 Card(string name, int days = 365, string list = ListAddress) => Issue(name, days, list: list);
+
+    /// <summary>The list of cards that no longer count.</summary>
+    public byte[] List(params X509Certificate2[] revoked)
+    {
+        var made = new CertificateRevocationListBuilder();
+        foreach (var card in revoked) made.AddEntry(card);
+        return made.Build(root, 1, DateTimeOffset.UtcNow.AddDays(7), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    }
+
+    X509Certificate2 Issue(string name, int days, bool timeStamping = false, string? list = null)
     {
         var key = RSA.Create(2048);
         var request = Request(name, key);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation, true));
+        if (list is not null) request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([list]));
         if (timeStamping) request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.8")], true));
         using var bare = request.Create(root, DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddDays(days), RandomNumberGenerator.GetBytes(8));
         return bare.CopyWithPrivateKey(key);
@@ -146,6 +162,18 @@ public sealed class TimestampLine(Authority authority) : HttpMessageHandler
     }
 }
 
+/// <summary>Stands in for the network to the authority's list of revoked certificates.</summary>
+public sealed class ListLine(Authority authority) : HttpMessageHandler
+{
+    public bool Down;
+    public readonly List<string> Asked = [];
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
+    {
+        Asked.Add(request.RequestUri!.ToString());
+        return Down ? throw new HttpRequestException("no route") : Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(authority.List()) });
+    }
+}
+
 /// <summary>The smallest PDFs that the real tools accept, and what the engine does to them.</summary>
 public static class Pdfs
 {
@@ -171,6 +199,16 @@ public static class Pdfs
         var stream = $"BT /F1 18 Tf 20 200 Td ({text}) Tj ET";
         return Write("%PDF-1.7\n"u8.ToArray(), 0, 5, (1, "<</Type/Catalog/Pages 2 0 R>>"), (2, "<</Type/Pages/Count 1/Kids[3 0 R]>>"),
             (3, Page + ">>"), (4, $"<</Length {stream.Length}>>stream\n{stream}\nendstream"));
+    }
+
+    /// <summary>What the program on a person's computer makes with their card.</summary>
+    public static byte[] SignedBy(X509Certificate2 card, byte[] file)
+    {
+        var (pdf, place) = Prepare(file);
+        var cms = new SignedCms(new ContentInfo((byte[])[.. pdf[..place.Before], .. pdf[place.After..]]), detached: true);
+        cms.ComputeSignature(new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, card) { IncludeOption = X509IncludeOption.EndCertOnly });
+        Encoding.ASCII.GetBytes(Convert.ToHexStringLower(cms.Encode())).CopyTo(pdf, place.Before + 1);
+        return pdf;
     }
 
     public static (byte[] Pdf, SealResult Place) Prepare(byte[] approved)

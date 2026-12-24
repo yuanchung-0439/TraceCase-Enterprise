@@ -1,7 +1,7 @@
 {
   "id": "01a2a610-b981-70cd-9b48-a9c435bb912c",
   "kind": "verify",
-  "schema": 2,
+  "schema": 3,
   "lease": "5f0e6a1e-3f0b-4b61-9c1a-6a1b2f3c4d5e",
   "input": {
     "url": "/internal/jobs/01a2a610-b981-70cd-9b48-a9c435bb912c/input",
@@ -23,5 +23,6 @@
   "stamp": null,
   "roots": [
     "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
-  ]
+  ],
+  "crls": null
 }

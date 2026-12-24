@@ -10,6 +10,7 @@ const {
   rmSync,
   writeFileSync,
 } = require("node:fs");
+const http = require("node:http");
 const { createServer } = require("node:net");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
@@ -58,7 +59,9 @@ exports.start = async () => {
   const children = [];
   const python = process.env.PYTHON || "python";
   const keys = mkdtempSync(path.join(tmpdir(), "tc-keys-"));
+  let lists;
   const stop = () => {
+    lists?.close();
     for (const child of children) child.kill("SIGKILL"); // Nothing here is worth a slow, orderly stop.
     spawnSync("docker", ["rm", "-f", "-v", db, store], { stdio: "ignore" });
     rmSync(keys, { recursive: true, force: true });
@@ -99,8 +102,26 @@ exports.start = async () => {
         stdio: "inherit",
       }),
     );
+    // Another authority issues cards to people, and publishes which ones were revoked.
+    lists = http
+      .createServer((_, answer) =>
+        answer.end(readFileSync(path.join(keys, "people.crl"))),
+      )
+      .listen(0, "127.0.0.1");
+    await new Promise((ready) => lists.on("listening", ready));
+    const card = (...args) =>
+      execFileSync(
+        python,
+        ["-W", "ignore", path.join(__dirname, "card.py"), ...args],
+        {
+          encoding: "utf8",
+          env: { ...process.env, PYTHONPATH: ROOT },
+        },
+      );
+    card("authority", keys, `http://127.0.0.1:${lists.address().port}/`);
     const env = {
       ...process.env,
+      Signing__PersonalRootsPath: path.join(keys, "people.pem"),
       ConnectionStrings__Main: `Host=127.0.0.1;Port=${port(db, "5432")};Database=postgres;Username=postgres;Password=${databasePassword}`,
       Storage__Endpoint: storeUrl,
       Storage__AccessKey: "tracecase",
@@ -162,7 +183,15 @@ exports.start = async () => {
     /** For states a test cannot reach in a reasonable time. */
     const sql = (query) =>
       docker("exec", db, "psql", "-U", "postgres", "-Atc", query);
-    return { origin, admin, stop, keys, sql };
+    return {
+      origin,
+      admin,
+      stop,
+      keys,
+      sql,
+      card,
+      time: "http://127.0.0.1:" + time,
+    };
   } catch (error) {
     stop();
     throw error;

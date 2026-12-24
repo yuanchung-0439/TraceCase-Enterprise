@@ -7,6 +7,7 @@ using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Editing;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Notices;
 using TraceCase.Core.Signing;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -26,9 +27,10 @@ public interface IApprovalOutcome
     Task Close(Approval approval, Version version);
 }
 
-public sealed record PublishTerms(DateOnly? EffectiveOn = null);
+/// <summary>Signers are the people who sign the PDF themselves, in this order. Only for document types that ask for it.</summary>
+public sealed record PublishTerms(DateOnly? EffectiveOn = null, Guid[]? Signers = null);
 
-public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, Publishing publishing, CheckOutService checkOuts, OrganizationCalendar calendar) : IApprovalOutcome
+public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, Roots roots, PersonCertificates cards, Notifier notices, Publishing publishing, CheckOutService checkOuts, OrganizationCalendar calendar) : IApprovalOutcome
 {
     /// <summary>How terms are read and stored, for every kind.</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(allowIntegerValues: false) } };
@@ -44,8 +46,19 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
             throw new Fault("not_latest", "這份文件已有較新的版本，請送審最新版。", 422);
         var chosen = Read(terms, new PublishTerms());
         if (chosen.EffectiveOn < calendar.Today) throw new Fault("bad_terms", "生效日不可早於今天。", 422);
+        var level = await db.DocumentTypes.Where(t => t.Id == document.TypeId).Select(t => (SignatureLevel?)t.Signature).SingleOrDefaultAsync();
+        approval.CompanySignature = level == SignatureLevel.S2;
+        if (level == SignatureLevel.S3)
+        {
+            Publishing.DemandPrintable(document.Name);
+            if (!roots.Personal) throw new Fault("signing_off", "這類文件需要個人憑證簽章，但平台還沒有設定發行機構。請洽平台管理員。", 422);
+            var signers = chosen.Signers ?? [];
+            if (signers.Length is < 1 or > 5 || signers.Distinct().Count() != signers.Length || await cards.Able().CountAsync(p => signers.Contains(p.Id)) != signers.Length)
+                throw new Fault("bad_signers", "請依順序選擇 1 到 5 位簽章人。每個人只能選一次，而且要有登記過、還在有效期間的個人憑證。", 422);
+            approval.Signatures.AddRange(signers.Select((person, i) => new PersonalSignature { Order = i + 1, PersonId = person }));
+        }
+        else chosen = chosen with { Signers = null };
         approval.Terms = JsonSerializer.SerializeToDocument(chosen, Json);
-        approval.CompanySignature = await db.DocumentTypes.AnyAsync(t => t.Id == document.TypeId && t.Signature == SignatureLevel.S2);
         if (approval.CompanySignature)
         {
             Publishing.DemandPrintable(document.Name);
@@ -72,6 +85,11 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
         if (approval.CompanySignature && approval.Rendition!.SignedAt is null)
         {
             jobs.Add(JobKind.Seal, version.Id, approval.Id);
+            return ApprovalState.Signing;
+        }
+        if (approval.NextSigner is { } next)
+        {
+            notices.Tell(next.PersonId, NoticeKind.YourTurn, approval.Id);
             return ApprovalState.Signing;
         }
         Lifecycle.Move(version, Stage.Approved);

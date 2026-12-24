@@ -4,8 +4,8 @@ using TraceCase.Core.Directory;
 
 namespace TraceCase.Core.Documents;
 
-/// <summary>S1 is an approval on the platform. S2 adds the company's signature to a PDF.</summary>
-public enum SignatureLevel { S1 = 1, S2 }
+/// <summary>S1 is an approval on the platform. S2 adds the company's signature to a PDF. For S3 named people sign the PDF with their own cards.</summary>
+public enum SignatureLevel { S1 = 1, S2, S3 }
 
 /// <summary>Which day the time to keep a document counts from.</summary>
 public enum RetentionStart { Retired, Effective }

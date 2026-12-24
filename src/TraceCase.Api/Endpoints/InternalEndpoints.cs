@@ -56,12 +56,12 @@ static class InternalEndpoints
             var scan = job.Kind == JobKind.Preview ? job.Version.Findings?.Deserialize<InspectResult>(Contract.Json) : null;
             var ticket = new JobTicket(job.Id, Name(job.Kind), Contract.Schema, job.Lease!.Value,
                 new($"/internal/jobs/{job.Id}/input", job.Version.Sha256!, job.Version.Size, job.Version.Document.Name), policy.ForEngine(),
-                scan is null ? null : scan with { Level = job.Version.Level!.Value }, null, null, null);
+                scan is null ? null : scan with { Level = job.Version.Level!.Value }, null, null, null, null);
             if (job.ApprovalId is null) return Results.Json(ticket, Contract.Json);
             try { return Results.Json(await seals.Ticket(job, ticket), Contract.Json); }
-            catch (Exception e) when (e is IOException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
+            catch (Exception e) when (e is IOException or InvalidOperationException or CryptographicException or HttpRequestException or Amazon.Runtime.AmazonServiceException)
             {
-                // The certificate files cannot be read right now. Not the document's fault, so the case waits.
+                // The certificate files or the lists of revoked certificates cannot be read right now. Not the document's fault, so the case waits.
                 log.LogError(e, "Cannot prepare job {Job}", job.Id);
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<InspectionOutcome>().Fail(job.Id, job.Lease!.Value, InspectionOutcome.Outage, true);
@@ -82,6 +82,8 @@ static class InternalEndpoints
                 JobKind.Preview => outcome.Previewed(id, lease, await Result<PreviewResult>()),
                 JobKind.Render => seals.Rendered(id, lease, await Result<RenderResult>()),
                 JobKind.Seal => seals.SealPrepared(id, lease, await Result<SealResult>()),
+                JobKind.VerifyPersonal => seals.SignedByPerson(id, lease, await Result<PersonalResult>()),
+                JobKind.Extend => seals.ExtendPrepared(id, lease, await Result<SealResult>()),
                 JobKind.Verify => seals.Verified(id, lease, await Result<VerifyResult>()),
                 _ => outcome.Apply(id, lease, await Result<InspectResult>()),
             });
@@ -130,7 +132,7 @@ static class InternalEndpoints
         });
     }
 
-    static readonly JobKind[] Kinds = [JobKind.Inspect, JobKind.Preview, JobKind.Render, JobKind.Seal, JobKind.Verify];
+    static readonly JobKind[] Kinds = [JobKind.Inspect, JobKind.Preview, JobKind.Render, JobKind.Seal, JobKind.Verify, JobKind.VerifyPersonal, JobKind.Extend];
     static string Name(JobKind kind) => kind.ToString().ToLowerInvariant();
 
     static Fault BadPart(int status) => new("bad_part", "預覽頁需為 8 MB 以內的 JSON，編號 1 到 100。", status);

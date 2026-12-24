@@ -86,7 +86,7 @@ class Isolation(unittest.TestCase):
 class Contract(unittest.TestCase):
     def test_examples_match_the_schema(self):
         files = sorted((CONTRACTS / "examples").glob("*.json"))
-        self.assertEqual(13, len(files))
+        self.assertEqual(17, len(files))
         for file in files:
             kind = "-".join(file.stem.split("-")[:2])
             kind = "claim" if kind.startswith("claim") else kind

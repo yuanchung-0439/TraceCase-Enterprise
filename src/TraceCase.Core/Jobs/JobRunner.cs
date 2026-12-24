@@ -25,7 +25,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
     public async Task<bool> RunOne(CancellationToken stop)
     {
         if (await outcome.CloseAbandoned()) return true;
-        if (await jobs.Claim([JobKind.Finalize, JobKind.Release, JobKind.Sign, JobKind.Relocate, JobKind.Destroy], TimeSpan.Zero, stop) is not { } claimed) return false;
+        if (await jobs.Claim([JobKind.Finalize, JobKind.Release, JobKind.Sign, JobKind.Relocate, JobKind.Destroy, JobKind.Stamp], TimeSpan.Zero, stop) is not { } claimed) return false;
         request.Id = "job:" + claimed.Id;
         var lease = claimed.Lease!.Value;
         using var lost = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -34,6 +34,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
         {
             var version = (await jobs.Check(claimed.Id, lease)).Version;
             if (claimed.Kind == JobKind.Sign) await seals.Sign(claimed.Id, lease, lost.Token);
+            else if (claimed.Kind == JobKind.Stamp) await seals.Stamp(claimed.Id, lease, lost.Token);
             else if (claimed.Kind == JobKind.Relocate) await relocation.Run(claimed.Id, lease, lost.Token);
             else if (claimed.Kind == JobKind.Destroy) await destruction.Run(claimed.Id, lease, lost.Token);
             else if (claimed.Kind == JobKind.Finalize)
@@ -123,6 +124,7 @@ public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<Internal
         Every<JobRunner>(TimeSpan.FromHours(1), r => r.CleanUp(), stop),
         Every<Overdue>(TimeSpan.FromMinutes(1), o => o.Run(stop), stop),
         Every<Publishing>(TimeSpan.FromMinutes(1), p => p.TakeEffect(stop), stop),
+        Every<LongTerm>(TimeSpan.FromMinutes(1), l => l.Plan(stop), stop),
         Every<EditingService>(TimeSpan.FromSeconds(15), e => e.Tidy(stop), stop),
         Every<CommentService>(TimeSpan.FromMinutes(1), c => c.Remind(stop), stop),
         Every<Reviews>(TimeSpan.FromHours(1), r => r.Remind(stop), stop),

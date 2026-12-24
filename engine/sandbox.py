@@ -37,9 +37,15 @@ if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS + 1))
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
-    from . import render, seal, verify
+    from . import extend, render, seal, verify
 
     kind, folder = sys.argv[1:]
-    work = dict(render=render.run, seal=seal.run, verify=verify.run)[kind]
+    work = dict(
+        render=render.run,
+        seal=seal.run,
+        verify=verify.run,
+        verifypersonal=verify.personal,
+        extend=extend.run,
+    )[kind]
     result = work(json.load(sys.stdin), Path(folder, "in"), Path(folder, "out"))
     print(json.dumps(result))

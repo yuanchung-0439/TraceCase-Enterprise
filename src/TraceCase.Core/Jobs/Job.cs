@@ -1,7 +1,7 @@
 namespace TraceCase.Core.Jobs;
 
-/// <summary>Finalize, Release, Relocate and Destroy move bytes and Sign uses the key, so they run here. The others read content and run in the Python engine.</summary>
-public enum JobKind { Finalize, Inspect, Release, Preview, Render, Seal, Sign, Verify, Relocate, Destroy }
+/// <summary>Finalize, Release, Relocate and Destroy move bytes, Sign uses the key and Stamp the network, so they run here. The others read content and run in the Python engine.</summary>
+public enum JobKind { Finalize, Inspect, Release, Preview, Render, Seal, Sign, Verify, Relocate, Destroy, VerifyPersonal, Extend, Stamp }
 
 public enum JobState { Waiting, Running, Done, Failed }
 

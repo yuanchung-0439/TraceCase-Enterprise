@@ -125,7 +125,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     public IQueryable<Approval> Cases(Guid personId)
     {
         var deciding = Deciding(personId);
-        return db.Approvals.Where(a => a.RequesterId == personId || deciding.Any(d => d.Id == a.Id)
+        return db.Approvals.Where(a => a.RequesterId == personId || deciding.Any(d => d.Id == a.Id) || a.Signatures.Any(s => s.PersonId == personId)
             || a.Steps.Any(s => s.Seats.Any(x => x.PersonId == personId || x.Decisions.Any(d => d.PersonId == personId)))
             || db.People.Any(p => p.Id == personId && ((p.Duties & Duty.Records) != 0 || a.State == ApprovalState.Failed && (p.Duties & Duty.PlatformAdmin) != 0)));
     }
@@ -140,7 +140,12 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     }
 
     /// <summary>Deciding whether a document may be destroyed is no reason to read it.</summary>
-    IQueryable<Approval> Reading(Guid personId) => Deciding(personId).Where(a => a.Kind != ApprovalKind.Destroy);
+    IQueryable<Approval> Reading(Guid personId) => Deciding(personId).Where(a => a.Kind != ApprovalKind.Destroy).Concat(Signing(personId));
+
+    /// <summary>Cases where this person is the next to sign the PDF with their own card.</summary>
+    public IQueryable<Approval> Signing(Guid personId) =>
+        db.Approvals.Where(a => a.State == ApprovalState.Signing && db.People.Any(p => p.Id == personId && p.Active)
+            && a.Signatures.Any(s => s.PersonId == personId && s.SignedAt == null && !a.Signatures.Any(x => x.SignedAt == null && x.Order < s.Order)));
 
     /// <summary>For ending a document that is archived or in the bin. Only a manager of its place may ask.</summary>
     public async Task<Document> DemandEnding(Guid personId, Guid documentId)

@@ -9,6 +9,7 @@ public static class ApprovalProblem
         "dependency_unavailable" => "平台暫時連不上需要的服務。",
         "check_failed" => "簽章沒有通過驗證。",
         "approved_changed" or "prepared_changed" or "integrity" => "檔案內容和核准時不一致。",
+        "signer_left" => "下一位簽章人的帳號已停用。請結束案件，再由申請人改選簽章人後重新送審。",
         "certificate_expired" => "公司憑證不在有效期間內。",
         "timestamp_refused" => "時間戳服務拒絕了要求，或回覆無法使用。",
         "signature_too_large" => "公司憑證太大，放不進簽章欄位。",

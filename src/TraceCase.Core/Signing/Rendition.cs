@@ -24,6 +24,12 @@ public sealed class Rendition
     public string? CertificateThumbprint { get; set; }
     /// <summary>The trusted time. Set only after the independent check, so it also says that the file may be used.</summary>
     public DateTimeOffset? SignedAt { get; set; }
+    /// <summary>The signed file with what proves it after the certificate has expired. Used once LongTermAt is set. The first one stays.</summary>
+    public string? ExtendedKey { get; set; }
+    public string? ExtendedSha256 { get; set; }
+    public long ExtendedSize { get; set; }
+    public DateTimeOffset? LongTermAt { get; set; }
+    public DateTimeOffset? TriedAt { get; set; }
 
     public string Key(string name) => $"{Folder}/{name}";
 }

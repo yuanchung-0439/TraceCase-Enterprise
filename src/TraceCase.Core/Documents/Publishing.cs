@@ -25,7 +25,7 @@ public sealed class Publishing(TraceDb db, AccessPolicy access, AuditLog audit, 
     public async Task TakeEffect(CancellationToken stop = default)
     {
         var today = calendar.Today;
-        var due = await db.Versions.Where(v => v.Stage == Stage.Approved && v.EffectiveOn <= today).Select(v => v.DocumentId).Distinct().Take(200).ToListAsync(stop);
+        var due = await db.Versions.Where(v => v.Stage == Stage.Approved && v.EffectiveOn <= today).Select(v => v.DocumentId).Distinct().Order().Take(200).ToListAsync(stop);
         foreach (var id in due)
         {
             db.ChangeTracker.Clear();

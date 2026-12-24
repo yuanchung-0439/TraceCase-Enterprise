@@ -14,6 +14,7 @@ from .errors import Unavailable
 from .policy import Policy
 
 BEAT = 30
+SIGNING = ("render", "seal", "verify", "verifypersonal", "extend")
 log = logging.getLogger("engine")
 
 
@@ -162,8 +163,10 @@ def signing_job(client, job, path):
         args["stamp"] = job["stamp"]
         files["rendition"] = fetch(client, job, job["input"])
     else:
-        args["roots"] = job["roots"]
+        args.update(roots=job["roots"], crls=job["crls"])
         files["signed"] = fetch(client, job, job["input"])
+        if job["previous"]:
+            files["previous"] = fetch(client, job, job["previous"])
     result, made = sandbox.run(job["kind"], args, files)
     for name, body in made.items():
         call(client, "PUT", f"{path}/output/{name}", job["lease"], content=body)
@@ -196,7 +199,7 @@ def run_one(client, kinds, wait=20):
         policy = Policy(**job["policy"])
         if job["kind"] == "preview":
             result = preview_job(client, job, policy, path)
-        elif job["kind"] in ("render", "seal", "verify"):
+        elif job["kind"] in SIGNING:
             result = signing_job(client, job, path)
         else:
             result = inspect_job(client, job, policy)
@@ -230,7 +233,7 @@ def run_one(client, kinds, wait=20):
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    kinds = os.getenv("TRACECASE_ENGINE_KINDS", "inspect,preview,render,seal,verify").split(",")
+    kinds = os.getenv("TRACECASE_ENGINE_KINDS", ",".join(("inspect", "preview", *SIGNING))).split(",")
     stopping = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stopping.set())

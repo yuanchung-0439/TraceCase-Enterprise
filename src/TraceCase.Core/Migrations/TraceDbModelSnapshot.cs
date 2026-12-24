@@ -2050,6 +2050,109 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("external_links", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Signing.PersonCertificate", b =>
+                {
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset>("NotAfter")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("not_after");
+
+                    b.Property<byte[]>("Raw")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("raw");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subject");
+
+                    b.Property<string>("Thumbprint")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("thumbprint");
+
+                    b.HasKey("PersonId")
+                        .HasName("pk_person_certificates");
+
+                    b.HasIndex("Thumbprint")
+                        .IsUnique()
+                        .HasDatabaseName("ix_person_certificates_thumbprint");
+
+                    b.ToTable("person_certificates", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Signing.PersonalSignature", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<string>("CheckKey")
+                        .HasColumnType("text")
+                        .HasColumnName("check_key");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer")
+                        .HasColumnName("order");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<string>("Problem")
+                        .HasColumnType("text")
+                        .HasColumnName("problem");
+
+                    b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("Sha256")
+                        .HasColumnType("text")
+                        .HasColumnName("sha256");
+
+                    b.Property<DateTimeOffset?>("SignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signed_at");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<string>("Thumbprint")
+                        .HasColumnType("text")
+                        .HasColumnName("thumbprint");
+
+                    b.Property<bool>("TimeStamped")
+                        .HasColumnType("boolean")
+                        .HasColumnName("time_stamped");
+
+                    b.HasKey("Id")
+                        .HasName("pk_personal_signatures");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_personal_signatures_person_id");
+
+                    b.HasIndex("ApprovalId", "Order")
+                        .IsUnique()
+                        .HasDatabaseName("ix_personal_signatures_approval_id_order");
+
+                    b.ToTable("personal_signatures", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Signing.Rendition", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2069,10 +2172,26 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("changes");
 
+                    b.Property<string>("ExtendedKey")
+                        .HasColumnType("text")
+                        .HasColumnName("extended_key");
+
+                    b.Property<string>("ExtendedSha256")
+                        .HasColumnType("text")
+                        .HasColumnName("extended_sha256");
+
+                    b.Property<long>("ExtendedSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("extended_size");
+
                     b.Property<string>("Folder")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("folder");
+
+                    b.Property<DateTimeOffset?>("LongTermAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("long_term_at");
 
                     b.Property<int>("Pages")
                         .HasColumnType("integer")
@@ -2119,6 +2238,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("size");
 
+                    b.Property<DateTimeOffset?>("TriedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tried_at");
+
                     b.Property<Guid>("VersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("version_id");
@@ -2129,6 +2252,10 @@ namespace TraceCase.Core.Migrations
                     b.HasIndex("ApprovalId")
                         .IsUnique()
                         .HasDatabaseName("ix_renditions_approval_id");
+
+                    b.HasIndex("TriedAt")
+                        .HasDatabaseName("ix_renditions_tried_at")
+                        .HasFilter("signed_at is not null and long_term_at is null");
 
                     b.HasIndex("VersionId")
                         .HasDatabaseName("ix_renditions_version_id");
@@ -2721,6 +2848,33 @@ namespace TraceCase.Core.Migrations
                     b.Navigation("Version");
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Signing.PersonCertificate", b =>
+                {
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithOne()
+                        .HasForeignKey("TraceCase.Core.Signing.PersonCertificate", "PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_person_certificates_people_person_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Signing.PersonalSignature", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithMany("Signatures")
+                        .HasForeignKey("ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_personal_signatures_approvals_approval_id");
+
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_personal_signatures_people_person_id");
+                });
+
             modelBuilder.Entity("TraceCase.Core.Signing.Rendition", b =>
                 {
                     b.HasOne("TraceCase.Core.Approvals.Approval", null)
@@ -2772,6 +2926,8 @@ namespace TraceCase.Core.Migrations
             modelBuilder.Entity("TraceCase.Core.Approvals.Approval", b =>
                 {
                     b.Navigation("Rendition");
+
+                    b.Navigation("Signatures");
 
                     b.Navigation("Steps");
                 });

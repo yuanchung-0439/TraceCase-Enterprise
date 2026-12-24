@@ -134,7 +134,8 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (approval.State != ApprovalState.Failed) throw Closed();
         var next = approval.Kind == ApprovalKind.LowerLevel ? JobKind.Relocate : approval.Kind == ApprovalKind.Destroy ? JobKind.Destroy : approval.Rendition is null ? JobKind.Render : JobKind.Seal;
         (approval.State, approval.Problem, approval.StuckAt) = (next == JobKind.Render ? ApprovalState.Preparing : ApprovalState.Signing, null, null);
-        jobs.Add(next, version.Id, approval.Id);
+        // People who sign themselves simply go on. There is no work of the platform to repeat.
+        if (next != JobKind.Seal || approval.CompanySignature) jobs.Add(next, version.Id, approval.Id);
         Log(actor, "retry", approval, version);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -186,7 +187,8 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         await tx.CommitAsync();
     }
 
-    static bool CanWithdraw(Approval approval) => approval.State is ApprovalState.Preparing or ApprovalState.Open or ApprovalState.Failed;
+    /// <summary>While the platform itself works there is nothing to stop. Waiting for a person is different.</summary>
+    static bool CanWithdraw(Approval approval) => approval.State is ApprovalState.Preparing or ApprovalState.Open or ApprovalState.Failed || approval is { State: ApprovalState.Signing, NextSigner: not null };
 
     public async Task Transfer(Guid actor, Guid id, Guid to, string comment)
     {
@@ -234,6 +236,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     {
         List<string> actions = [];
         if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.AddRange(["retry", "close"]);
+        if (approval.State == ApprovalState.Signing && approval.NextSigner is { CheckKey: null } next && next.PersonId == actor.Id) actions.AddRange(["sign", "decline"]);
         if (approval.RequesterId == actor.Id) return CanWithdraw(approval) ? ["withdraw", .. actions] : await HasLink(approval) ? ["link", .. actions] : actions;
         if (approval.State == ApprovalState.Open && await Waiting(actor.Id, approval) is not null) actions.AddRange(["approve", "return", "transfer", "add"]);
         if (actor.Duties.HasFlag(Duty.Records) && approval.Steps.Any(s => s.Seats.Any(x => CanReassign(approval, s, x)))) actions.Add("reassign");
@@ -255,9 +258,9 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     }
 
     internal static IQueryable<Approval> Whole(IQueryable<Approval> approvals) =>
-        approvals.Include(a => a.Rendition).Include(a => a.Steps.OrderBy(s => s.Order)).ThenInclude(s => s.Seats).ThenInclude(s => s.Decisions).AsSplitQuery();
+        approvals.Include(a => a.Rendition).Include(a => a.Signatures.OrderBy(s => s.Order)).Include(a => a.Steps.OrderBy(s => s.Order)).ThenInclude(s => s.Seats).ThenInclude(s => s.Decisions).AsSplitQuery();
 
-    async Task<(Approval, Version)> Load(Guid actor, Guid id)
+    internal async Task<(Approval, Version)> Load(Guid actor, Guid id)
     {
         await Lock(await db.Approvals.Where(a => a.Id == id).Select(a => (Guid?)a.DocumentId).SingleOrDefaultAsync());
         await db.Database.ExecuteSqlAsync($"select 1 from approvals where id = {id} for update");
@@ -346,7 +349,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         foreach (var person in people.Union(standIns)) notices.Tell(person, NoticeKind.YourTurn, approval.Id);
     }
 
-    async Task Close(Approval approval, Version version, ApprovalState state)
+    internal async Task Close(Approval approval, Version version, ApprovalState state)
     {
         await Outcome(approval.Kind).Close(approval, version);
         (approval.State, approval.DueAt, approval.ClosedAt) = (state, null, calendar.Now);
@@ -356,6 +359,6 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     async Task<bool> HasLink(Approval approval) => approval is { Kind: ApprovalKind.External, State: ApprovalState.Done }
         && await db.ExternalLinks.AnyAsync(l => l.ApprovalId == approval.Id && l.RevokedAt == null && l.ExpiresAt > calendar.Now && l.Downloads < l.MaxDownloads);
 
-    void Log(Guid? actor, string action, Approval approval, Version version, object? detail = null) =>
+    internal void Log(Guid? actor, string action, Approval approval, Version version, object? detail = null) =>
         audit.Append(new(actor, "approval." + action, "ok", version.Document.SpaceId, version.DocumentId, version.Id, new { approval = approval.Id, detail }));
 }

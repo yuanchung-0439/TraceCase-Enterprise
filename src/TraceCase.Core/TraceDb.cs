@@ -54,6 +54,8 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<ExternalLink> ExternalLinks => Set<ExternalLink>();
     public DbSet<DownloadPass> DownloadPasses => Set<DownloadPass>();
     public DbSet<Rendition> Renditions => Set<Rendition>();
+    public DbSet<PersonCertificate> PersonCertificates => Set<PersonCertificate>();
+    public DbSet<PersonalSignature> PersonalSignatures => Set<PersonalSignature>();
     public DbSet<Route> Routes => Set<Route>();
     public DbSet<Notice> Notices => Set<Notice>();
     public DbSet<Delegation> Delegations => Set<Delegation>();
@@ -272,11 +274,26 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         model.Entity<Rendition>(e =>
         {
             e.HasIndex(x => x.VersionId);
+            e.HasIndex(x => x.TriedAt).HasFilter("signed_at is not null and long_term_at is null");
             e.HasOne<Approval>().WithOne(x => x.Rendition).HasForeignKey<Rendition>(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
         });
+        model.Entity<PersonCertificate>(e =>
+        {
+            e.HasKey(x => x.PersonId);
+            e.HasIndex(x => x.Thumbprint).IsUnique();
+            e.HasOne<Person>().WithOne().HasForeignKey<PersonCertificate>(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<PersonalSignature>(e =>
+        {
+            e.HasIndex(x => new { x.ApprovalId, x.Order }).IsUnique();
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
         model.Entity<Approval>(e =>
         {
+            e.HasMany(x => x.Signatures).WithOne().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.NextSigner);
             e.Property(x => x.Number).UseIdentityAlwaysColumn();
             e.HasIndex(x => x.DocumentId);
             e.HasIndex(x => new { x.RequesterId, x.Id });

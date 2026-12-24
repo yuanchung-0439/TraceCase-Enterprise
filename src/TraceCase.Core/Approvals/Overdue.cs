@@ -8,7 +8,7 @@ namespace TraceCase.Core.Approvals;
 /// Reminds signers, then their managers, and reports cases nobody can finish. What was sent is stored on the case,
 /// so running late, twice or on two servers changes nothing.
 /// </summary>
-public sealed class Overdue(TraceDb db, RouteResolver routes, Notifier notices, OrganizationCalendar calendar)
+public sealed class Overdue(TraceDb db, RouteResolver routes, ApprovalService approvals, Notifier notices, OrganizationCalendar calendar)
 {
     public async Task Run(CancellationToken stop = default)
     {
@@ -18,6 +18,23 @@ public sealed class Overdue(TraceDb db, RouteResolver routes, Notifier notices, 
                     || a.StuckAt == null && a.Steps.Any(s => s.Order == a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && db.People.Any(p => p.Id == x.PersonId && !p.Active)))))
             .OrderBy(a => a.DueAt).Select(a => a.Id).Take(200).ToListAsync(stop);
         foreach (var id in ids) await Visit(id, stop);
+        var left = await db.Approvals.Where(a => a.State == ApprovalState.Signing
+                && a.Signatures.Any(s => s.SignedAt == null && !a.Signatures.Any(x => x.SignedAt == null && x.Order < s.Order) && db.People.Any(p => p.Id == s.PersonId && !p.Active)))
+            .OrderBy(a => a.Id).Select(a => new { a.Id, a.VersionId }).Take(200).ToListAsync(stop);
+        foreach (var gone in left) await SignerLeft(gone.Id, gone.VersionId, stop);
+    }
+
+    /// <summary>Nobody else can use that person's card, so an administrator has to end the case.</summary>
+    async Task SignerLeft(Guid id, Guid versionId, CancellationToken stop)
+    {
+        db.ChangeTracker.Clear();
+        await using var tx = await db.Database.BeginTransactionAsync(stop);
+        await db.Database.ExecuteSqlAsync($"select 1 from documents where id = (select document_id from approvals where id = {id}) for update", stop);
+        var version = await db.Versions.Include(v => v.Document).SingleAsync(v => v.Id == versionId, stop);
+        if (await approvals.Working(id, ApprovalState.Signing) is { NextSigner: { } next } approval && !await db.People.AnyAsync(p => p.Id == next.PersonId && p.Active, stop))
+            await approvals.Fail(approval, version, "signer_left");
+        await db.SaveChangesAsync(stop);
+        await tx.CommitAsync(stop);
     }
 
     async Task Visit(Guid id, CancellationToken stop)
