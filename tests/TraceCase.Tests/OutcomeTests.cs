@@ -45,7 +45,8 @@ public class OutcomeTests(Fixture fixture) : PipelineTest(fixture)
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Bytes)), v.Sha256);
         await using (var stored = await Fixture.Objects.Open(Zone.L3, v.ObjectKey!)) Assert.Equal(SHA256.HashData(Bytes), await SHA256.HashDataAsync(stored));
         Assert.False(await Exists(Zone.Q, quarantined, Fixture));
-        Assert.Equal("preview", (await Claim(engine))!.Kind);
+        var preview = (await Claim(engine))!;
+        Assert.Equal(("preview", Level.L3), (preview.Kind, preview.Scan!.Level)); // Masked like L3, although inspection found L2.
         await using var db = Db();
         Assert.Equal(["version.upload", "version.inspect", "version.release"], await db.AuditEvents.Where(e => e.VersionId == id).OrderBy(e => e.Id).Select(e => e.Action).ToListAsync());
     }

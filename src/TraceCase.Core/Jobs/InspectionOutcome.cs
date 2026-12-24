@@ -144,7 +144,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
             job.State = JobState.Failed;
             if (job.Kind == JobKind.Preview)
             {
-                job.Version.PreviewNotice = "render_failed";
+                job.Version.PreviewNotice = "無法產生預覽，請下載原檔查看。";
                 return;
             }
             job.Version.Level ??= LevelRules.Final(job.Version.Chosen, Level.L4, Previous(job.Version));

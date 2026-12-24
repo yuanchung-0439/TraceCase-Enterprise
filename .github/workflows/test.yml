@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt
+      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt jsonschema==4.26.0
       - run: sudo apt-get update && sudo apt-get install -y file tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra
       - run: python -m unittest discover -s tests
         env:

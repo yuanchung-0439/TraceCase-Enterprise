@@ -48,9 +48,11 @@ static class InternalEndpoints
             if (await queue.Claim(kinds, TimeSpan.FromSeconds(request.Wait), http.RequestAborted) is not { } claimed) return Results.NoContent();
             var job = await queue.Check(claimed.Id, claimed.Lease!.Value);
             var policy = http.RequestServices.GetRequiredService<Policy>();
+            // A preview follows the final level, which may be higher than what inspection found.
+            var scan = job.Kind == JobKind.Preview ? job.Version.Findings?.Deserialize<InspectResult>(Contract.Json) : null;
             return Results.Json(new JobTicket(job.Id, job.Kind.ToString().ToLowerInvariant(), Contract.Schema, job.Lease!.Value,
                 new($"/internal/jobs/{job.Id}/input", job.Version.Sha256!, job.Version.Size, job.Version.Document.Name), policy.ForEngine(),
-                job.Kind == JobKind.Preview ? job.Version.Findings?.Deserialize<InspectResult>(Contract.Json) : null), Contract.Json);
+                scan is null ? null : scan with { Level = job.Version.Level!.Value }), Contract.Json);
         });
         jobs.MapPost("/{id:guid}/beat", async (Guid id, HttpContext http, JobQueue queue) =>
         {

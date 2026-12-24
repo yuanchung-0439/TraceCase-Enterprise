@@ -13,6 +13,9 @@ from zipfile import ZipFile
 
 from .screen import PATTERNS, instruction, normalize
 
+# The exit code for content that is not what the file extension claims.
+MISMATCH = 3
+
 
 def pages(payload, ext):
     from . import media
@@ -297,8 +300,14 @@ def inspect(
                         method="文字超出深度檢測範圍，需人工檢查",
                     )
         return data
-    except (ValueError, subprocess.SubprocessError, OSError):
-        return dict(level="未判定", fields={}, method="檢測失敗", rule="dlp-3")
+    except (ValueError, subprocess.SubprocessError, OSError) as error:
+        return dict(
+            level="未判定",
+            fields={},
+            method="檢測失敗",
+            rule="dlp-3",
+            mismatch=getattr(error, "returncode", None) == MISMATCH,
+        )
 
 
 if __name__ == "__main__":
@@ -316,7 +325,10 @@ if __name__ == "__main__":
         "page": office.render,
     }[sys.argv[2]]
     body = sys.stdin.buffer.read()
-    mime = identify(body, sys.argv[1])
+    try:
+        mime = identify(body, sys.argv[1])
+    except ValueError:
+        sys.exit(MISMATCH)
     result = (
         run(body, sys.argv[1], int(sys.argv[3]))
         if run is office.render
