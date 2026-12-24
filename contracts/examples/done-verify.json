@@ -1,0 +1,10 @@
+{
+  "result": {
+    "valid": true,
+    "trusted": true,
+    "wholeFile": true,
+    "timestamp": "2026-12-24T07:07:12+00:00",
+    "signer": "示範股份有限公司",
+    "earlierSignaturesValid": true
+  }
+}

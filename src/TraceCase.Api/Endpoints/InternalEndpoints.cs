@@ -52,7 +52,7 @@ static class InternalEndpoints
             var scan = job.Kind == JobKind.Preview ? job.Version.Findings?.Deserialize<InspectResult>(Contract.Json) : null;
             return Results.Json(new JobTicket(job.Id, job.Kind.ToString().ToLowerInvariant(), Contract.Schema, job.Lease!.Value,
                 new($"/internal/jobs/{job.Id}/input", job.Version.Sha256!, job.Version.Size, job.Version.Document.Name), policy.ForEngine(),
-                scan is null ? null : scan with { Level = job.Version.Level!.Value }), Contract.Json);
+                scan is null ? null : scan with { Level = job.Version.Level!.Value }, null, null, null), Contract.Json);
         });
         jobs.MapPost("/{id:guid}/beat", async (Guid id, HttpContext http, JobQueue queue) =>
         {

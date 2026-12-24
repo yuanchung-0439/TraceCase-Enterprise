@@ -14,13 +14,16 @@ public class ContractTests
     public void Every_example_round_trips_strictly()
     {
         var files = Directory.GetFiles(Folder(), "*.json");
-        Assert.Equal(7, files.Length);
+        Assert.Equal(13, files.Length);
         foreach (var file in files)
         {
             var type = Path.GetFileNameWithoutExtension(file) switch
             {
                 "fail" => typeof(FailReport),
                 "done-preview" => typeof(DoneReport<PreviewResult>),
+                "done-render" => typeof(DoneReport<RenderResult>),
+                "done-seal" => typeof(DoneReport<SealResult>),
+                "done-verify" => typeof(DoneReport<VerifyResult>),
                 var n when n.StartsWith("done-inspect") => typeof(DoneReport<InspectResult>),
                 _ => typeof(JobTicket),
             };

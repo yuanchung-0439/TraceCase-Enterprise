@@ -5,20 +5,31 @@ using TraceCase.Core.Documents;
 namespace TraceCase.Core.Jobs;
 
 /// <summary>What the Python engine receives and reports. Described for both sides in contracts/job.schema.json.</summary>
-public sealed record JobTicket(Guid Id, string Kind, int Schema, Guid Lease, JobInput Input, EnginePolicy Policy, InspectResult? Scan);
+public sealed record JobTicket(Guid Id, string Kind, int Schema, Guid Lease, JobInput Input, EnginePolicy Policy, InspectResult? Scan,
+    JobInput? Previous, Stamp? Stamp, string[]? Roots);
 public sealed record JobInput(string Url, string Sha256, long Size, string Name);
 public sealed record EnginePolicy(int Revision, string[] Terms, double Threshold, Level Hold, string PublicPrefix);
 
 /// <summary>Verdict is ok, opaque (nobody could read it) or blocked.</summary>
 public sealed record InspectResult(string Verdict, Level Level, Dictionary<string, int> Fields, string Method, string Antivirus, bool DisplayOnly, string? DisplayDigest, string? Reason);
 public sealed record PreviewResult(int Pages, string? Notice);
+
+/// <summary>What the approval page shows. Row times are already in the organization's time zone.</summary>
+public sealed record Stamp(string Title, string Number, int Version, string SourceSha256, string Signer, StampRow[] Rows, string? Notice);
+public sealed record StampRow(string Step, string Person, string At);
+
+/// <summary>Notice says why there is no final PDF. Changes is null when no earlier version is in force.</summary>
+public sealed record RenderResult(int Pages, int Signatures, int? Changes, string? Notice);
+/// <summary>The reserved space runs from Before up to After, including its angle brackets.</summary>
+public sealed record SealResult(int Before, int After, int Length);
+public sealed record VerifyResult(bool Valid, bool Trusted, bool WholeFile, DateTimeOffset? Timestamp, string? Signer, bool EarlierSignaturesValid);
 public sealed record DoneReport<T>(T Result);
 public sealed record FailReport(string Code, bool Retry);
 public sealed record ClaimRequest(string[] Kinds, int Wait);
 
 public static class Contract
 {
-    public const int Schema = 1;
+    public const int Schema = 2;
 
     /// <summary>Unknown or missing fields are errors, so the two sides cannot drift apart quietly.</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
