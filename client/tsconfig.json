@@ -1,5 +1,13 @@
 {
-  "extends": "../studio/tsconfig.json",
-  "compilerOptions": { "noUnusedLocals": true },
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "jsx": "react-jsx",
+    "moduleResolution": "Bundler",
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true
+  },
   "include": ["**/*.tsx", "**/*.ts"]
 }

@@ -17,3 +17,13 @@ guard/*
 !ops/
 ops/*
 !ops/office_preview.py
+!src/
+!client/
+!deploy/
+!package.json
+!package-lock.json
+!global.json
+!Directory.Build.props
+**/bin/
+**/obj/
+src/TraceCase.Api/wwwroot/assets/

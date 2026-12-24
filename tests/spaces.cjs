@@ -174,7 +174,7 @@ if (shots) mkdirSync(shots, { recursive: true });
       await guard.getByLabel("查核說明").fill("已向上傳者確認來源");
       await shot(guard, "9-review");
       await guard.getByRole("button", { name: /^放行/ }).click();
-      await guard.getByText("目前沒有等待查核的檔案。").waitFor();
+      await row(guard, "空調配置.dwg").waitFor({ state: "detached" });
       await guard.getByRole("link", { name: "稽核", exact: true }).click();
       await row(guard, "空調配置.dwg").getByText("人工查核").waitFor();
       await shot(guard, "9-audit");

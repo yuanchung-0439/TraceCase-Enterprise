@@ -117,22 +117,30 @@ exports.start = async () => {
 /** A signed-in HTTP client, for preparing data without the browser. */
 exports.client = async (origin, login, password) => {
   let cookie = "";
-  const call = async (method, url, body, revision) => {
+  const send = async (method, url, body, headers) => {
     const r = await fetch(origin + url, {
       method,
-      headers: {
-        "X-TraceCase": "1",
-        Cookie: cookie,
-        ...(revision == null ? {} : { "If-Match": `"${revision}"` }),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { "X-TraceCase": "1", Cookie: cookie, ...headers },
+      body,
     });
     if (!r.ok) throw Error(`${method} ${url}: ${r.status} ${await r.text()}`);
     const set = r.headers.getSetCookie();
     if (set.length) cookie = set.map((c) => c.split(";")[0]).join("; ");
-    return r.status === 204 ? null : r.json();
+    return Buffer.from(await r.arrayBuffer());
   };
+  const call = async (method, url, body, revision) => {
+    const answer = await send(
+      method,
+      url,
+      body === undefined ? undefined : JSON.stringify(body),
+      {
+        ...(revision == null ? {} : { "If-Match": `"${revision}"` }),
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+    );
+    return answer.length ? JSON.parse(answer) : null;
+  };
+  call.raw = send;
   await call("POST", "/api/auth/login", { login, password });
   return call;
 };

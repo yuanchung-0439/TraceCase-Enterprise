@@ -25,6 +25,17 @@ jobs:
         run: git diff --exit-code contracts client
       - name: Walk through the platform in a browser
         run: BROWSER_CHANNEL=chrome node tests/spaces.cjs
+  failover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Start two servers, stop them in turn, and walk through the platform again
+        run: BROWSER_CHANNEL=chrome tests/failover.sh
   windows-launcher:
     runs-on: windows-latest
     timeout-minutes: 5
