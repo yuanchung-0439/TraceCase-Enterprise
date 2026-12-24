@@ -59,6 +59,9 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Delegation> Delegations => Set<Delegation>();
     public DbSet<LegalHold> LegalHolds => Set<LegalHold>();
     public DbSet<HeldDocument> HeldDocuments => Set<HeldDocument>();
+    public DbSet<AuditLink> AuditLinks => Set<AuditLink>();
+    public DbSet<AuditSeal> AuditSeals => Set<AuditSeal>();
+    public DbSet<AuditExportState> AuditExportStates => Set<AuditExportState>();
     public DbSet<SecurityCase> SecurityCases => Set<SecurityCase>();
     public DbSet<CaseNote> CaseNotes => Set<CaseNote>();
     public DbSet<LevelPolicy> LevelPolicies => Set<LevelPolicy>();
@@ -154,6 +157,14 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasOne(x => x.Hold).WithMany().HasForeignKey(x => x.HoldId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
+        model.Entity<AuditLink>(e =>
+        {
+            e.HasKey(x => x.Position);
+            e.Property(x => x.Position).ValueGeneratedNever();
+            e.HasIndex(x => x.EventId).IsUnique();
+        });
+        model.Entity<AuditSeal>().HasKey(x => x.Day);
+        model.Entity<AuditExportState>().Property(x => x.Id).ValueGeneratedNever();
         model.Entity<SecurityCase>(e =>
         {
             e.Property(x => x.Number).UseIdentityAlwaysColumn();

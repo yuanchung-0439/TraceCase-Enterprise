@@ -126,6 +126,9 @@ public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<Internal
         Every<EditingService>(TimeSpan.FromSeconds(15), e => e.Tidy(stop), stop),
         Every<CommentService>(TimeSpan.FromMinutes(1), c => c.Remind(stop), stop),
         Every<Reviews>(TimeSpan.FromHours(1), r => r.Remind(stop), stop),
+        Every<AuditChain>(TimeSpan.FromMinutes(1), c => c.Extend(stop), stop),
+        Every<AuditChain>(TimeSpan.FromHours(1), c => c.Seal(stop), stop),
+        Every<AuditExport>(TimeSpan.FromMinutes(1), e => e.Push(stop), stop),
         Every<Security.Alerts>(TimeSpan.FromMinutes(1), a => a.Run(stop), stop),
         Every<MailOutbox>(TimeSpan.FromMinutes(1), m => m.Run(stop), stop));
 

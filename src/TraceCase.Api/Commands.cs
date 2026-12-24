@@ -8,7 +8,7 @@ using TraceCase.Core.Storage;
 
 namespace TraceCase.Api;
 
-/// <summary>Maintenance commands: "migrate", "reindex" and "admin create LOGIN".</summary>
+/// <summary>Maintenance commands: "migrate", "reindex", "verify-audit" and "admin create LOGIN".</summary>
 static class Commands
 {
     public static async Task<int> Run(string[] args, IServiceProvider services)
@@ -26,6 +26,14 @@ static class Commands
         {
             Console.Error.WriteLine($"已排入 {await services.GetRequiredService<SearchService>().Reindex()} 份檔案，引擎會在背景逐一建立搜尋資料。");
             return 0;
+        }
+        if (args is ["verify-audit"])
+        {
+            var check = await services.GetRequiredService<AuditChain>().Verify();
+            foreach (var problem in check.Problems) Console.Error.WriteLine(problem);
+            foreach (var problem in check.Known) Console.Error.WriteLine("（已結案）" + problem);
+            Console.Error.WriteLine(check.Ok ? $"稽核紀錄完整，共核對 {check.Position} 筆。" : $"稽核紀錄與鏈結不符，共 {check.Problems.Count} 處。");
+            return check.Ok ? 0 : 1;
         }
         try
         {

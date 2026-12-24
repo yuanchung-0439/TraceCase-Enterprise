@@ -21,7 +21,9 @@ public sealed class ObjectMissing(string key) : Exception($"Object {key} is not 
 public sealed class ObjectStore(IConfiguration configuration) : IDisposable
 {
     public const int PartSize = 8 * 1024 * 1024;
-    readonly Dictionary<Zone, Place> places = Enum.GetValues<Zone>().ToDictionary(z => z, z => new Place(z, configuration.GetSection("Storage")));
+    readonly Dictionary<Zone, Place> places = Enum.GetValues<Zone>().ToDictionary(z => z, z => new Place($"Zones:{z}", z.ToString(), configuration.GetSection("Storage")));
+    /// <summary>Daily audit summaries. Its bucket refuses to delete them, also for an administrator.</summary>
+    readonly Place audit = new("Audit", "audit", configuration.GetSection("Storage"));
 
     sealed class Place
     {
@@ -30,10 +32,10 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
         public AmazonS3Client Client => client.Value;
         public bool Opened => client.IsValueCreated;
 
-        public Place(Zone zone, IConfigurationSection storage)
+        public Place(string section, string name, IConfigurationSection storage)
         {
-            string? Read(string name) => storage[$"Zones:{zone}:{name}"] ?? storage[name];
-            Bucket = storage[$"Zones:{zone}:Bucket"] ?? "tracecase-" + zone.ToString().ToLowerInvariant();
+            string? Read(string key) => storage[$"{section}:{key}"] ?? storage[key];
+            Bucket = storage[section + ":Bucket"] ?? "tracecase-" + name.ToLowerInvariant();
             client = new(() => new(new BasicAWSCredentials(Read("AccessKey"), Read("SecretKey")), new AmazonS3Config
             {
                 ServiceURL = Read("Endpoint") ?? throw new InvalidOperationException("Storage:Endpoint is not set."),
@@ -50,8 +52,8 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
     /// <summary>For development and tests. In production the buckets are created with their own policies.</summary>
     public async Task CreateBuckets()
     {
-        foreach (var place in places.Values)
-            try { await place.Client.PutBucketAsync(place.Bucket); }
+        foreach (var place in places.Values.Append(audit))
+            try { await place.Client.PutBucketAsync(new PutBucketRequest { BucketName = place.Bucket, ObjectLockEnabledForBucket = place == audit }); }
             catch (AmazonS3Exception e) when (e.ErrorCode is "BucketAlreadyOwnedByYou" or "BucketAlreadyExists") { }
     }
 
@@ -137,6 +139,37 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
 
     public Task Delete(Zone zone, string key) => places[zone].Client.DeleteObjectAsync(places[zone].Bucket, key);
 
+    /// <summary>Nobody can delete or replace this version before the date.</summary>
+    public Task PutLocked(string key, byte[] content, DateTimeOffset until, CancellationToken stop = default) => audit.Client.PutObjectAsync(new()
+    {
+        BucketName = audit.Bucket, Key = key, InputStream = new MemoryStream(content), ContentType = "application/json",
+        ObjectLockMode = ObjectLockMode.Compliance, ObjectLockRetainUntilDate = until.UtcDateTime, ChecksumAlgorithm = ChecksumAlgorithm.SHA256,
+    }, stop);
+
+    /// <summary>The first version of each name, whatever was put on top of it later.</summary>
+    public async Task<IReadOnlyList<(string Key, byte[] Content)>> Locked(string prefix, CancellationToken stop = default)
+    {
+        List<S3ObjectVersion> versions = [];
+        var request = new ListVersionsRequest { BucketName = audit.Bucket, Prefix = prefix };
+        ListVersionsResponse page;
+        do
+        {
+            page = await audit.Client.ListVersionsAsync(request, stop);
+            versions.AddRange((page.Versions ?? []).Where(v => v.IsDeleteMarker != true));
+            (request.KeyMarker, request.VersionIdMarker) = (page.NextKeyMarker, page.NextVersionIdMarker);
+        } while (page.IsTruncated == true);
+        List<(string, byte[])> all = [];
+        // Listed newest first within a name, and the time alone may be equal.
+        foreach (var first in versions.GroupBy(v => v.Key).Select(g => g.Last()))
+        {
+            using var found = await audit.Client.GetObjectAsync(audit.Bucket, first.Key, first.VersionId, stop);
+            var content = new MemoryStream();
+            await found.ResponseStream.CopyToAsync(content, stop);
+            all.Add((first.Key, content.ToArray()));
+        }
+        return all;
+    }
+
     static async Task<T> Guard<T>(string key, Func<Task<T>> call)
     {
         try { return await call(); }
@@ -145,6 +178,6 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
 
     public void Dispose()
     {
-        foreach (var place in places.Values.Where(p => p.Opened)) place.Client.Dispose();
+        foreach (var place in places.Values.Append(audit).Where(p => p.Opened)) place.Client.Dispose();
     }
 }

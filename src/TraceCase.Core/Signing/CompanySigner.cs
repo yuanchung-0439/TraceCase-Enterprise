@@ -28,11 +28,19 @@ public sealed partial class CompanySigner(SignatureKeys keys, TimestampClient ti
     public async Task<Sealed> Sign(byte[] prepared, SealResult place, byte[] approved, CancellationToken stop = default)
     {
         if (!Sound(prepared, place, approved)) throw new SealRefused("prepared_changed");
+        var hex = Convert.ToHexStringLower(await Detached([.. prepared.AsSpan(0, place.Before), .. prepared.AsSpan(place.After)], stop));
+        if (hex.Length > place.After - place.Before - 2) throw new SealRefused("signature_too_large");
+        var signed = prepared.ToArray();
+        Encoding.ASCII.GetBytes(hex).CopyTo(signed, place.Before + 1);
+        return new(signed, keys.Current().Certificate);
+    }
+
+    /// <summary>A time-stamped CMS signature that does not contain what it signs.</summary>
+    public async Task<byte[]> Detached(byte[] content, CancellationToken stop = default)
+    {
         var (certificate, key, chain) = keys.Current();
         var now = clock.GetUtcNow();
         if (now < certificate.NotBefore || now > certificate.NotAfter) throw new SealRefused("certificate_expired");
-
-        byte[] content = [.. prepared.AsSpan(0, place.Before), .. prepared.AsSpan(place.After)];
         var cms = new SignedCms(new ContentInfo(content), detached: true);
         var signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, certificate, key)
         { DigestAlgorithm = new Oid("2.16.840.1.101.3.4.2.1"), IncludeOption = X509IncludeOption.None };
@@ -41,12 +49,7 @@ public sealed partial class CompanySigner(SignatureKeys keys, TimestampClient ti
         signer.SignedAttributes.Add(new AsnEncodedData("1.2.840.113549.1.9.16.2.47", SigningCertificate(certificate)));
         cms.ComputeSignature(signer);
         cms.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData("1.2.840.113549.1.9.16.2.14", await time.Stamp(cms.SignerInfos[0], stop)));
-
-        var hex = Convert.ToHexStringLower(cms.Encode());
-        if (hex.Length > place.After - place.Before - 2) throw new SealRefused("signature_too_large");
-        var signed = prepared.ToArray();
-        Encoding.ASCII.GetBytes(hex).CopyTo(signed, place.Before + 1);
-        return new(signed, certificate);
+        return cms.Encode();
     }
 
     static bool Sound(byte[] prepared, SealResult place, byte[] approved)

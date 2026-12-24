@@ -79,6 +79,8 @@ builder.Services.AddScoped<HoldService>();
 builder.Services.AddScoped<Handovers>();
 builder.Services.AddScoped<Reviews>();
 builder.Services.AddScoped<SecurityCases>();
+builder.Services.AddScoped<AuditChain>();
+builder.Services.AddHttpClient<AuditExport>(c => c.Timeout = TimeSpan.FromSeconds(30)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<LevelPolicies>();
 builder.Services.AddScoped<Alerts>();
 builder.Services.AddScoped<Destruction>();
@@ -116,7 +118,7 @@ builder.AddOutside();
 if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
 
 var app = builder.Build();
-if (args is ["migrate"] or ["reindex"] or ["admin", "create", _])
+if (args is ["migrate"] or ["reindex"] or ["verify-audit"] or ["admin", "create", _])
 {
     await using var scope = app.Services.CreateAsyncScope();
     return await Commands.Run(args, scope.ServiceProvider);
