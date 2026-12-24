@@ -303,13 +303,18 @@ except OSError: print("closed")`,
 
   // 10. An open page hears about new cases, whichever server is left.
   let heard = 0;
+  let shown = [];
   let listening = true;
   const listen = async () => {
     while (listening) {
       try {
         const events = await call.open("/api/events");
         for await (const part of events.body)
-          if (/data: change/.test(Buffer.from(part).toString())) heard++;
+          if (/data: change/.test(Buffer.from(part).toString())) {
+            // Like the page: a message only says "look again", and the first one comes with every connection.
+            shown = (await call("GET", "/api/notices")).items;
+            heard++;
+          }
       } catch {
         // The browser connects again as well.
       }
@@ -320,11 +325,11 @@ except OSError: print("closed")`,
   await until(() => heard > 0, "the event stream");
   docker("kill", container("api1"));
   await pause(2);
-  const before = heard;
   const three = await submit(third);
-  await until(() => heard > before, "the page to hear of the case", 20);
-  const { items } = await call("GET", "/api/notices");
-  assert.ok(items.some((n) => n.approvalId === three && n.kind === "YourTurn"));
+  await until(
+    () => shown.some((n) => n.approvalId === three && n.kind === "YourTurn"),
+    "the page to hear of the case",
+  );
   listening = false;
   docker("start", container("api1"));
   await healthy("api1");

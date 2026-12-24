@@ -212,9 +212,9 @@ class Signing(unittest.TestCase):
         with pypdfium2.PdfDocument(self.prepared) as doc:
             doc.init_forms()
             drawn, plain = (
-                doc[2].render(draw_annots=on, may_draw_forms=on).to_numpy().tobytes() for on in (True, False)
+                doc[2].render(draw_annots=on, may_draw_forms=on).buffer for on in (True, False)
             )
-        self.assertTrue(drawn == plain, "the field adds its own picture")
+        self.assertTrue(bytes(drawn) == bytes(plain), "the field adds its own picture")
 
     def test_a_character_the_font_lacks_is_spelled_out_not_dropped(self):
         rows = [dict(STAMP["rows"][0], person="陳\U0010fffd如")]
