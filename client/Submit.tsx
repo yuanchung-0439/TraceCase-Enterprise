@@ -1,27 +1,26 @@
 import { useState } from "react";
-import { Check, Copy, Send } from "lucide-react";
+import { ArrowUp, Check, Copy, Send, X } from "lucide-react";
 import { request, type S } from "./api";
 import { announce } from "./live";
-import { SEAL, type Step, Trail } from "./Trail";
+import { OWN, SEAL, type Step, Trail } from "./Trail";
 import { Dialog, Field, Icon, LevelMark, levelName, Loading, Problem, text, today, useAction, useData } from "./ui";
 
 type Kind = Exclude<S<"ApprovalKind">, "Destroy">;
 type Doc = S<"DocumentView">;
+type Person = S<"PersonRef">;
 type Version = S<"VersionView">;
 
 const LEVELS = ["L1", "L2", "L3", "L4", "L5"] as const;
 
-const plan = (steps: S<"PreviewStep">[], seal: boolean): Step[] => [
-  ...steps.map((s): Step => {
+export const plan = (steps: S<"PreviewStep">[]): Step[] =>
+  steps.map((s): Step => {
     const either = s.mode === "Any" && s.people.length > 1;
     return {
       state: "wait",
       name: s.name,
       lines: [{ who: s.people.map((p) => p.name).join(either ? "或" : "、"), note: `${either ? "任一人核准即可，" : ""}${s.dueDays} 個工作日內` }],
     };
-  }),
-  ...(seal ? [{ state: "gold" as const, name: SEAL, lines: [{ who: "平台自動蓋上公司數位簽章", note: "全部核准後" }] }] : []),
-];
+  });
 
 /** Asks for something that others must approve, and shows beforehand who they are. */
 export function RequestDialog({ kind, doc, version, onClose, onSent }: { kind: Kind; doc: Doc; version: Version; onClose: () => void; onSent: () => void }) {
@@ -29,6 +28,8 @@ export function RequestDialog({ kind, doc, version, onClose, onSent }: { kind: K
   const [later, setLater] = useState(false);
   const [amount, setAmount] = useState("");
   const [address, setAddress] = useState<string>();
+  const personal = kind === "Publish" && doc.type?.signature === "S3";
+  const [signers, setSigners] = useState<Person[]>([]);
   const level = doc.level;
   // Public files need nobody's approval to be handed out.
   const direct = kind === "External" && level === "L1";
@@ -39,6 +40,11 @@ export function RequestDialog({ kind, doc, version, onClose, onSent }: { kind: K
     LowerLevel: "申請調降分級",
     External: `對外分享「${doc.name}」`,
   }[kind];
+  const after: Step[] = personal
+    ? [{ state: "wait", name: OWN, lines: signers.length ? signers.map((s) => ({ who: s.name, note: "用自己的憑證，依順序簽" })) : [{ who: "還沒有選簽署人" }] }]
+    : kind === "Publish" && doc.type?.signature === "S2"
+      ? [{ state: "gold", name: SEAL, lines: [{ who: "平台自動蓋上公司數位簽章", note: "全部核准後" }] }]
+      : [];
   if (address) return <LinkAddress url={address} onClose={onClose} />;
   return (
     <Dialog title={title} onClose={onClose}>
@@ -53,7 +59,7 @@ export function RequestDialog({ kind, doc, version, onClose, onSent }: { kind: K
             return setAddress(made.url);
           }
           const terms = {
-            Publish: later ? { effectiveOn: text(form, "from") } : null,
+            Publish: later || personal ? { effectiveOn: later ? text(form, "from") : null, signers: personal ? signers.map((s) => s.id) : null } : null,
             Download: null,
             LowerLevel: { level: text(form, "level") },
             External: external,
@@ -66,7 +72,7 @@ export function RequestDialog({ kind, doc, version, onClose, onSent }: { kind: K
       >
         {kind === "Download" && (
           <p>
-            <LevelMark level={level} /> 文件需要核准才能下載。核准後 15 分鐘內可以下載一次，平台會通知你。
+            <LevelMark level={level} /> 文件需要核准才能下載。核准後平台會通知你，請在期限內下載，只能下載一次。
           </p>
         )}
         {kind === "LowerLevel" && (
@@ -129,16 +135,17 @@ export function RequestDialog({ kind, doc, version, onClose, onSent }: { kind: K
             </Field>
           </div>
         )}
+        {personal && <Signers chosen={signers} choose={setSigners} />}
         {!direct && (
           <section className="ahead">
             <h3>會依序經過</h3>
-            {route.data ? <Trail steps={plan(route.data, kind === "Publish" && doc.type?.signature === "S2")} label="會經過的關卡" /> : <Loading error={route.error} />}
+            {route.data ? <Trail steps={[...plan(route.data), ...after]} label="會經過的關卡" /> : <Loading error={route.error} />}
           </section>
         )}
         {kind === "Publish" && <p className="quiet">審核期間不能修改或搬移這份文件。需要修改時可以先撤回。</p>}
         <Problem error={error} />
         <div className="line">
-          <button className="primary" disabled={busy || (!direct && !route.data)}>
+          <button className="primary" disabled={busy || (!direct && !route.data) || (personal && !signers.length)}>
             <Icon of={Send} />
             {direct ? "產生連結" : kind === "Publish" ? "送審" : "送出申請"}
           </button>
@@ -148,6 +155,61 @@ export function RequestDialog({ kind, doc, version, onClose, onSent }: { kind: K
         </div>
       </form>
     </Dialog>
+  );
+}
+
+const MOST = 5;
+/** Who signs with their own card, and in which order. */
+function Signers({ chosen, choose }: { chosen: Person[]; choose: (people: Person[]) => void }) {
+  const { data, error } = useData<Person[]>("/api/people/signers");
+  const left = data?.filter((p) => !chosen.some((c) => c.id === p.id));
+  const earlier = (i: number) => {
+    const next = [...chosen];
+    next.splice(i - 1, 0, ...next.splice(i, 1));
+    choose(next);
+  };
+  return (
+    <section className="signers">
+      <h3>核准後由誰簽署</h3>
+      {chosen.length > 0 && (
+        <ol aria-label="簽署人">
+          {chosen.map((p, i) => (
+            <li key={p.id}>
+              <span>
+                {i + 1}. <strong>{p.name}</strong>
+              </span>
+              {i > 0 && (
+                <button type="button" className="plain icon" aria-label={`${p.name}往前移`} onClick={() => earlier(i)}>
+                  <Icon of={ArrowUp} />
+                </button>
+              )}
+              <button type="button" className="plain icon" aria-label={`移除 ${p.name}`} onClick={() => choose(chosen.filter((c) => c !== p))}>
+                <Icon of={X} />
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {!left ? (
+        <Loading error={error} />
+      ) : !data!.length ? (
+        <p className="notice">還沒有人登記個人憑證。請先洽平台管理員登記，再送審。</p>
+      ) : (
+        chosen.length < MOST &&
+        left.length > 0 && (
+          <Field label="新增簽署人" hint="只列出已登記有效憑證的同仁，最多 5 位，依順序簽。">
+            <select value="" onChange={(e) => choose([...chosen, left.find((p) => p.id === e.target.value)!])}>
+              <option value="">選擇同仁</option>
+              {left.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )
+      )}
+    </section>
   );
 }
 

@@ -6,6 +6,7 @@ using TraceCase.Core.Approvals;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Governance;
+using TraceCase.Core.Spaces;
 
 namespace TraceCase.Api.Endpoints;
 
@@ -115,7 +116,7 @@ static class GovernanceEndpoints
         var rows = await documents.OrderByDescending(d => d.Id).Take(PageSize + 1).AsNoTracking().Select(d => new
         {
             Document = d, Held = held.Contains(d.Id), Type = db.DocumentTypes.FirstOrDefault(t => t.Id == d.TypeId),
-            Space = db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).First(), By = db.People.Where(p => p.Id == d.ResponsibleId).Select(p => p.Name).First(),
+            Space = db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Kind == SpaceKind.Personal ? db.People.Where(o => o.Id == s.OwnerId).Select(o => o.Name).First() + "的個人空間" : s.Name).First(), By = db.People.Where(p => p.Id == d.ResponsibleId).Select(p => p.Name).First(),
         }).ToListAsync();
         var shown = rows.Take(PageSize).ToList();
         var ids = shown.Select(r => r.Document.Id).ToList();

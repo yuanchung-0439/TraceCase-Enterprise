@@ -150,7 +150,7 @@ public class SigningTests(Fixture fixture) : SigningTest(fixture)
     [InlineData("anything_else", "處理時發生錯誤。")]
     [InlineData("這份 PDF 設有密碼。", "這份 PDF 設有密碼。")]
     [InlineData(null, null)]
-    public void People_read_a_sentence_instead_of_a_code(string? problem, string? shown) => Assert.Equal(shown, ApprovalProblem.Text(problem));
+    public void People_read_a_sentence_instead_of_a_code(string? problem, string? shown) => Assert.Equal(shown, ApprovalProblem.Text(ApprovalState.Failed, problem));
 
     [Fact]
     public async Task Server_lost_while_signing_is_taken_over()

@@ -47,6 +47,7 @@ public sealed class AuditChain(TraceDb db, ObjectStore objects, CompanySigner si
     /// <summary>Far longer than any request holds its transaction open.</summary>
     static readonly TimeSpan Late = TimeSpan.FromHours(1);
     static readonly byte[] Start = new byte[32];
+    public int LockDays => configuration.GetValue("Audit:LockDays", 2555);
 
     sealed record Row(long? Position, long EventId, byte[]? Hash, long? Id, DateTimeOffset? At, string? RequestId, int? PolicyRevision, Guid? ActorId, string? Action, string? Result, Guid? SpaceId, Guid? DocumentId, Guid? VersionId, string? Detail);
     sealed record Summary(DateOnly Day, long Position, string Hash, DateTimeOffset At, IReadOnlyList<string> KnownProblems);
@@ -173,7 +174,7 @@ public sealed class AuditChain(TraceDb db, ObjectStore objects, CompanySigner si
             try { signature = await signer.Detached(Encoding.UTF8.GetBytes(summary), stop); }
             catch (SealRefused refused) { log.LogWarning("The audit summary of {Day} is not signed: {Code}", day, refused.Code); }
         await objects.PutLocked(key, JsonSerializer.SerializeToUtf8Bytes(new Stored(summary, signature is null ? null : Convert.ToBase64String(signature)), JsonSerializerOptions.Web),
-            now.AddDays(configuration.GetValue("Audit:LockDays", 2555)), stop);
+            now.AddDays(LockDays), stop);
         db.AuditSeals.Add(new() { Day = day, Position = check.Position, Hash = check.Hash, ObjectKey = key, At = now, SignedAt = signature is null ? null : now });
         await db.SaveChangesAsync(stop);
         await tx.CommitAsync(stop);

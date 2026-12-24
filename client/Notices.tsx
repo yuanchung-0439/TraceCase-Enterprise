@@ -6,6 +6,8 @@ import { KINDS } from "./Trail";
 import { Icon, Link, Loading, Modal, useData, when } from "./ui";
 
 type Notice = S<"NoticeView">;
+/** What is not about a document leads to where it can be settled. */
+const PLACES: Partial<Record<S<"NoticeKind">, string>> = { CaseOpened: "/admin/security", PolicyProposed: "/admin/security/policies", HandedOver: "/files" };
 const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (name: string) => string }> = {
   YourTurn: { icon: PenLine, says: (n) => `${n} 等你簽核` },
   Overdue: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 已超過期限` },
@@ -26,7 +28,7 @@ const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (n
   HandoverWaiting: { icon: UserRoundCheck, says: () => "有同仁離職或調職，請指定文件的接手人" },
   HandedOver: { icon: UserRoundCheck, says: () => "有文件交接給你，你現在是責任人" },
   CaseOpened: { icon: ShieldAlert, tone: "red", says: () => "資安中心有新的案件" },
-  PolicyProposed: { icon: ShieldCheck, says: () => "有分級政策變更等待核准" },
+  PolicyProposed: { icon: ShieldCheck, says: () => "有分級規則的修改等待核准" },
   EditGivenUp: { icon: Undo2, says: (n) => `${n} 保留的編輯內容已被放棄` },
 };
 
@@ -84,7 +86,7 @@ export function Notices() {
 function Item({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }) {
   const { icon, tone, says } = TEXT[n.kind];
   const talk = ["Mentioned", "Replied", "Assigned", "TaskDue", "TaskDone"].includes(n.kind) ? "?talk=1" : "";
-  const href = n.approvalId ? `/approvals/${n.approvalId}` : n.documentId ? `/documents/${n.documentId}${talk}` : "/";
+  const href = n.approvalId ? `/approvals/${n.approvalId}` : n.documentId ? `/documents/${n.documentId}${talk}` : (PLACES[n.kind] ?? "/");
   return (
     <li className={n.read ? undefined : "new"} onClick={onOpen}>
       <Link href={href}>

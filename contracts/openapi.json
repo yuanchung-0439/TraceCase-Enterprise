@@ -2423,6 +2423,25 @@
         }
       }
     },
+    "/api/audit/chain": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/departments": {
       "get": {
         "tags": [
@@ -4084,6 +4103,67 @@
           },
           "versions": {
             "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "ChainView": {
+        "required": [
+          "day",
+          "position",
+          "at",
+          "signed",
+          "lockDays",
+          "caseId",
+          "problems",
+          "foundAt"
+        ],
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "position": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "signed": {
+            "type": "boolean"
+          },
+          "lockDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "caseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "problems": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "foundAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -6428,11 +6508,15 @@
       "PoliciesView": {
         "required": [
           "current",
+          "initial",
           "history"
         ],
         "type": "object",
         "properties": {
           "current": {
+            "$ref": "#/components/schemas/PolicyTerms"
+          },
+          "initial": {
             "$ref": "#/components/schemas/PolicyTerms"
           },
           "history": {

@@ -37,7 +37,7 @@ function App() {
 
 function Shell({ me, reloadMe }: { me: S<"MeView">; reloadMe: () => void }) {
   const address = new URL(useAddress(), location.origin);
-  const [, section = "", one, two] = address.pathname.split("/").map(decodeURIComponent);
+  const [, section = "", one, two, three] = address.pathname.split("/").map(decodeURIComponent);
   const query = section === "search" ? (address.searchParams.get("q") ?? "") : "";
   // Why the online editor did not open, for the page of that document.
   const [refusal, setRefusal] = useState<{ id: string; error: Refusal }>();
@@ -110,7 +110,7 @@ function Shell({ me, reloadMe }: { me: S<"MeView">; reloadMe: () => void }) {
           ) : section === "ask" ? (
             <AskPage query={address.searchParams.get("q") ?? ""} />
           ) : section === "admin" ? (
-            <Admin me={me} page={one} />
+            <Admin me={me} page={one} view={two} id={three} />
           ) : section === "approvals" && isView(one) ? (
             <Approvals view={one} waiting={waiting} />
           ) : section === "approvals" ? (

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Folder as FolderIcon, FolderLock, FolderPlus, RotateCcw, Settings2, Upload, Users } from "lucide-react";
+import { Folder as FolderIcon, FolderLock, FolderPlus, FileX2, RotateCcw, Settings2, Upload, Users } from "lucide-react";
 import { type Refusal, request, type S } from "../api";
+import { DestroyDialog } from "../Governance";
 import { Members } from "../Members";
 import { type Folder, tree } from "../Side";
 import { Dialog, Field, FileButton, Icon, Link, Loading, levelName, Problem, Rings, SPACES, text, useAction, useMore } from "../ui";
@@ -35,7 +36,7 @@ export function Files({ place, folderId, spaces, folders }: { place?: string; fo
   if (!place) return <Listing key="all" title="文件" path="/api/documents" show={["status", "place", "time"]} empty="還沒有文件。選擇一個空間，上傳第一份檔案。" />;
   if (place === "shared")
     return <Listing key={place} title="與我分享" path="/api/documents?scope=Shared" show={["status", "place", "person", "time"]} empty="其他人直接分享給你的文件會出現在這裡。" />;
-  if (place === "trash") return <Trash />;
+  if (place === "trash") return <Trash spaces={spaces} />;
   if (space) return <Inside key={space.id + folderId} space={space} folders={folders} folder={folders.data?.find((f) => f.id === folderId)} folderId={folderId} />;
   if (!spaces)
     return (
@@ -82,25 +83,37 @@ function Listing({ title, path, show, empty }: { title: string; path: string; sh
   );
 }
 
-function Trash() {
+function Trash({ spaces }: { spaces?: Space[] }) {
+  const [ending, setEnding] = useState<Doc>();
+  const [sent, setSent] = useState("");
   const list = useDocuments("/api/documents?scope=Trash");
   const { busy, error, run } = useAction();
   return (
     <main>
       <h1 tabIndex={-1}>回收桶</h1>
-      <p className="quiet">這裡的文件連同所有版本都保留著。有編輯權限的成員可以還原。</p>
+      <p className="quiet">這裡的文件連同所有版本都保留著。有編輯權限的成員可以還原，空間管理者可以在滿 30 天後申請銷毀。</p>
+      {sent && <p role="status">「{sent}」的銷毀申請已送出，可以在「簽核」的「我送出的」查看進度。</p>}
       <Problem error={error} />
       <List
         list={list}
         show={["place", "person"]}
         empty={<p>回收桶是空的。</p>}
         actions={(d) => (
-          <button type="button" disabled={busy} aria-label={`還原 ${d.name}`} onClick={() => void run(() => request("POST", `/api/documents/${d.id}/restore`).then(list.reload))}>
-            <Icon of={RotateCcw} />
-            還原
-          </button>
+          <>
+            {spaces?.find((s) => s.id === d.spaceId)?.role === "Manager" && (
+              <button type="button" className="danger" aria-label={`申請銷毀 ${d.name}`} onClick={() => setEnding(d)}>
+                <Icon of={FileX2} />
+                申請銷毀
+              </button>
+            )}
+            <button type="button" disabled={busy} aria-label={`還原 ${d.name}`} onClick={() => void run(() => request("POST", `/api/documents/${d.id}/restore`).then(list.reload))}>
+              <Icon of={RotateCcw} />
+              還原
+            </button>
+          </>
         )}
       />
+      {ending && <DestroyDialog id={ending.id} name={ending.name} onClose={() => setEnding(undefined)} onSent={() => setSent(ending.name)} />}
     </main>
   );
 }

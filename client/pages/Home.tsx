@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Lock, PenLine, Plus, SquarePen, TriangleAlert, Upload } from "lucide-react";
 import { request, type S } from "../api";
+import { DueReviews, Leavers } from "../Governance";
 import { announce, useChanges } from "../live";
 import { inOrder, NewProject } from "../Side";
 import { isLate } from "../Trail";
@@ -21,6 +22,9 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
   useChanges(tasks.reload);
   const working = useData<S<"WorkView">[]>("/api/working");
   useChanges(working.reload);
+  const reviewing = useData<S<"DueReview">[]>("/api/reviews/due").data ?? [];
+  const leavers = useData<S<"HandoverView">[]>("/api/handovers");
+  useChanges(leavers.reload);
   const [dialog, setDialog] = useState<"upload" | "project">();
   const blocked = data?.items.filter((d) => d.pending === "Blocked") ?? [];
   const reviews = waiting.filter((i) => i.kind === "Inspection").length;
@@ -31,7 +35,7 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
   const given = tasks.data?.mine ?? [];
   const held = working.data?.filter((w) => w.kind === "Held").length ?? 0;
   const files = blocked.length + reviews + held;
-  const parts = [cases.length && `${cases.length} 件簽核`, given.length && `${given.length} 件交辦`, files && `${files} 份文件`].filter(Boolean);
+  const parts = [cases.length && `${cases.length} 件簽核`, given.length && `${given.length} 件交辦`, files && `${files} 份文件`, reviewing.length && `${reviewing.length} 份複審`, leavers.data?.length && `${leavers.data.length} 件交接`].filter(Boolean);
   const todo = parts.length > 1 ? `${parts.slice(0, -1).join("、")}和 ${parts.at(-1)}` : parts[0];
   const waits = cases.length + reviews + blocked.length > 0;
   return (
@@ -114,6 +118,12 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
         <div className="pair">
           {given.length > 0 && <Tasks tasks={given} />}
           {!!working.data?.length && <Working works={working.data} />}
+        </div>
+      )}
+      {(reviewing.length > 0 || !!leavers.data?.length) && (
+        <div className="pair">
+          {reviewing.length > 0 && <DueReviews items={reviewing} />}
+          {!!leavers.data?.length && <Leavers items={leavers.data} reload={leavers.reload} />}
         </div>
       )}
       <section>

@@ -258,7 +258,8 @@ public class PersonalSigningTests(Fixture fixture) : SigningTest(fixture)
     public async Task A_signer_may_decline_and_the_requester_may_withdraw()
     {
         var (id, document, version) = await Waiting("clerk");
-        await Ok(Act("clerk", id, "decline", new { comment = "金額不對" }));
+        await Ok(Act("clerk", id, "decline", new { comment = "Wrong amount" }));
+        Assert.Equal("Wrong amount", (await Get(await As("member"), $"/api/approvals/{id}")).GetProperty("problem").GetString());
         Assert.Equal((ApprovalState.Returned, 1, Stage.Draft), await Now(id));
         Assert.Equal(1, await Told("member", NoticeKind.Returned));
         var again = await Submit("member", version, terms: new { signers = new[] { Ids["clerk"] } });

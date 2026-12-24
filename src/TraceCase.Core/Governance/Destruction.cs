@@ -8,6 +8,7 @@ using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Signing;
+using TraceCase.Core.Spaces;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -155,7 +156,7 @@ public sealed class Destruction(TraceDb db, JobQueue jobs, ObjectStore objects, 
         {
             DocumentId = document.Id, ApprovalId = approval.Id, Name = document.Name, Reason = approval.Reason, At = document.DestroyedAt!.Value, BackupsUntil = calendar.Today.AddDays(days),
             Type = await db.DocumentTypes.Where(t => t.Id == document.TypeId).Select(t => t.Name).SingleOrDefaultAsync(CancellationToken.None),
-            SpaceName = await db.Spaces.Where(s => s.Id == document.SpaceId).Select(s => s.Name).SingleAsync(CancellationToken.None),
+            SpaceName = await db.Spaces.Where(s => s.Id == document.SpaceId).Select(s => s.Kind == SpaceKind.Personal ? db.People.Where(o => o.Id == s.OwnerId).Select(o => o.Name).First() + "的個人空間" : s.Name).SingleAsync(CancellationToken.None),
             Versions = JsonSerializer.SerializeToDocument(versions.Select(v => new DestroyedVersion(v.Number, v.Sha256, v.Size, v.CreatedAt, signed[v.Id].LastOrDefault())), JsonSerializerOptions.Web),
         });
         foreach (var version in versions) (version.ObjectKey, version.Findings, version.PreviewPages) = (null, null, 0);

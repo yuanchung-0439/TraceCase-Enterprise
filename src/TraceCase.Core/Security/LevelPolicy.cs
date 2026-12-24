@@ -29,9 +29,11 @@ public sealed class LevelPolicy
 /// <summary>Always read from the database, so a decision counts at once on every server.</summary>
 public sealed class LevelPolicies(TraceDb db, Notifier notices, AuditLog audit, OrganizationCalendar calendar, IConfiguration configuration)
 {
+    /// <summary>What counts until two people decide something else.</summary>
+    public PolicyTerms Initial => new(DownloadRule.Direct, DownloadRule.Direct, DownloadRule.Purpose, configuration.GetValue("Approvals:DownloadMinutes", 15), 50, 22, 6);
+
     public async Task<PolicyTerms> Current() =>
-        await db.LevelPolicies.AsNoTracking().Where(p => p.State == PolicyState.Active).Select(p => p.Terms).SingleOrDefaultAsync()
-            ?? new(DownloadRule.Direct, DownloadRule.Direct, DownloadRule.Purpose, configuration.GetValue("Approvals:DownloadMinutes", 15), 50, 22, 6);
+        await db.LevelPolicies.AsNoTracking().Where(p => p.State == PolicyState.Active).Select(p => p.Terms).SingleOrDefaultAsync() ?? Initial;
 
     public async Task<DownloadRule> Download(Level level) => level >= Level.L4 ? DownloadRule.Approval
         : await Current() is var terms && level == Level.L3 ? terms.L3 : level == Level.L2 ? terms.L2 : terms.L1;

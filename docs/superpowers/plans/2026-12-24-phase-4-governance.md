@@ -159,12 +159,12 @@
 
 ### Task 9: 介面
 
-**Files:** Create `client/pages/Retention.tsx`、`client/pages/Security.tsx`、`client/Governance.tsx`；Modify `Home.tsx`、`Document.tsx`、`Admin.tsx`、`Approvals.tsx`、`Side.tsx`、`styles.css`；Test `tests/governance.cjs`
+**Files:** Create `client/pages/Retention.tsx`、`client/pages/Security.tsx`、`client/Governance.tsx`；Modify `Home.tsx`、`Document.tsx`、`Admin.tsx`、`Approvals.tsx`、`Side.tsx`、`styles.css`；Test `tests/records.cjs`
 
 - [ ] 瀏覽器流程（先失敗）：1 文管建立保留後，管理者刪不掉文件；2 封存→申請銷毀→核准→看到證明；3 續用複審；4 停權→主管指定接手人→接手人看得到；5 大量下載→案件→第二人結案；6 分級政策兩人核准；7 個人簽署上傳錯檔被說明、正確檔完成
 - [ ] 鍵盤、390 px 寬、`Promise` 錯誤訊息；對照設計稿看截圖 → Commit
 
 ### Task 10: 部署、停機與說明
 
-- [ ] `deploy/compose.yaml`：`tracecase-audit` 儲存區（Object Lock）、新設定；`tests/failover.cjs` 加：銷毀途中停一台、稽核鏈在換手後連續且核對通過；CI 加入 `governance.cjs`；`docs/platform.md` 加「保存與銷毀」「資安中心」「稽核」「交接」。
+- [ ] `deploy/compose.yaml`：`tracecase-audit` 儲存區（Object Lock）、新設定；`tests/failover.cjs` 加：銷毀途中停一台、稽核鏈在換手後連續且核對通過；CI 加入 `records.cjs`；`docs/platform.md` 加「保存與銷毀」「資安中心」「稽核」「交接」。
 - [ ] `scripts/test.sh`、四組瀏覽器流程、完整停機測試全部通過 → Commit → 獨立審查與一次修正

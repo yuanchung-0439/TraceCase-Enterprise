@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
-import { Check, Clock3, FileText, Link2, Repeat, Stamp, TriangleAlert, Undo2, UserPlus } from "lucide-react";
+import { Check, Clock3, Download, FileText, FileX2, Link2, PenLine, Repeat, Stamp, TriangleAlert, Undo2, UserPlus } from "lucide-react";
 import { request, type S } from "../api";
 import { Confirm, returned } from "../Confirm";
+import { Certificate } from "../Governance";
 import { announce, useChanges } from "../live";
 import { PersonPicker, type Principal } from "../PersonPicker";
 import { LinkAddress } from "../Submit";
 import { type Case, due, isLate, KindMark, stepsOf, Strip, Trail } from "../Trail";
-import { day, Dialog, Field, FileMark, Icon, levelName, Link, Loading, More, navigate, Problem, Rings, text, useAction, useData, when } from "../ui";
+import { day, Dialog, Field, FileButton, FileMark, Icon, levelName, Link, Loading, More, navigate, Problem, Rings, text, useAction, useData, when } from "../ui";
 import { Pager, Preview } from "./Document";
 
 type Level = S<"Level">;
@@ -40,20 +41,23 @@ export function ApprovalPage({ id, me }: { id: string; me: S<"MeView"> }) {
         <Loading error={error} />
       </main>
     );
-  return <Opened a={data} me={me} />;
+  return <Opened a={data} me={me} reload={reload} />;
 }
 
-function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
+function Opened({ a, me, reload }: { a: Case; me: S<"MeView">; reload: () => void }) {
   const can = (action: string) => a.actions.includes(action);
   const [back] = useState(() => returned(me.id, a.id));
-  const [dialog, setDialog] = useState<"approve" | "return" | "transfer" | "add" | "withdraw" | undefined>(back === undefined ? undefined : "approve");
+  const [dialog, setDialog] = useState<"approve" | "return" | "transfer" | "add" | "withdraw" | "decline" | undefined>(back === undefined ? undefined : "approve");
   const [address, setAddress] = useState<string>();
   const [changes, setChanges] = useState(false);
   const { busy, error, run } = useAction();
-  const doc = useData<S<"DocumentView">>(a.canRead ? `/api/documents/${a.documentId}` : null).data;
+  const document = useData<S<"DocumentView">>(a.canRead ? `/api/documents/${a.documentId}` : null);
+  const doc = document.data;
   const version = doc?.versions.find((v) => v.id === a.versionId);
   const terms = (a.terms ?? {}) as Terms;
   const decides = can("approve");
+  const destroys = a.kind === "Destroy";
+  const certificate = useData<S<"CertificateView">>(destroys && a.state === "Done" ? `/api/approvals/${a.id}/certificate` : null);
   // The final pages are not masked, so other readers see them only at levels that anyone may download.
   const final = a.rendition && version && (decides || version.level === "L1" || version.level === "L2") ? a.rendition : undefined;
   const close = () => setDialog(undefined);
@@ -82,6 +86,12 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
             <Icon of={FileText} />
             開啟文件
           </Link>
+        )}
+        {can("sign") && (
+          <button type="button" className="danger" onClick={() => setDialog("decline")}>
+            <Icon of={Undo2} />
+            不簽署
+          </button>
         )}
         {can("link") && (
           <button type="button" className="primary" disabled={busy} onClick={() => void run(async () => setAddress((await request<S<"LinkAddress">>("POST", `/api/approvals/${a.id}/link`)).url))}>
@@ -113,15 +123,21 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
               <Icon of={Undo2} />
               退回
             </button>
-            <button type="button" className="primary" onClick={() => setDialog("approve")}>
-              <Icon of={Check} />
-              核准
+            <button type="button" className={destroys ? "danger" : "primary"} onClick={() => setDialog("approve")}>
+              <Icon of={destroys ? FileX2 : Check} />
+              {destroys ? "同意銷毀" : "核准"}
             </button>
           </div>
         )}
       </header>
       <Problem error={error} />
       <State a={a} />
+      {decides && destroys && (
+        <Strip icon={TriangleAlert} tone="red">
+          <strong>核准後會永久刪除這份文件。</strong>平台已確認可以銷毀，而且沒有受到保留。執行前會再確認一次。
+        </Strip>
+      )}
+      <Signing a={a} me={me} reload={reload} />
       {final && (
         <div className="tools">
           {final.changes !== null && (
@@ -134,11 +150,13 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
               </button>
             </div>
           )}
-          <p className="quiet">這是{a.companySignature ? "核准後會蓋章的" : "送審的"}定稿，內容沒有遮罩。你看過的每一頁都會留下紀錄。</p>
+          <p className="quiet">這是{a.companySignature ? "核准後會蓋章的" : a.signers.length ? "核准後要簽署的" : "送審的"}定稿，內容沒有遮罩。你看過的每一頁都會留下紀錄。</p>
         </div>
       )}
       <div className="open">
-        {version ? (
+        {certificate.data ? (
+          <Certificate of={certificate.data} />
+        ) : version ? (
           <section className="preview" aria-label="文件預覽">
             <header className={version.level ?? undefined}>
               <span>{version.level && levelName(version.level)}</span>
@@ -149,11 +167,13 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
             </header>
             {!final ? <Preview key={version.id} version={version} /> : changes ? <Changes id={a.id} before={doc?.effectiveVersion ?? null} /> : <FinalPages id={a.id} pages={final.pages} />}
           </section>
+        ) : a.canRead && !document.error ? (
+          <Loading />
         ) : (
           <section className="preview">
             <div className="blank">
-              <h2>這裡不顯示文件內容</h2>
-              <p>你只看得到案件資料。輪到你簽核時，才能閱讀這份文件。</p>
+              <h2>{destroys ? "你沒有這份文件的檢視權限" : "這裡不顯示文件內容"}</h2>
+              <p>{destroys ? "銷毀申請不會讓簽核人看到內容。需要確認內容時，請洽申請人或部門主管。" : "你只看得到案件資料。輪到你簽核時，才能閱讀這份文件。"}</p>
             </div>
           </section>
         )}
@@ -168,7 +188,7 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
             <dt>用途</dt>
             <dd>
               <KindMark kind={a.kind} />
-              {a.kind === "Publish" && doc?.type?.name}，v{a.versionNumber}
+              {a.kind === "Publish" && doc?.type?.name}，{destroys ? "所有版本" : `v${a.versionNumber}`}
             </dd>
             {a.kind === "Publish" && (
               <>
@@ -203,7 +223,7 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
           </dl>
           {terms.detected && terms.level && terms.level < terms.detected && <p className="notice">自動檢測的結果是 {levelName(terms.detected)}，這次申請低於檢測結果。請確認原因。</p>}
           <div>
-            <p className="quiet">送件說明</p>
+            <p className="quiet">{destroys ? "原因" : "送件說明"}</p>
             <p className="said">{a.reason}</p>
           </div>
           <hr />
@@ -225,6 +245,7 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
           }}
         />
       )}
+      {dialog === "decline" && <Decline a={a} onClose={close} onDone={leave("/approvals/finished")} />}
       {dialog === "withdraw" && <Withdraw id={a.id} name={a.documentName} onClose={close} />}
       {address && <LinkAddress url={address} onClose={() => setAddress(undefined)} />}
     </main>
@@ -234,18 +255,20 @@ function Opened({ a, me }: { a: Case; me: S<"MeView"> }) {
 const PURPOSE: Record<S<"ApprovalKind">, string> = { Publish: "發布這個版本", Download: "讓申請人下載這個檔案", LowerLevel: "調降這份文件的分級", External: "把這個版本交給外部收件人", Destroy: "永久刪除這份文件的所有版本" };
 
 function State({ a }: { a: Case }) {
+  const checking = a.state === "Signing" && a.signers.some((s) => s.state !== "Signed");
+  if (checking) return null;
   if (a.state === "Preparing") return <Strip icon={Clock3}>正在產生定稿，完成後才會通知簽核人。</Strip>;
   if (a.state === "Signing")
     return (
       <Strip icon={Stamp} tone="gold">
-        <strong>全部關卡已核准，{a.kind === "Destroy" ? "正在銷毀檔案。" : a.kind === "LowerLevel" ? "正在搬移檔案。" : "正在蓋公司簽章。"}</strong>
+        <strong>全部關卡已核准，{a.kind === "Destroy" ? "正在銷毀檔案。" : a.kind === "LowerLevel" ? "正在搬移檔案。" : a.signers.length ? "所有人都已簽署，正在完成。" : "正在蓋公司簽章。"}</strong>
         {a.problem ? `${a.problem} 恢復後會自動完成，不需要重新簽核。` : "完成後會自動更新。"}
       </Strip>
     );
   if (a.state === "Failed" || (a.state === "Returned" && a.problem))
     return (
       <Strip icon={TriangleAlert} tone="red">
-        <strong>{a.state === "Failed" ? "這個案件無法繼續。" : "平台已退回這個案件。"}</strong>
+        <strong>{a.state === "Failed" ? "這個案件無法繼續。" : a.signers.length ? "這個案件已退回。" : "平台已退回這個案件。"}</strong>
         {a.problem}
       </Strip>
     );
@@ -256,6 +279,93 @@ function State({ a }: { a: Case }) {
       </Strip>
     );
   return null;
+}
+
+/** Signing with one's own card happens on one's own computer. The platform only hands out the file and checks what comes back. */
+function Signing({ a, me, reload }: { a: Case; me: S<"MeView">; reload: () => void }) {
+  const { busy, error, run } = useAction();
+  const now = a.state === "Signing" && a.signers.find((s) => s.state === "Turn" || s.state === "Checking");
+  if (!now) return null;
+  const mine = now.person.id === me.id;
+  if (now.state === "Checking") return <Strip icon={Clock3}>{mine ? "正在檢查你的簽章。你可以離開這一頁，有問題會通知你。" : `正在檢查${now.person.name}的簽章。`}</Strip>;
+  if (!a.actions.includes("sign"))
+    return (
+      <Strip icon={PenLine} tone="gold">
+        <strong>等待{now.person.name}用個人憑證簽署。</strong>全部簽完後會自動完成。
+      </Strip>
+    );
+  const file = `/api/approvals/${a.id}/signing-file`;
+  return (
+    <>
+      {now.problem ? (
+        <Strip icon={TriangleAlert} tone="red">
+          <strong>上次的檔案沒有被接受。</strong>
+          {now.problemText}
+        </Strip>
+      ) : (
+        <Strip icon={PenLine} tone="gold">
+          <strong>輪到你簽署。</strong>平台不會接觸你的憑證密碼，簽署在你自己的電腦上完成。
+        </Strip>
+      )}
+      <ol className="signing" aria-label="簽署步驟">
+        <li>
+          <div>
+            <strong>下載待簽的 PDF</strong>
+            <small>請用這個檔案，不要另外轉檔。</small>
+          </div>
+          <a className="button" href={file} download>
+            <Icon of={Download} />
+            下載 PDF
+          </a>
+        </li>
+        <li>
+          <div>
+            <strong>用你的憑證簽署</strong>
+            <small>在自己的電腦上，用發證機構的簽署軟體。能加時間戳記時請一併加上。</small>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>上傳簽好的檔案</strong>
+            <small>平台會檢查憑證、內容和前面的簽章。</small>
+          </div>
+          <FileButton accept=".pdf" disabled={busy} onFiles={([signed]) => signed && void run(() => request("POST", `/api/approvals/${a.id}/signature`, signed).then(reload))}>
+            上傳簽好的 PDF
+          </FileButton>
+        </li>
+      </ol>
+      <Problem error={error} />
+    </>
+  );
+}
+
+function Decline({ a, onClose, onDone }: { a: Case; onClose: () => void; onDone: () => void }) {
+  const { busy, error, onSubmit } = useAction();
+  return (
+    <Dialog title="不簽署這份文件" onClose={onClose}>
+      <form
+        className="stack"
+        onSubmit={onSubmit(async (form) => {
+          await request("POST", `/api/approvals/${a.id}/decline`, { comment: text(form, "comment") });
+          onDone();
+        })}
+      >
+        <p>案件會結束並退回給{a.requester.name}，已經簽好的部分不再有效。</p>
+        <Field label="原因">
+          <textarea name="comment" required maxLength={1000} rows={3} />
+        </Field>
+        <Problem error={error} />
+        <div className="line">
+          <button className="danger" disabled={busy}>
+            送出
+          </button>
+          <button type="button" onClick={onClose}>
+            取消
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
 }
 
 /** What will be signed, page by page. The server notes who read which page. */

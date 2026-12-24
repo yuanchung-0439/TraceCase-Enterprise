@@ -114,6 +114,31 @@ public class AuditChainTests(Fixture fixture) : SigningTest(fixture)
     }
 
     [Fact]
+    public async Task Audit_staff_see_when_the_log_was_last_checked_and_what_did_not_match()
+    {
+        var admin = await SignedIn(Main, "admin");
+        var none = await Get(admin, "/api/audit/chain");
+        Assert.Equal(JsonValueKind.Null, none.GetProperty("at").ValueKind);
+        await Events(3);
+        Assert.True(await Summarise());
+        var fine = await Get(admin, "/api/audit/chain");
+        Assert.True(fine.GetProperty("position").GetInt64() >= 3);
+        Assert.True(fine.GetProperty("signed").GetBoolean());
+        Assert.Equal(2555, fine.GetProperty("lockDays").GetInt32());
+        Assert.Equal(JsonValueKind.Null, fine.GetProperty("caseId").ValueKind);
+
+        await Tamper("delete from audit_events where id = (select event_id from audit_links where position = 2)");
+        Clock.Offset += TimeSpan.FromDays(1);
+        admin = await SignedIn(Main, "admin");
+        Assert.False(await Summarise());
+        var broken = await Get(admin, "/api/audit/chain");
+        Assert.Equal(1, broken.GetProperty("problems").GetInt32());
+        await using var db = Db();
+        Assert.Equal((await db.SecurityCases.SingleAsync()).Id, broken.GetProperty("caseId").GetGuid());
+        await Refused(403, "duty_required", (await SignedIn(Main, "member")).GetAsync("/api/audit/chain"));
+    }
+
+    [Fact]
     public async Task An_event_that_commits_late_is_still_linked()
     {
         await using var slow = new NpgsqlConnection(Url);

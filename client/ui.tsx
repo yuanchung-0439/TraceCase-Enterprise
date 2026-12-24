@@ -324,6 +324,17 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
+/** Pages that belong together, one of them open. */
+export const Switch = ({ label, items }: { label: string; items: { name: string; href: string; current: boolean }[] }) => (
+  <nav className="toggle" aria-label={label}>
+    {items.map((i) => (
+      <Link key={i.href} href={i.href} current={i.current}>
+        {i.name}
+      </Link>
+    ))}
+  </nav>
+);
+
 const narrow = globalThis.matchMedia?.("(max-width: 760px)");
 const watchWidth = (notify: () => void) => {
   narrow?.addEventListener("change", notify);

@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core;
 using TraceCase.Core.Access;
+using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Security;
 
@@ -16,7 +17,9 @@ public sealed record VerdictInput(bool Approve, string Note);
 public sealed record PolicyInput(PolicyTerms Terms, string Reason);
 public sealed record PolicyRef(int Revision);
 public sealed record PolicyView(int Revision, PolicyState State, PolicyTerms Terms, string Reason, string ProposedBy, DateTimeOffset ProposedAt, string? DecidedBy, DateTimeOffset? DecidedAt, string? Note, bool CanDecide);
-public sealed record PoliciesView(PolicyTerms Current, IReadOnlyList<PolicyView> History);
+/// <summary>When the audit log last matched its chain, and the open case when it did not. All null before the first check.</summary>
+public sealed record ChainView(DateOnly? Day, long? Position, DateTimeOffset? At, bool Signed, int LockDays, Guid? CaseId, int Problems, DateTimeOffset? FoundAt);
+public sealed record PoliciesView(PolicyTerms Current, PolicyTerms Initial, IReadOnlyList<PolicyView> History);
 
 static class SecurityEndpoints
 {
@@ -24,6 +27,13 @@ static class SecurityEndpoints
 
     public static void MapSecurity(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/audit/chain", async (TraceDb db, AuditChain chain) =>
+        {
+            var seal = await db.AuditSeals.AsNoTracking().OrderByDescending(s => s.Day).FirstOrDefaultAsync();
+            var open = await db.SecurityCases.AsNoTracking().SingleOrDefaultAsync(c => c.Kind == CaseKind.AuditChain && c.State != CaseState.Closed);
+            return new ChainView(seal?.Day, seal?.Position, seal?.At, seal?.SignedAt is not null, chain.LockDays, open?.Id, open?.Count ?? 0, open?.LastAt);
+        }).RequireDuty(Duty.Audit);
+
         var security = app.MapGroup("/api/security").RequireDuty(Duty.Security | Duty.Audit);
         security.MapGet("/cases", async (SecurityCases cases, TraceDb db, HttpContext http, CaseState? state, long? cursor) =>
         {
@@ -65,7 +75,7 @@ static class SecurityEndpoints
         security.MapGet("/policies", async (LevelPolicies policies, TraceDb db, HttpContext http) =>
         {
             var me = http.PersonId();
-            return new PoliciesView(await policies.Current(), await db.LevelPolicies.OrderByDescending(p => p.Revision).Take(PageSize).Select(p => new PolicyView(p.Revision, p.State, p.Terms, p.Reason,
+            return new PoliciesView(await policies.Current(), policies.Initial, await db.LevelPolicies.OrderByDescending(p => p.Revision).Take(PageSize).Select(p => new PolicyView(p.Revision, p.State, p.Terms, p.Reason,
                 db.People.Where(x => x.Id == p.ProposedById).Select(x => x.Name).First(), p.ProposedAt, db.People.Where(x => x.Id == p.DecidedById).Select(x => x.Name).FirstOrDefault(), p.DecidedAt, p.Note,
                 p.State == PolicyState.Proposed && p.ProposedById != me)).ToListAsync());
         });

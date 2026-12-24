@@ -3,9 +3,10 @@ namespace TraceCase.Core.Approvals;
 /// <summary>Cases keep a code, or a sentence written by the engine. People always read a sentence.</summary>
 public static class ApprovalProblem
 {
-    public static string? Text(string? problem) => problem switch
+    public static string? Text(ApprovalState state, string? problem) => problem switch
     {
         null => null,
+        _ when state == ApprovalState.Returned => problem, // The words of the signer who declined.
         "dependency_unavailable" => "平台暫時連不上需要的服務。",
         "check_failed" => "簽章沒有通過驗證。",
         "approved_changed" or "prepared_changed" or "integrity" => "檔案內容和核准時不一致。",

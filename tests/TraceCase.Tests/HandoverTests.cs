@@ -32,6 +32,14 @@ public class HandoverTests(Fixture fixture) : GovernanceTest(fixture)
     }
 
     /// <summary>A document in the personal space of "member", and the space itself.</summary>
+    [Fact]
+    public async Task Others_see_whose_personal_space_it_is()
+    {
+        var (document, _) = await Personal();
+        var items = (await Get(await As("admin"), "/api/records/documents")).GetProperty("items").EnumerateArray();
+        Assert.Equal("測試 member的個人空間", items.Single(d => d.GetProperty("id").GetGuid() == document).GetProperty("spaceName").GetString());
+    }
+
     async Task<(Guid Document, Guid Space)> Personal()
     {
         var spaces = await Get(await As("member"), "/api/spaces");

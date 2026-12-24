@@ -1,9 +1,10 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { BadgeCheck, Ban, Calendar, ChevronLeft, ChevronRight, Clock3, Download, History, Link2, Lock, Monitor, Pencil, Send, ShieldCheck, SquarePen, Stamp, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { Archive, ArchiveRestore, BadgeCheck, Ban, Calendar, ChevronLeft, ChevronRight, Clock3, Download, History, Link2, Lock, Monitor, Pencil, PenLine, Send, ShieldCheck, SquarePen, Stamp, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { type Refusal, request, type S } from "../api";
 import { Discussion } from "../Discussion";
 import { CheckOutDialog, EditStrip, situation } from "../Editing";
 import { actionName, facts, resultName } from "../events";
+import { archivable, KeepDialog, KeepStrip } from "../Governance";
 import { useChanges } from "../live";
 import { Members } from "../Members";
 import { PersonPicker, type Principal } from "../PersonPicker";
@@ -90,7 +91,7 @@ export function DocumentPage({ id, me, spaces, onPlace, open, refusal, onSettled
   return <Opened doc={doc} me={me} open={open} refusal={refusal} reload={reload} inSpace={spaces?.some((s) => s.id === doc.spaceId) ?? false} />;
 }
 
-type Dialogs = "edit" | "checkOut" | "delete" | "retire" | "withdraw" | Exclude<S<"ApprovalKind">, "Destroy">;
+type Dialogs = "archive" | "unarchive" | "destroy" | "review" | "edit" | "checkOut" | "delete" | "retire" | "withdraw" | Exclude<S<"ApprovalKind">, "Destroy">;
 
 function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"MeView">; open: URLSearchParams; refusal?: Refusal; reload: () => void; inSpace: boolean }) {
   const can = (action: string) => doc.actions.includes(action);
@@ -189,11 +190,23 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
                 廢止
               </button>
             )}
+            {archivable(doc) && (
+              <button type="button" onClick={() => setDialog("archive")}>
+                <Icon of={Archive} />
+                封存
+              </button>
+            )}
             <button type="button" className="danger" onClick={() => setDialog("delete")}>
               <Icon of={Trash2} />
               刪除
             </button>
           </More>
+        )}
+        {doc.archivedAt && can("manage") && asked !== "destroy" && (
+          <button type="button" onClick={() => setDialog("unarchive")}>
+            <Icon of={ArchiveRestore} />
+            取消封存
+          </button>
         )}
         {!stopped && (takes || submits) && upload(true)}
         {about.data?.actions.includes("withdraw") && (
@@ -205,7 +218,7 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
         {can("download") && (
           <button type="button" className={takes ? "primary" : undefined} onClick={() => (needsPass ? setDialog("Download") : save(current!, !!current!.signedAt))}>
             <Icon of={Download} />
-            {needsPass ? "申請下載" : current!.signedAt ? "下載已簽章 PDF" : "下載"}
+            {needsPass ? "申請下載" : current!.signedAt ? (doc.type?.signature === "S3" ? "下載已簽署 PDF" : "下載已簽章 PDF") : "下載"}
           </button>
         )}
         {!stopped && leads && upload(online || (down && borrows))}
@@ -231,7 +244,7 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
         {signing && (
           <Link className="button primary" href={`/approvals/${signing}`}>
             <Icon of={Pencil} />
-            前往簽核
+            {state === "Signing" ? "前往簽署" : "前往簽核"}
           </Link>
         )}
       </header>
@@ -243,6 +256,7 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
       )}
       <Problem error={error ?? (down ? undefined : refusal)} />
       <EditStrip doc={doc} me={me} down={down} reload={reload} manages={can("manage")} onCheckOut={borrows ? () => setDialog("checkOut") : undefined} />
+      <KeepStrip doc={doc} me={me} asked={asked === "destroy"} onAct={setDialog} />
       <Situation doc={doc} version={version} about={about.data} choose={setChosen} />
       {doc.downloadRule === "Approval" &&
         can("download") &&
@@ -299,6 +313,17 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
           <Problem error={error} />
         </Dialog>
       )}
+      {(dialog === "archive" || dialog === "unarchive" || dialog === "destroy" || dialog === "review") && (
+        <KeepDialog
+          what={dialog}
+          doc={doc}
+          onClose={close}
+          onDone={() => {
+            setAsked(dialog);
+            reload();
+          }}
+        />
+      )}
       {dialog === "retire" && <Retire doc={doc} onClose={close} reload={reload} />}
       {dialog === "withdraw" && about.data && <Withdraw id={about.data.id} name={doc.name} onClose={close} />}
       {(dialog === "Publish" || dialog === "Download" || dialog === "LowerLevel" || dialog === "External") && (
@@ -323,10 +348,18 @@ function Situation({ doc, version, about, choose }: { doc: Doc; version: Version
   if (!doc.type) return null;
   const effective = doc.effectiveVersion;
   if (version.stage === "InReview") {
+    const signer = about?.state === "Signing" && about.signers.find((s) => s.state === "Turn" || s.state === "Checking");
+    if (signer)
+      return (
+        <Strip icon={PenLine} tone="gold">
+          <strong>{signer.state === "Turn" ? `全部關卡已核准，等待${signer.person.name}簽署。` : `正在檢查${signer.person.name}的簽章。`}</strong>
+          全部簽完後會自動生效。
+        </Strip>
+      );
     if (about?.state === "Signing" || about?.state === "Failed")
       return (
         <Strip icon={about.state === "Failed" ? TriangleAlert : Stamp} tone={about.state === "Failed" ? "red" : "gold"}>
-          <strong>{about.state === "Failed" ? "案件無法繼續。" : "全部關卡已核准，正在蓋公司簽章。"}</strong>
+          <strong>{about.state === "Failed" ? "案件無法繼續。" : "全部關卡已核准，正在完成簽章。"}</strong>
           {about.problem} {about.state === "Signing" && "完成後會自動生效，不需要重新簽核。"}
         </Strip>
       );
@@ -346,6 +379,8 @@ function Situation({ doc, version, about, choose }: { doc: Doc; version: Version
         {effective && `在那之前，其他成員看到的仍是 v${effective}。`}
       </Strip>
     );
+  // An archived document says so itself.
+  if (version.stage === "Retired" && doc.archivedAt && !effective) return null;
   if (version.stage === "Retired")
     return (
       <Strip icon={History} action={effective ? <SeeVersion doc={doc} number={effective} choose={choose} label="查看生效版" /> : undefined}>
@@ -367,6 +402,13 @@ function Situation({ doc, version, about, choose }: { doc: Doc; version: Version
     return (
       <Strip icon={Pencil} action={<SeeVersion doc={doc} number={next.number} choose={choose} label="查看草稿" />}>
         v{next.number} 草稿正在修改，只有編輯者看得到。
+      </Strip>
+    );
+  if (version.signedAt && about?.signers.length)
+    return (
+      <Strip icon={BadgeCheck}>
+        <strong>{about.signers.map((s) => s.person.name).join("和")}的簽章有效。</strong>
+        {version.longTerm ? "已加上長期驗證資料，憑證到期後仍然可以證明。" : "下載後可用 PDF 閱讀軟體檢查。"}
       </Strip>
     );
   return version.signedAt ? (
@@ -653,6 +695,18 @@ function Side({
         <dd>{doc.responsible.name}</dd>
         <dt>更新</dt>
         <dd>{when(doc.updatedAt)}</dd>
+        {doc.nextReviewOn && (
+          <>
+            <dt>下次複審</dt>
+            <dd>{day(doc.nextReviewOn)}</dd>
+          </>
+        )}
+        {doc.retainUntil && (
+          <>
+            <dt>保存到</dt>
+            <dd>{day(doc.retainUntil)}</dd>
+          </>
+        )}
       </dl>
       <div role="tablist" aria-label="文件資訊分頁" onKeyDown={move}>
         {tabs.map((t) => (
