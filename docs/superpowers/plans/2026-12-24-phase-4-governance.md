@@ -53,8 +53,8 @@
 - 資料庫觸發程序：有未解除保留時，拒絕 `documents` 的 `deleted_at`、`destroyed_at` 由空變有值，拒絕刪除 `documents`、`versions`、`renditions`、`held_documents`，並拒絕清空 `versions.object_key`。
 - 封存：管理者對沒有生效中、待生效、審核中版本的受控文件執行；封存後 `Demand(Edit)` 回 `archived`；可解除封存。
 
-- [ ] 測試：`Held_document_cannot_be_deleted_by_the_app_or_by_sql`、`A_released_hold_frees_it_unless_another_holds_it`、`A_document_that_was_in_force_cannot_go_to_the_bin`、`Only_records_staff_hold_and_they_never_get_content`、`An_archived_document_is_read_only`、`Retention_counts_from_the_chosen_day`（含從未生效、無期限）
-- [ ] 跑測試確認失敗 → 實作與 migration `Governance` → 通過 → Commit
+- [x] 測試：`Held_document_cannot_be_deleted_by_the_app_or_by_sql`、`A_released_hold_frees_it_unless_another_holds_it`、`A_document_that_was_in_force_cannot_go_to_the_bin`、`Only_records_staff_hold_and_they_never_get_content`、`An_archived_document_is_read_only`、`Retention_counts_from_the_chosen_day`（含從未生效、無期限）
+- [x] 跑測試確認失敗 → 實作與 migration `Governance` → 通過 → Commit
 
 ### Task 2: 銷毀
 
@@ -71,8 +71,8 @@
 - 核准後才被保留：案件進入 `Failed`，問題 `legal_hold`，檔案不動。
 - 證明註明：「備份中的副本會在備份週期到期時清除。」天數由 `Governance:BackupDays`（預設 35）決定。
 
-- [ ] 測試：`Every_copy_is_gone_and_the_digests_remain`（直接列出所有儲存區）、`A_hold_after_the_approval_still_wins`、`Running_twice_makes_one_certificate`、`Too_early_or_held_cannot_be_requested`、`A_destroyed_document_is_gone_from_lists_search_and_bin`
-- [ ] 失敗 → 實作 → 通過 → Commit
+- [x] 測試：`Every_copy_is_gone_and_the_digests_remain`（直接列出所有儲存區）、`A_hold_after_the_approval_still_wins`、`Running_twice_makes_one_certificate`、`Too_early_or_held_cannot_be_requested`、`A_destroyed_document_is_gone_from_lists_search_and_bin`
+- [x] 失敗 → 實作 → 通過 → Commit
 
 ### Task 3: 到期複審
 
@@ -82,8 +82,8 @@
 
 規則：生效日加週期算出 `NextReviewOn`；30 天前與逾期當天各通知責任人一次，責任人停權時通知其主管；續用從今天重新起算並寫稽核；廢止清空。
 
-- [ ] 測試：`The_responsible_person_is_told_once_before_and_once_when_late`、`Confirming_starts_the_next_period`、`Changing_the_cycle_changes_open_dates`、`A_person_who_left_does_not_swallow_the_reminder`
-- [ ] 失敗 → 實作 → 通過 → Commit
+- [x] 測試：`The_responsible_person_is_told_once_before_and_once_when_late`、`Confirming_starts_the_next_period`、`Changing_the_cycle_changes_open_dates`、`A_person_who_left_does_not_swallow_the_reminder`
+- [x] 失敗 → 實作 → 通過 → Commit
 
 ### Task 4: 離職與調職交接
 
@@ -97,8 +97,8 @@
 - 指定接手人：責任文件轉給對方（必須能編輯該位置，否則列出缺權限的空間並拒絕）；`Left` 的個人空間給接手人管理權；簽出與未完成交辦一併轉移或釋放。
 - 重新啟用帳號時，未完成的 `Left` 取消。
 
-- [ ] 測試：`Turning_an_account_off_lists_what_is_left_for_the_manager`、`The_successor_takes_over_documents_and_the_personal_space`、`Nobody_else_may_assign_and_the_manager_sees_no_content`、`Without_a_manager_records_staff_see_it`、`Moving_department_hands_over_only_the_old_places`
-- [ ] 失敗 → 實作 → 通過 → Commit
+- [x] 測試：`Turning_an_account_off_lists_what_is_left_for_the_manager`、`The_successor_takes_over_documents_and_the_personal_space`、`Nobody_else_may_assign_and_the_manager_sees_no_content`、`Without_a_manager_records_staff_see_it`、`Moving_department_hands_over_only_the_old_places`
+- [x] 失敗 → 實作 → 通過 → Commit
 
 ### Task 5: 稽核鏈
 
@@ -114,8 +114,8 @@
 - 核對失敗：通知稽核與資安，開立案件，不再簽當日摘要。沒有公司憑證時仍寫入摘要，但標示未簽章。
 - SIEM：設定 `Siem:Url` 時以 NDJSON 逐批送出，記錄已送位置，失敗不遺漏、可能重送，每筆帶位置供去重。
 
-- [ ] 測試：`Changing_deleting_or_inserting_an_event_is_found`（資料庫擁有者停用觸發程序後直接改）、`Cutting_the_end_is_found_by_the_sealed_summary`、`An_event_that_commits_late_is_still_linked`、`Two_servers_make_one_chain`、`A_sealed_summary_cannot_be_deleted`、`Export_repeats_but_never_skips`
-- [ ] 失敗 → 實作 → 通過 → Commit
+- [x] 測試：`Changing_deleting_or_inserting_an_event_is_found`（資料庫擁有者停用觸發程序後直接改）、`Cutting_the_end_is_found_by_the_sealed_summary`、`An_event_that_commits_late_is_still_linked`、`Two_servers_make_one_chain`、`A_sealed_summary_cannot_be_deleted`、`Export_repeats_but_never_skips`
+- [x] 失敗 → 實作 → 通過 → Commit
 
 ### Task 6: 資安中心與分級政策
 
@@ -130,8 +130,8 @@
 - 結案需另一位資安或稽核人員覆核。
 - 可調整：L1–L3 的下載方式、下載許可分鐘數、告警門檻。L4 固定要核准，L5 固定不開放。提出人與核准人必須不同，核准人需 `Duty.Audit` 或另一位 `Duty.Security`。立即生效，舊版保留。
 
-- [ ] 測試：`Many_downloads_open_one_case_and_it_grows`、`Night_downloads_of_sensitive_files_are_reported`、`Closing_needs_a_second_person`、`A_policy_needs_two_people_and_applies_at_once_on_both_servers`、`L4_can_never_be_direct`
-- [ ] 失敗 → 實作 → 通過 → Commit
+- [x] 測試：`Many_downloads_open_one_case_and_it_grows`、`Night_downloads_of_sensitive_files_are_reported`、`Closing_needs_a_second_person`、`A_policy_needs_two_people_and_applies_at_once_on_both_servers`、`L4_can_never_be_direct`
+- [x] 失敗 → 實作 → 通過 → Commit
 
 ### Task 7: 個人憑證簽章與長期驗證
 
@@ -150,21 +150,21 @@
 - 沒有時間戳時接受，但記錄平台收到的時間並標示。
 - 封存時對已簽章 PDF 加入驗證資料（憑證、CRL）與文件時間戳（B-LTA）。C# 依公司憑證鏈的 CRL 位址取得清單後交給引擎，引擎不連網；取不到時封存照常，標示「尚未補上長期驗證資料」並每日重試。
 
-- [ ] 測試：`Signers_go_in_order_and_the_document_comes_into_force_after_the_last`、`Another_persons_certificate_is_refused`、`A_changed_file_is_refused_and_can_be_sent_again`、`An_unregistered_signer_cannot_be_named`、`An_archived_signature_verifies_after_the_certificate_expired`
-- [ ] 失敗 → 實作 → 通過 → Commit
+- [x] 測試：`Signers_go_in_order_and_the_document_comes_into_force_after_the_last`、`Another_persons_certificate_is_refused`、`A_changed_file_is_refused_and_can_be_sent_again`、`An_unregistered_signer_cannot_be_named`、`An_archived_signature_verifies_after_the_certificate_expired`
+- [x] 失敗 → 實作 → 通過 → Commit
 
 ### Task 8: 設計稿
 
-- [ ] 既有設計稿加入：管理／保存、保留、保留明細、資安案件、案件明細、分級政策、稽核（含鏈狀態）、銷毀證明；首頁「即將到期」與「交接」；文件頁的複審、保留、封存、銷毀、個人簽署；手機首頁。截圖自查後更新並告知使用者，不停下來等。
+- [x] 既有設計稿加入：管理／保存、保留、保留明細、資安案件、案件明細、分級政策、稽核（含鏈狀態）、銷毀證明；首頁「即將到期」與「交接」；文件頁的複審、保留、封存、銷毀、個人簽署；手機首頁。截圖自查後更新並告知使用者，不停下來等。
 
 ### Task 9: 介面
 
 **Files:** Create `client/pages/Retention.tsx`、`client/pages/Security.tsx`、`client/Governance.tsx`；Modify `Home.tsx`、`Document.tsx`、`Admin.tsx`、`Approvals.tsx`、`Side.tsx`、`styles.css`；Test `tests/records.cjs`
 
-- [ ] 瀏覽器流程（先失敗）：1 文管建立保留後，管理者刪不掉文件；2 封存→申請銷毀→核准→看到證明；3 續用複審；4 停權→主管指定接手人→接手人看得到；5 大量下載→案件→第二人結案；6 分級政策兩人核准；7 個人簽署上傳錯檔被說明、正確檔完成
-- [ ] 鍵盤、390 px 寬、`Promise` 錯誤訊息；對照設計稿看截圖 → Commit
+- [x] 瀏覽器流程（先失敗）：1 文管建立保留後，管理者刪不掉文件；2 封存→申請銷毀→核准→看到證明；3 續用複審；4 停權→主管指定接手人→接手人看得到；5 大量下載→案件→第二人結案；6 分級政策兩人核准；7 個人簽署上傳錯檔被說明、正確檔完成
+- [x] 鍵盤、390 px 寬、`Promise` 錯誤訊息；對照設計稿看截圖 → Commit
 
 ### Task 10: 部署、停機與說明
 
-- [ ] `deploy/compose.yaml`：`tracecase-audit` 儲存區（Object Lock）、新設定；`tests/failover.cjs` 加：銷毀途中停一台、稽核鏈在換手後連續且核對通過；CI 加入 `records.cjs`；`docs/platform.md` 加「保存與銷毀」「資安中心」「稽核」「交接」。
-- [ ] `scripts/test.sh`、四組瀏覽器流程、完整停機測試全部通過 → Commit → 獨立審查與一次修正
+- [x] `deploy/compose.yaml`：`tracecase-audit` 儲存區（Object Lock）、新設定；`tests/failover.cjs` 加：銷毀途中停一台、稽核鏈在換手後連續且核對通過；CI 加入 `records.cjs`；`docs/platform.md` 加「保存與銷毀」「資安中心」「稽核」「交接」。
+- [x] `scripts/test.sh`、四組瀏覽器流程、完整停機測試全部通過 → Commit → 獨立審查與一次修正

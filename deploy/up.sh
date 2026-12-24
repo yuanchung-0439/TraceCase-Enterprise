@@ -21,6 +21,8 @@ if ! grep -q '^SIGNING_TIMESTAMP_URL=.' "$envfile"; then
   chmod g+r "$SIGNING_DIR"/*
   export COMPOSE_PROFILES=evaluation SIGNING_TIMESTAMP_URL=http://tsa:8318 SIGNING_NOTICE=測試憑證，不具效力
 fi
+# The authorities whose personal cards are accepted. Empty until somebody adds them, and then nobody can sign with a card.
+[ -e "$SIGNING_DIR/people.pem" ] || { mkdir -p "$SIGNING_DIR"; : >"$SIGNING_DIR/people.pem"; chmod 640 "$SIGNING_DIR/people.pem"; }
 # Online editing starts by itself in a trial. For production, set ONLINE_EDITING=true once the editor is licensed.
 setting() { sed -n "s/^$1=//p" "$envfile" | tail -1; }
 online=${ONLINE_EDITING:-$(setting ONLINE_EDITING)}

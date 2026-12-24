@@ -40,6 +40,7 @@ x-server: &server
     Signing__Pkcs12Path: /run/secrets/company.p12
     Signing__Pkcs12Password: ${SIGNING_PASSWORD:-}
     Signing__RootsPath: /run/secrets/root.pem
+    Signing__PersonalRootsPath: /run/secrets/people.pem
     Signing__TimestampUrl: ${SIGNING_TIMESTAMP_URL:-}
     Signing__Notice: ${SIGNING_NOTICE:-}
     External__Enabled: ${EXTERNAL_SHARING:-false}
@@ -51,12 +52,16 @@ x-server: &server
     Editing__PublicUrl: ${EDITING_PUBLIC_URL:-}
     Model__Url: ${MODEL_URL:-}
     Model__Name: ${MODEL_NAME:-}
+    Governance__BackupDays: ${BACKUP_DAYS:-35}
+    Audit__LockDays: ${AUDIT_LOCK_DAYS:-2555}
+    Siem__Url: ${SIEM_URL:-}
+    Siem__Token: ${SIEM_TOKEN:-}
     Mail__Host: ${MAIL_HOST:-}
     Mail__Port: ${MAIL_PORT:-587}
     Mail__User: ${MAIL_USER:-}
     Mail__Password: ${MAIL_PASSWORD:-}
     Mail__From: ${MAIL_FROM:-tracecase@localhost}
-  secrets: [company.p12, root.pem]
+  secrets: [company.p12, root.pem, people.pem]
   group_add: ["${SIGNING_GROUP:-0}"]
 
 services:
@@ -229,6 +234,7 @@ services:
 secrets:
   company.p12: {file: "${SIGNING_DIR}/company.p12"}
   root.pem: {file: "${SIGNING_DIR}/root.pem"}
+  people.pem: {file: "${SIGNING_DIR}/people.pem"}
   tsa.key: {file: "${SIGNING_DIR}/tsa.key"}
   tsa.pem: {file: "${SIGNING_DIR}/tsa.pem"}
 networks:

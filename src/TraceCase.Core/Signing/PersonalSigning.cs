@@ -16,7 +16,7 @@ namespace TraceCase.Core.Signing;
 /// <summary>Which authorities the platform believes. Read each time, so a renewed file needs no restart.</summary>
 public sealed class Roots(IConfiguration configuration)
 {
-    public bool Personal => configuration["Signing:PersonalRootsPath"] is { Length: > 0 } path && File.Exists(path);
+    public bool Personal => configuration["Signing:PersonalRootsPath"] is { Length: > 0 } path && new FileInfo(path) is { Exists: true, Length: > 0 };
     public string People() => File.ReadAllText(configuration["Signing:PersonalRootsPath"] ?? throw new InvalidOperationException("Signing:PersonalRootsPath is not set."));
     public string Company() => File.ReadAllText(configuration["Signing:RootsPath"] ?? throw new InvalidOperationException("Signing:RootsPath is not set."));
     /// <summary>Time stamps come from the company's side even when a person signs.</summary>

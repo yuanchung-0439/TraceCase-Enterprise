@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Documents;
@@ -252,6 +253,15 @@ public class PersonalSigningTests(Fixture fixture) : SigningTest(fixture)
         await SendSigned("member", id);
         await Report("member");
         Assert.Equal((ApprovalState.Done, 1, Stage.Effective), await Now(id));
+    }
+
+    [Fact]
+    public void An_empty_file_of_authorities_means_personal_signing_is_off()
+    {
+        var path = Path.GetTempFileName(); // What deploy/up.sh puts there until somebody adds the authorities.
+        Roots roots = new(new ConfigurationBuilder().AddInMemoryCollection([new("Signing:PersonalRootsPath", path)]).Build());
+        Assert.False(roots.Personal);
+        File.Delete(path);
     }
 
     [Fact]
