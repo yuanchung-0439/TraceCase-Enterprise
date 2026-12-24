@@ -27,9 +27,11 @@ export function tree(folders: Folder[]) {
   return below(null, 0);
 }
 
-export function FolderOptions({ folders }: { folders: Folder[] }) {
+/** Keeps a place the person cannot see as a choice, so saving something else never moves the item. */
+export function FolderOptions({ folders, current }: { folders: Folder[]; current?: string | null }) {
   return (
     <>
+      {current && !folders.some((f) => f.id === current) && <option value={current}>目前的位置（你沒有檢視權限）</option>}
       <option value="">空間最上層</option>
       {tree(folders).map(({ folder, depth }) => (
         <option key={folder.id} value={folder.id}>
@@ -104,7 +106,7 @@ export function Files({ place, folderId, query, spaces, reloadSpaces }: { place?
       {special ? (
         <Special key={special} kind={special} />
       ) : space ? (
-        <Place key={space.id + folderId} space={space} folders={folders} folder={folders.data?.find((f) => f.id === folderId)} folderId={folderId} query={query} />
+        <Place key={space.id + folderId + query} space={space} folders={folders} folder={folders.data?.find((f) => f.id === folderId)} folderId={folderId} query={query} />
       ) : (
         <main>
           {spaces && place ? (
@@ -151,22 +153,41 @@ function NewProject({ onClose, reload }: { onClose: () => void; reload: () => vo
 /** Loads the next 50 on request and joins them to the first page. */
 function useMore(path: string) {
   const first = useData<S<"PageOfDocumentItem">>(path, (d) => d.items.some((i) => i.pending === "Checking"));
-  const [more, setMore] = useState<{ path: string; items: Doc[]; next: string | null }>();
-  const { busy, error, run } = useAction();
-  const rest = more?.path === path ? more : undefined;
-  const next = rest ? rest.next : (first.data?.next ?? null);
+  const [pages, setPages] = useState(0);
+  const [rest, setRest] = useState<{ items: Doc[]; next: string | null }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Refusal>();
+  const start = first.data?.next ?? null;
+  // When the first page changes, rows move across its end. Loading the rest again keeps every row.
+  useEffect(() => {
+    if (!pages || !start) return setRest(undefined);
+    let live = true;
+    const load = async () => {
+      const items: Doc[] = [];
+      let next: string | null = start;
+      for (let i = 0; i < pages && next; i++) {
+        const page: S<"PageOfDocumentItem"> = await request("GET", `${path}${path.includes("?") ? "&" : "?"}cursor=${next}`);
+        items.push(...page.items);
+        next = page.next;
+      }
+      if (live) setRest({ items, next });
+    };
+    setBusy(true);
+    setError(undefined);
+    load()
+      .catch((e: Refusal) => live && setError(e))
+      .finally(() => live && setBusy(false));
+    return () => {
+      live = false;
+    };
+  }, [path, pages, start]);
+  const next = rest ? rest.next : start;
   const seen = new Set(first.data?.items.map((i) => i.id));
   return {
     items: first.data && [...first.data.items, ...(rest?.items.filter((i) => !seen.has(i.id)) ?? [])],
     error: first.error ?? error,
     reload: first.reload,
-    more: next
-      ? () =>
-          void run(async () => {
-            const page = await request<S<"PageOfDocumentItem">>("GET", `${path}${path.includes("?") ? "&" : "?"}cursor=${next}`);
-            setMore({ path, items: [...(rest?.items ?? []), ...page.items], next: page.next });
-          })
-      : undefined,
+    more: next ? () => setPages(pages + 1) : undefined,
     busy,
   };
 }
@@ -379,7 +400,7 @@ function FolderDialog({ space, folder, parentId, folders, onClose }: { space: Sp
         </Field>
         <Field label="位置">
           <select name="parent" defaultValue={folder?.parentId ?? parentId ?? ""}>
-            <FolderOptions folders={folders.data ?? []} />
+            <FolderOptions folders={folders.data ?? []} current={folder?.parentId} />
           </select>
         </Field>
         {folder && space.role === "Manager" && (

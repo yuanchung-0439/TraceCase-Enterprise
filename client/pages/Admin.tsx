@@ -8,7 +8,13 @@ import { Reviews } from "./Reviews";
 
 type Person = S<"PersonView">;
 type Department = S<"DepartmentView">;
-type Space = S<"SpaceView">;
+type Space = S<"AdminSpaceView">;
+
+/** Someone leaving is never held up, so say which spaces now need a new manager. */
+const unmanaged = async () => {
+  const names = (await request<Space[]>("GET", "/api/admin/spaces")).filter((s) => !s.managed).map((s) => s.name);
+  return names.length ? `這些空間目前沒有管理者：${names.join("、")}。請到「空間」指派。` : "";
+};
 type Position = Pick<S<"PositionView">, "departmentId" | "kind" | "isManager" | "from" | "to">;
 
 const PAGES: { id: string; name: string; duty: S<"Duty">; page: () => React.ReactNode }[] = [
@@ -192,6 +198,7 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
   const account = useAction();
   const seats = useAction();
   const [saved, setSaved] = useState("");
+  const [warning, setWarning] = useState("");
   const set = (i: number, patch: Partial<Position>) => setPositions(positions.map((p, n) => (n === i ? { ...p, ...patch } : p)));
   return (
     <Dialog title={person.name} onClose={onClose}>
@@ -209,6 +216,7 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
             ),
           );
           setSaved("帳號已儲存。");
+          setWarning(await unmanaged());
         })}
       >
         <Field label="姓名">
@@ -243,6 +251,7 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
           setSaved("");
           setPerson(await request<Person>("PUT", `/api/admin/people/${person.id}/positions`, positions.map(({ departmentId, kind, isManager, from, to }) => ({ departmentId, kind, isManager, from, to: to || null })), person.revision));
           setSaved("職務已儲存。");
+          setWarning(await unmanaged());
         })}
       >
         <h3>職務</h3>
@@ -296,6 +305,7 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
         </div>
         <Problem error={seats.error} />
         <p role="status">{saved}</p>
+        {warning && <p className="notice">{warning}</p>}
       </form>
     </Dialog>
   );
@@ -423,7 +433,10 @@ function Spaces() {
           <tbody>
             {data.map((s) => (
               <tr key={s.id}>
-                <td className="name">{s.name}</td>
+                <td className="name">
+                  {s.name}
+                  {!s.managed && <small className="problem">沒有管理者，請指派</small>}
+                </td>
                 <td>{SPACES[s.kind]}</td>
                 <td>
                   <button type="button" aria-label={`管理者 ${s.name}`} onClick={() => setOpen(s)}>

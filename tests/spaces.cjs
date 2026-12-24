@@ -1,9 +1,9 @@
-// Eight journeys through the real interface, and administration beside them. Uses BASE_URL with ADMIN_LOGIN and ADMIN_PASSWORD
+// Journeys through the real interface, with administration beside them. Uses BASE_URL with ADMIN_LOGIN and ADMIN_PASSWORD
 // when given, otherwise starts its own platform.
 const assert = require("node:assert/strict");
 const { mkdirSync } = require("node:fs");
 const { chromium } = require("playwright");
-const { secret, seed, start } = require("./platform-stack.cjs");
+const { client, secret, seed, start } = require("./platform-stack.cjs");
 
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -180,6 +180,35 @@ if (shots) mkdirSync(shots, { recursive: true });
       await shot(guard, "9-audit");
       await clerk.reload();
       await row(clerk, "空調配置.dwg").getByText("可用").waitFor();
+
+      // Turning off the only manager's account says which spaces need someone new.
+      await boss
+        .getByRole("navigation", { name: "管理項目" })
+        .getByRole("link", { name: "人員" })
+        .click();
+      const chief = await client(
+        origin,
+        staff.guard.login,
+        staff.guard.password,
+      );
+      await chief("POST", "/api/spaces", {
+        kind: "Project",
+        name: "搬遷 " + run,
+      });
+      await boss
+        .getByRole("button", { name: "編輯 " + staff.guard.name })
+        .click();
+      await edit.getByLabel("可以登入").uncheck();
+      await edit.getByRole("button", { name: "儲存帳號" }).click();
+      await edit.getByText(new RegExp("目前沒有管理者.*搬遷 " + run)).waitFor();
+      await edit.getByRole("button", { name: "關閉" }).click();
+      await boss
+        .getByRole("navigation", { name: "管理項目" })
+        .getByRole("link", { name: "空間" })
+        .click();
+      await row(boss, "搬遷 " + run)
+        .getByText("沒有管理者")
+        .waitFor();
 
       // The back button does not bring the last page of a signed-out person back.
       await boss.getByRole("button", { name: "登出" }).click();
@@ -378,7 +407,112 @@ if (shots) mkdirSync(shots, { recursive: true });
     }
     console.log("8 phone width");
 
-    await administration;
+    // 10. The next person on the same tab finds nothing of the last one.
+    const leaving = async () => {
+      const kept = () =>
+        fin.evaluate(() => localStorage.getItem("upload:unfinished"));
+      await fin.evaluate(() => localStorage.setItem("upload:unfinished", "1"));
+      await fin.reload();
+      await fin.getByLabel("上傳檔案").waitFor({ state: "attached" });
+      assert.equal(await kept(), "1", "a reload can still resume an upload");
+      await fin.route("**/chunks/*", () => {}); // Never answers, so the upload stays active.
+      await fin.getByLabel("上傳檔案").setInputFiles(txt("進行中.txt", "abc"));
+      await fin.getByRole("progressbar").waitFor();
+      await fin.getByRole("button", { name: "登出" }).click();
+      await fin.getByRole("button", { name: "取消" }).click();
+      await fin.getByRole("progressbar").waitFor();
+      await fin.getByRole("button", { name: "登出" }).click();
+      await fin.getByRole("button", { name: "停止上傳並登出" }).click();
+      await signIn(fin, people.hr);
+      assert.equal(await kept(), null);
+      assert.equal(await fin.getByText("進行中.txt").count(), 0);
+      assert.equal(await fin.getByText("連線設定.txt").count(), 0);
+      console.log("10 sign-out clears uploads");
+    };
+
+    // 11. Renaming a folder leaves it where it is, even when the folder above is hidden.
+    const renaming = async () => {
+      const manage = await client(origin, people.ga.login, people.ga.password);
+      const home = (await manage("GET", "/api/spaces")).find(
+        (s) => s.name === people.ga.space,
+      );
+      const folder = async (name, parentId) => {
+        const made = await manage("POST", "/api/folders", {
+          spaceId: home.id,
+          name,
+          parentId,
+        });
+        return manage(
+          "PATCH",
+          `/api/folders/${made.id}`,
+          { name, restricted: true, parentId },
+          made.revision,
+        );
+      };
+      const outer = await folder("人事案", null);
+      const inner = await folder("面試", outer.id);
+      const { people: found } = await manage(
+        "GET",
+        "/api/directory?q=" + encodeURIComponent(people.hr.name),
+      );
+      await manage("POST", `/api/spaces/${home.id}/grants`, {
+        kind: "Person",
+        principalId: found[0].id,
+        role: "Editor",
+        folderId: inner.id,
+      });
+      await hr.goto(`/files/${home.id}/${inner.id}`);
+      await hr.getByRole("button", { name: "資料夾設定" }).click();
+      await hr.getByLabel("名稱").fill("面試紀錄");
+      await hr.getByRole("button", { name: "儲存" }).click();
+      await hr.getByRole("heading", { name: "面試紀錄", level: 1 }).waitFor();
+      const after = await manage("GET", `/api/spaces/${home.id}/folders`);
+      assert.equal(after.find((f) => f.id === inner.id).parentId, outer.id);
+      console.log("11 rename keeps the place");
+    };
+
+    // 12. A list keeps itself current through a short outage and keeps every row while pages shift.
+    const listing = async () => {
+      const list = await open();
+      await signIn(list, people.hr);
+      const item = (name, pending = null) => ({
+        ...{ id: name, name, spaceId: "x", spaceName: "x", folderId: null },
+        ...{ level: "L2", currentVersion: 1, responsibleName: "x", pending },
+        ...{ updatedAt: new Date().toISOString(), deletedAt: null },
+      });
+      let asked = 0;
+      await list.route("**/api/documents?**", (route) => {
+        const cursor = new URL(route.request().url()).searchParams.get(
+          "cursor",
+        );
+        const page = (items, next = null) =>
+          route.fulfill({ json: { items, next } });
+        if (cursor === "one") return page([item("丁")]);
+        if (cursor === "two") return page([item("丙"), item("丁")]);
+        asked++;
+        if (asked === 1)
+          return page([item("乙", "Checking"), item("丙")], "one");
+        if (asked === 2) return route.fulfill({ status: 503, json: {} });
+        return page([item("甲"), item("乙")], "two");
+      });
+      await list.goto("/files/shared");
+      await list.getByRole("button", { name: "載入更多" }).click();
+      await list.getByRole("link", { name: "甲" }).waitFor();
+      for (const name of ["乙", "丙", "丁"])
+        await list.getByRole("link", { name, exact: true }).waitFor();
+      console.log("12 lists stay complete");
+    };
+
+    // These four do not depend on each other.
+    const results = await Promise.allSettled([
+      administration,
+      leaving(),
+      renaming(),
+      listing(),
+    ]);
+    const failed = results.filter((r) => r.status === "rejected");
+    for (const { reason } of failed.slice(1)) console.error(reason);
+    if (failed.length) throw failed[0].reason;
     assert.deepEqual(errors, []);
     console.log("All journeys passed.");
   } catch (error) {

@@ -69,6 +69,19 @@ export function dismiss(id: number) {
   for (const notify of listeners) notify();
 }
 
+export const isActive = () => items.some((i) => i.state === "sending" || i.state === "waiting");
+
+let owner: string | undefined;
+/** Nothing of one person's uploads may reach the next person on this tab. */
+export function belongTo(person: string | undefined) {
+  const before = owner;
+  owner = person;
+  if (!before || before === person) return; // A reloaded page keeps what is needed to resume.
+  items = [];
+  for (const key of Object.keys(localStorage)) if (key.startsWith("upload:")) localStorage.removeItem(key);
+  for (const notify of listeners) notify();
+}
+
 function start() {
   for (const notify of listeners) notify();
   const free = ATONCE - items.filter((i) => i.state === "sending").length;
@@ -102,12 +115,13 @@ async function follow(id: number, { documentId, versionId }: S<"UploadedView">) 
         return;
       }
     } catch (e) {
-      // Deleted, or the session ended. A lost connection is worth another try.
-      if ((e as Refusal).status) return dismiss(id);
+      // Deleted, or the session ended. A lost connection or a restarting server is worth another try.
+      const { status } = e as Refusal;
+      if (status >= 400 && status < 500) return dismiss(id);
     }
   }
 }
 
 addEventListener("beforeunload", (e) => {
-  if (items.some((i) => i.state === "sending" || i.state === "waiting")) e.preventDefault();
+  if (isActive()) e.preventDefault();
 });

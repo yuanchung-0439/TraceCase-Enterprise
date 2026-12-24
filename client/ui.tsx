@@ -76,7 +76,13 @@ export function useData<T>(path: string | null, busy?: (data: T) => boolean) {
         if (isBusy.current?.(data))
           timer = window.setTimeout(() => setTurn((n) => n + 1), 3000);
       },
-      (error) => live && setState((s) => ({ ...s, path, error })),
+      (error: Refusal) => {
+        if (!live) return;
+        setState((s) => ({ path, data: s.path === path ? s.data : undefined, error }));
+        // A list that watches for changes keeps watching through a short outage.
+        if (isBusy.current && (!error.status || error.status >= 500))
+          timer = window.setTimeout(() => setTurn((n) => n + 1), 3000);
+      },
     );
     return () => {
       live = false;

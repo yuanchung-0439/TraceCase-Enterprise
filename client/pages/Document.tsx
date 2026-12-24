@@ -173,7 +173,7 @@ function EditDialog({ doc, onClose, reload }: { doc: Doc; onClose: () => void; r
         {folders.data && (
           <Field label="位置">
             <select name="folder" defaultValue={doc.folderId ?? ""}>
-              <FolderOptions folders={folders.data} />
+              <FolderOptions folders={folders.data} current={doc.folderId} />
             </select>
           </Field>
         )}
@@ -324,7 +324,10 @@ function Side({ doc, version, choose, save, mine }: { doc: Doc; version: Version
           <>
             <p className="quiet">「{doc.spaceName}」的成員依空間權限存取。這裡列出另外分享的對象，上傳新版後會自動沿用。</p>
             {doc.actions.includes("share") ? (
-              <Members path={`/api/documents/${doc.id}/shares`} label="分享給" action="分享" roles={["Viewer", "Editor"]} empty="尚未另外分享。" responsible={mine} />
+              <>
+                {!doc.actions.includes("shareOutside") && <p className="quiet">你可以分享給看得到這個位置的人，例如讓對方也能編輯；對方離開空間後，分享會自動失效。要給其他部門，請洽空間管理者。</p>}
+                <Members path={`/api/documents/${doc.id}/shares`} label="分享給" action="分享" roles={["Viewer", "Editor"]} empty="尚未另外分享。" responsible={mine} />
+              </>
             ) : (
               <p>{doc.currentVersion ? "只有可編輯的成員能查看與調整分享。" : "文件通過安全檢測後才能分享。"}</p>
             )}

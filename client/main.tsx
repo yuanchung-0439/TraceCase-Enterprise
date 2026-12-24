@@ -7,7 +7,8 @@ import { DocumentPage } from "./pages/Document";
 import { Files } from "./pages/Files";
 import { Home } from "./pages/Home";
 import { Brand, Login, NewPassword } from "./pages/Login";
-import { Link, Loading, navigate, useAddress, useData } from "./ui";
+import { Dialog, Link, Loading, navigate, useAddress, useData } from "./ui";
+import { belongTo, isActive } from "./uploads";
 import { UploadTray } from "./UploadTray";
 
 function App() {
@@ -30,8 +31,12 @@ function Shell({ me }: { me: S<"MeView"> }) {
   const [, section = "", one, two] = address.pathname.split("/").map(decodeURIComponent);
   const spaces = useData<S<"SpaceView">[]>("/api/spaces");
   useHeading(address.pathname);
+  // Someone else may have signed in after this person's session ran out.
+  useEffect(() => belongTo(me.id), [me.id]);
+  const [asking, setAsking] = useState(false);
   const signOut = async () => {
     await request("POST", "/api/auth/logout").catch(() => {});
+    belongTo(undefined);
     session.ended();
   };
   return (
@@ -54,7 +59,7 @@ function Shell({ me }: { me: S<"MeView"> }) {
           )}
         </nav>
         <span className="who">{me.name}</span>
-        <button type="button" onClick={() => void signOut()}>
+        <button type="button" onClick={() => (isActive() ? setAsking(true) : void signOut())}>
           登出
         </button>
       </header>
@@ -75,6 +80,19 @@ function Shell({ me }: { me: S<"MeView"> }) {
         </main>
       )}
       <UploadTray />
+      {asking && (
+        <Dialog title="還有檔案正在上傳" onClose={() => setAsking(false)}>
+          <p>現在登出會停止上傳，還沒傳完的檔案需要重新上傳。</p>
+          <div className="line">
+            <button type="button" className="danger" onClick={() => void signOut()}>
+              停止上傳並登出
+            </button>
+            <button type="button" onClick={() => setAsking(false)}>
+              取消
+            </button>
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }

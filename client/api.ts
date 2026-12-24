@@ -148,9 +148,9 @@ export async function upload(
     saved?.removeItem(key);
     return done;
   } catch (e) {
-    // Refused for good, so a new attempt must start over.
-    const { status } = e as Refusal;
-    if (status >= 400 && status < 500 && status !== 401)
+    // Refused for good, so a new attempt must start over. Waiting for the last version is not for good.
+    const { status, code } = e as Refusal;
+    if (status >= 400 && status < 500 && status !== 401 && code !== "version_pending")
       saved?.removeItem(key);
     throw e;
   }

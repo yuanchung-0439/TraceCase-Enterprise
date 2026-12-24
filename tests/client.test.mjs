@@ -103,6 +103,36 @@ test("a failed chunk is retried, a refused one is not", async () => {
   assert.equal(tries, 1);
 });
 
+test("an upload that must wait for the previous version keeps what was sent", async () => {
+  const saved = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => saved.get(k) ?? null,
+    setItem: (k, v) => saved.set(k, v),
+    removeItem: (k) => saved.delete(k),
+  };
+  try {
+    for (const [code, kept] of [
+      ["version_pending", 1],
+      ["name_exists", 0],
+    ]) {
+      server({ size: 5 });
+      const inner = globalThis.fetch;
+      globalThis.fetch = (url, options) =>
+        url.endsWith("/complete")
+          ? json({ code, detail: "x" }, 409)
+          : inner(url, options);
+      await assert.rejects(
+        api.upload(file(5), { spaceId: code }, () => {}, 1),
+        { code },
+      );
+      assert.equal(saved.size, kept, code);
+      saved.clear();
+    }
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
 test("refusals keep their code, message and extra facts", async () => {
   globalThis.fetch = async (_, options) => {
     assert.equal(options.headers["X-TraceCase"], "1");

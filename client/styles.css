@@ -697,6 +697,10 @@ dt {
   padding-left: 12px;
   border-left: 4px solid transparent;
 }
+.versions p,
+.notice {
+  white-space: pre-line;
+}
 .versions li.shown {
   border-left-color: var(--green);
 }
