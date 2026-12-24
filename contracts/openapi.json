@@ -1336,6 +1336,112 @@
         }
       }
     },
+    "/api/inbox": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/InboxView"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notices": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notices/read": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/me/mail": {
+      "put": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/admin/departments": {
       "get": {
         "tags": [
@@ -2746,6 +2852,103 @@
           }
         }
       },
+      "InboxItem": {
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "documentName",
+          "requester",
+          "stepName",
+          "state",
+          "dueAt",
+          "createdAt",
+          "onBehalf"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InboxKind"
+          },
+          "documentName": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string"
+          },
+          "stepName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ApprovalState"
+          },
+          "dueAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "onBehalf": {
+            "type": "boolean"
+          }
+        }
+      },
+      "InboxKind": {
+        "enum": [
+          "Publish",
+          "Download",
+          "LowerLevel",
+          "External",
+          "Inspection"
+        ]
+      },
+      "InboxPage": {
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            }
+          },
+          "next": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "InboxView": {
+        "enum": [
+          "Waiting",
+          "Sent",
+          "Finished",
+          "Stuck"
+        ]
+      },
       "JsonElement": { },
       "Level": {
         "enum": [
@@ -2778,6 +2981,24 @@
           }
         }
       },
+      "MailInput": {
+        "required": [
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/MailMode"
+          }
+        }
+      },
+      "MailMode": {
+        "enum": [
+          "Immediate",
+          "Daily",
+          "Off"
+        ]
+      },
       "MeView": {
         "required": [
           "id",
@@ -2785,7 +3006,10 @@
           "name",
           "duties",
           "passwordTemporary",
-          "positions"
+          "positions",
+          "external",
+          "email",
+          "mailMode"
         ],
         "type": "object",
         "properties": {
@@ -2813,6 +3037,18 @@
             "items": {
               "$ref": "#/components/schemas/PositionView"
             }
+          },
+          "external": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mailMode": {
+            "$ref": "#/components/schemas/MailMode"
           }
         }
       },
@@ -2829,6 +3065,90 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "NoticeKind": {
+        "enum": [
+          "YourTurn",
+          "Returned",
+          "Finished",
+          "Overdue",
+          "Stuck",
+          "Expiring"
+        ]
+      },
+      "NoticesView": {
+        "required": [
+          "unread",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoticeView"
+            }
+          }
+        }
+      },
+      "NoticeView": {
+        "required": [
+          "id",
+          "kind",
+          "approvalId",
+          "number",
+          "documentId",
+          "documentName",
+          "at",
+          "read"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoticeKind"
+          },
+          "approvalId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "documentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "read": {
+            "type": "boolean"
           }
         }
       },
@@ -3002,6 +3322,12 @@
               "null",
               "boolean"
             ]
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3044,6 +3370,12 @@
             "items": {
               "$ref": "#/components/schemas/Duty"
             }
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3072,7 +3404,8 @@
           "duties",
           "external",
           "positions",
-          "revision"
+          "revision",
+          "email"
         ],
         "type": "object",
         "properties": {
@@ -3107,6 +3440,12 @@
           "revision": {
             "type": "integer",
             "format": "uint32"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3221,6 +3560,21 @@
           "Department",
           "DepartmentManagers"
         ]
+      },
+      "ReadInput": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
       },
       "ReassignInput": {
         "required": [

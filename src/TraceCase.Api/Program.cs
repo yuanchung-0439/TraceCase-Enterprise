@@ -13,14 +13,16 @@ using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Notices;
 using TraceCase.Core.Spaces;
 using TraceCase.Core.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Read lazily so tests and deployments can override it after this line.
-builder.Services.AddDbContext<TraceDb>((services, o) => o.UseTraceCase(
-    services.GetRequiredService<IConfiguration>().GetConnectionString("Main") ?? "Host=127.0.0.1;Database=tracecase;Username=tracecase_app"));
+static string Database(IServiceProvider services) =>
+    services.GetRequiredService<IConfiguration>().GetConnectionString("Main") ?? "Host=127.0.0.1;Database=tracecase;Username=tracecase_app";
+builder.Services.AddDbContext<TraceDb>((services, o) => o.UseTraceCase(Database(services)));
 builder.Services.AddDataProtection().SetApplicationName("TraceCase").PersistKeysToDbContext<TraceDb>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<RequestInfo>();
@@ -45,6 +47,13 @@ builder.Services.AddScoped<Routes>();
 builder.Services.AddScoped<Delegations>();
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddScoped<IApprovalOutcome, PublishOutcome>();
+builder.Services.AddScoped<Overdue>();
+builder.Services.AddScoped<Inbox>();
+builder.Services.AddScoped<Notifier>();
+builder.Services.AddSingleton(services => new NoticeFeed(Database(services), services.GetRequiredService<ILogger<NoticeFeed>>()));
+builder.Services.AddSingleton(services => services.GetRequiredService<IConfiguration>().GetSection("Mail").Get<MailSettings>() ?? new());
+builder.Services.AddSingleton(services => new PublicAddress((services.GetRequiredService<IConfiguration>()["PublicUrl"] ?? "https://localhost:8096").TrimEnd('/')));
+builder.Services.AddScoped<MailOutbox>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
@@ -110,6 +119,7 @@ app.MapDocuments();
 app.MapDownloads();
 app.MapApprovals();
 app.MapRoutes();
+app.MapNotices();
 app.MapInternal();
 app.MapPages();
 

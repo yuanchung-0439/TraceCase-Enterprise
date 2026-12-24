@@ -4,6 +4,7 @@ using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Notices;
 using Version = TraceCase.Core.Documents.Version;
 
 namespace TraceCase.Core.Approvals;
@@ -14,7 +15,7 @@ public sealed record SubmitInput(ApprovalKind Kind, Guid VersionId, string Reaso
 /// The only place that moves a case. Every change locks the document first, then the case, so two
 /// people acting at once are handled one after the other and each sees what the first one did.
 /// </summary>
-public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolver routes, IEnumerable<IApprovalOutcome> outcomes, AuditLog audit, OrganizationCalendar calendar)
+public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolver routes, IEnumerable<IApprovalOutcome> outcomes, Notifier notices, AuditLog audit, OrganizationCalendar calendar)
 {
     public static readonly TimeSpan ConfirmationLasts = TimeSpan.FromMinutes(5);
 
@@ -48,7 +49,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         foreach (var (step, order) in (await routes.Resolve(input.Kind, version.Document, LevelOf(version), actor, input.Amount)).Select((s, i) => (s, i + 1)))
             approval.Steps.Add(new()
             { Order = order, Name = step.Name, Mode = step.Mode, Duty = step.Duty, DueDays = step.DueDays, Seats = [.. step.People.Select(p => new Seat { PersonId = p })] });
-        Enter(approval, 1);
+        await Enter(approval, 1);
         db.Approvals.Add(approval);
         Log(actor, "submit", approval, version, new { kind = approval.Kind.ToString(), approval.Sha256, terms = approval.Terms, steps = approval.Steps.Select(s => new { s.Name, people = s.Seats.Select(x => x.PersonId) }) });
         await db.SaveChangesAsync();
@@ -81,11 +82,12 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         Decide(approval, step, seat, actor.Id, Verdict.Approved, said);
         if (step.Complete)
         {
-            if (approval.Steps.Any(s => s.Order == step.Order + 1)) Enter(approval, step.Order + 1);
+            if (approval.Steps.Any(s => s.Order == step.Order + 1)) await Enter(approval, step.Order + 1);
             else
             {
                 await outcome.Apply(approval, version);
                 (approval.State, approval.DueAt, approval.ClosedAt) = (ApprovalState.Done, null, calendar.Now);
+                notices.Tell(approval.RequesterId, NoticeKind.Finished, approval.Id);
             }
         }
         Log(actor.Id, "approve", approval, version, new { step = step.Order, onBehalfOf = OnBehalf(seat, actor.Id), approval.Sha256, state = approval.State.ToString() });
@@ -106,7 +108,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (toStep is { } target)
         {
             foreach (var step in approval.Steps.Where(s => s.Order >= target)) step.Round++;
-            Enter(approval, target);
+            await Enter(approval, target);
         }
         else await Close(approval, version, ApprovalState.Returned);
         Log(actor, "return", approval, version, new { step = from.Order, toStep, onBehalfOf = OnBehalf(seat, actor) });
@@ -145,6 +147,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         var seat = new Seat { StepId = approval.Current.Id, PersonId = person, AddedById = actor };
         approval.Current.Seats.Add(seat);
         db.Seats.Add(seat);
+        await TellSigners(approval, [person]);
         Log(actor, "add", approval, version, new { step = approval.CurrentStep, person });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -192,7 +195,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (document is not { } about || !(await access.RoleOn(actor, about) >= SpaceRole.Editor)) throw AccessPolicy.Missing();
     }
 
-    static IQueryable<Approval> Whole(IQueryable<Approval> approvals) =>
+    internal static IQueryable<Approval> Whole(IQueryable<Approval> approvals) =>
         approvals.Include(a => a.Steps.OrderBy(s => s.Order)).ThenInclude(s => s.Seats).ThenInclude(s => s.Decisions).AsSplitQuery();
 
     async Task<(Approval, Version)> Load(Guid actor, Guid id)
@@ -246,6 +249,8 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         var next = new Seat { StepId = step.Id, PersonId = to, AddedById = seat.AddedById };
         Decide(approval, step, seat, actor, Verdict.Transferred, comment);
         seat.ReplacedById = next.Id;
+        approval.StuckAt = null;
+        if (step.Order == approval.CurrentStep) await TellSigners(approval, [to]);
         step.Seats.Add(next);
         db.Seats.Add(next);
         Log(actor, action, approval, version, new { step = step.Order, from = seat.PersonId, to });
@@ -265,16 +270,28 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         db.Decisions.Add(decision); // Its key is already set, so without this it would be taken for an existing row.
     }
 
-    void Enter(Approval approval, int step)
+    async Task Enter(Approval approval, int step)
     {
         approval.CurrentStep = step;
         approval.DueAt = calendar.Due(approval.Current.DueDays);
+        (approval.RemindedAt, approval.EscalatedAt, approval.StuckAt) = (null, null, null);
+        await TellSigners(approval, [.. approval.Current.Active.Where(s => !approval.Current.Approved(s)).Select(s => s.PersonId)]);
+    }
+
+    /// <summary>Also tells whoever stands in for them today.</summary>
+    async Task TellSigners(Approval approval, Guid[] people)
+    {
+        var (today, duty) = (calendar.Today, approval.Current.Duty);
+        var standIns = await db.Delegations.Where(d => people.Contains(d.PersonId) && d.From <= today && d.To >= today && d.DelegateId != approval.RequesterId
+            && (duty == null || db.People.Any(p => p.Id == d.DelegateId && (p.Duties & duty) != 0))).Select(d => d.DelegateId).ToListAsync();
+        foreach (var person in people.Union(standIns)) notices.Tell(person, NoticeKind.YourTurn, approval.Id);
     }
 
     async Task Close(Approval approval, Version version, ApprovalState state)
     {
         await Outcome(approval.Kind).Close(approval, version);
         (approval.State, approval.DueAt, approval.ClosedAt) = (state, null, calendar.Now);
+        if (state == ApprovalState.Returned) notices.Tell(approval.RequesterId, NoticeKind.Returned, approval.Id);
     }
 
     void Log(Guid actor, string action, Approval approval, Version version, object? detail = null) =>

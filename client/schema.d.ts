@@ -1607,6 +1607,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    view?: components["schemas"]["InboxView"];
+                    cursor?: string;
+                    size?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InboxPage"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NoticesView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notices/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReadInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MailInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/departments": {
         parameters: {
             query?: never;
@@ -2405,6 +2553,29 @@ export interface components {
             expiresAt: null | string;
             suspended: boolean;
         };
+        InboxItem: {
+            /** Format: uuid */
+            id: string;
+            number: null | string;
+            kind: components["schemas"]["InboxKind"];
+            documentName: string;
+            requester: string;
+            stepName: null | string;
+            state: components["schemas"]["ApprovalState"];
+            /** Format: date-time */
+            dueAt: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            onBehalf: boolean;
+        };
+        /** @enum {unknown} */
+        InboxKind: "Publish" | "Download" | "LowerLevel" | "External" | "Inspection";
+        InboxPage: {
+            items: components["schemas"]["InboxItem"][];
+            next: null | string;
+        };
+        /** @enum {unknown} */
+        InboxView: "Waiting" | "Sent" | "Finished" | "Stuck";
         JsonElement: unknown;
         /** @enum {unknown} */
         Level: "L1" | "L2" | "L3" | "L4" | "L5";
@@ -2414,6 +2585,11 @@ export interface components {
             login: string;
             password: string;
         };
+        MailInput: {
+            mode: components["schemas"]["MailMode"];
+        };
+        /** @enum {unknown} */
+        MailMode: "Immediate" | "Daily" | "Off";
         MeView: {
             /** Format: uuid */
             id: string;
@@ -2422,11 +2598,35 @@ export interface components {
             duties: components["schemas"]["Duty"][];
             passwordTemporary: boolean;
             positions: components["schemas"]["PositionView"][];
+            external: boolean;
+            email: null | string;
+            mailMode: components["schemas"]["MailMode"];
         };
         NamedDepartment: {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        /** @enum {unknown} */
+        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring";
+        NoticesView: {
+            /** Format: int32 */
+            unread: number;
+            items: components["schemas"]["NoticeView"][];
+        };
+        NoticeView: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["NoticeKind"];
+            /** Format: uuid */
+            approvalId: null | string;
+            number: null | string;
+            /** Format: uuid */
+            documentId: null | string;
+            documentName: null | string;
+            /** Format: date-time */
+            at: string;
+            read: boolean;
         };
         PageOfDocumentItem: {
             items: components["schemas"]["DocumentItem"][];
@@ -2461,6 +2661,7 @@ export interface components {
             subject?: null | string;
             duties?: null | components["schemas"]["Duty"][];
             active?: null | boolean;
+            email?: null | string;
         };
         PersonInput: {
             login: string;
@@ -2469,6 +2670,7 @@ export interface components {
             issuer?: null | string;
             subject?: null | string;
             duties?: null | components["schemas"]["Duty"][];
+            email?: null | string;
         };
         PersonRef: {
             /** Format: uuid */
@@ -2486,6 +2688,7 @@ export interface components {
             positions: components["schemas"]["PositionView"][];
             /** Format: uint32 */
             revision: number;
+            email: null | string;
         };
         PositionInput: {
             /** Format: uuid */
@@ -2520,6 +2723,9 @@ export interface components {
         };
         /** @enum {unknown} */
         PrincipalKind: "Person" | "Department" | "DepartmentManagers";
+        ReadInput: {
+            ids?: null | string[];
+        };
         ReassignInput: {
             /** Format: uuid */
             personId: string;

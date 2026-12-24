@@ -141,6 +141,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("due_at");
 
+                    b.Property<DateTimeOffset?>("EscalatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("escalated_at");
+
                     b.Property<int>("Kind")
                         .HasColumnType("integer")
                         .HasColumnName("kind");
@@ -157,6 +161,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("text")
                         .HasColumnName("reason");
 
+                    b.Property<DateTimeOffset?>("RemindedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reminded_at");
+
                     b.Property<Guid>("RequesterId")
                         .HasColumnType("uuid")
                         .HasColumnName("requester_id");
@@ -169,6 +177,10 @@ namespace TraceCase.Core.Migrations
                     b.Property<int>("State")
                         .HasColumnType("integer")
                         .HasColumnName("state");
+
+                    b.Property<DateTimeOffset?>("StuckAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stuck_at");
 
                     b.Property<JsonDocument>("Terms")
                         .HasColumnType("jsonb")
@@ -584,6 +596,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("duties");
 
+                    b.Property<string>("Email")
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
                     b.Property<string>("Issuer")
                         .HasColumnType("text")
                         .HasColumnName("issuer");
@@ -592,6 +608,10 @@ namespace TraceCase.Core.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("login");
+
+                    b.Property<int>("MailMode")
+                        .HasColumnType("integer")
+                        .HasColumnName("mail_mode");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1093,6 +1113,61 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("jobs", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Notices.Notice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid?>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("MailAfter")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("mail_after");
+
+                    b.Property<DateTimeOffset?>("MailedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("mailed_at");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notices");
+
+                    b.HasIndex("ApprovalId")
+                        .HasDatabaseName("ix_notices_approval_id");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_notices_at")
+                        .HasFilter("mailed_at is null and read_at is null");
+
+                    b.HasIndex("PersonId", "Id")
+                        .HasDatabaseName("ix_notices_person_id_id");
+
+                    b.ToTable("notices", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Spaces.Folder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1401,6 +1476,22 @@ namespace TraceCase.Core.Migrations
                         .HasConstraintName("fk_jobs_versions_version_id");
 
                     b.Navigation("Version");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Notices.Notice", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_notices_approvals_approval_id");
+
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notices_people_person_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Spaces.Folder", b =>

@@ -109,8 +109,8 @@ public sealed class SignIn(TraceDb db, AuditLog audit, TimeProvider clock)
         return session;
     }
 
-    /// <summary>Null when the session ended, expired, or its person was disabled.</summary>
-    public async Task<Actor?> Resume(Guid sessionId)
+    /// <summary>Null when the session ended, expired, or its person was disabled. An open page that only listens is not activity.</summary>
+    public async Task<Actor?> Resume(Guid sessionId, bool active = true)
     {
         var now = clock.GetUtcNow();
         var found = await db.Sessions.AsNoTracking()
@@ -118,7 +118,7 @@ public sealed class SignIn(TraceDb db, AuditLog audit, TimeProvider clock)
             .Select(s => new { s.SeenAt, s.Person.Id, s.Person.Name, s.Person.Duties, s.Person.PasswordTemporary, s.ConfirmedAt })
             .SingleOrDefaultAsync();
         if (found is null) return null;
-        if (now - found.SeenAt > TimeSpan.FromMinutes(1))
+        if (active && now - found.SeenAt > TimeSpan.FromMinutes(1))
             await db.Sessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(s => s.SetProperty(x => x.SeenAt, now));
         return new(found.Id, sessionId, found.Name, found.Duties, found.PasswordTemporary, found.ConfirmedAt);
     }

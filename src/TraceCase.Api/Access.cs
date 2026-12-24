@@ -52,7 +52,7 @@ static class Access
             o.Events.OnValidatePrincipal = async context =>
             {
                 var actor = Guid.TryParse(context.Principal?.FindFirstValue(SessionClaim), out var id)
-                    ? await context.HttpContext.RequestServices.GetRequiredService<SignIn>().Resume(id)
+                    ? await context.HttpContext.RequestServices.GetRequiredService<SignIn>().Resume(id, context.HttpContext.Request.Path != Endpoints.NoticeEndpoints.EventsPath)
                     : null;
                 if (actor is null) context.RejectPrincipal();
                 else context.HttpContext.Items[typeof(Actor)] = actor;

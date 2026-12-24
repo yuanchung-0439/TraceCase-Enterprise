@@ -41,8 +41,7 @@ public sealed class RouteResolver(TraceDb db, OrganizationCalendar calendar)
             case Who.Duty:
                 return await Free(db.People.Where(p => (p.Duties & step.Duty!.Value) != 0), taken);
             case Who.RequesterManager:
-                return await Up(await db.Positions.Where(p => p.PersonId == requester && p.Kind == PositionKind.Primary && p.From <= today && (p.To == null || p.To >= today))
-                    .Select(p => (Guid?)p.DepartmentId).FirstOrDefaultAsync(), taken, requester);
+                return await Up(await Primary(requester), taken, requester);
             default:
                 var space = await db.Spaces.AsNoTracking().SingleAsync(s => s.Id == document.SpaceId);
                 if (space.DepartmentId is { } department) return await Up(department, taken);
@@ -52,6 +51,15 @@ public sealed class RouteResolver(TraceDb db, OrganizationCalendar calendar)
                     || g.Kind == PrincipalKind.DepartmentManagers && db.Positions.Any(x => x.PersonId == p.Id && x.IsManager && x.DepartmentId == g.PrincipalId
                         && x.From <= today && (x.To == null || x.To >= today)))), taken);
         }
+    }
+
+    public async Task<List<Guid>> ManagersOf(Guid person) => await Up(await Primary(person), [person], person);
+
+    Task<Guid?> Primary(Guid person)
+    {
+        var today = calendar.Today;
+        return db.Positions.Where(p => p.PersonId == person && p.Kind == PositionKind.Primary && p.From <= today && (p.To == null || p.To >= today))
+            .Select(p => (Guid?)p.DepartmentId).FirstOrDefaultAsync();
     }
 
     /// <summary>Managers of this department, or of the nearest one above that has somebody free. Nobody is their own manager.</summary>

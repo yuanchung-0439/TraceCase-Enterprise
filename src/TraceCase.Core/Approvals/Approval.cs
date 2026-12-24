@@ -28,9 +28,16 @@ public sealed class Approval
     public ApprovalState State { get; set; }
     public int CurrentStep { get; set; } = 1;
     public DateTimeOffset? DueAt { get; set; }
+    /// <summary>What was already sent about the current step.</summary>
+    public DateTimeOffset? RemindedAt { get; set; }
+    public DateTimeOffset? EscalatedAt { get; set; }
+    public DateTimeOffset? StuckAt { get; set; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset? ClosedAt { get; set; }
     public List<ApprovalStep> Steps { get; init; } = [];
+
+    /// <summary>What people call it, such as 2026-000123.</summary>
+    public string Label(OrganizationCalendar calendar) => $"{calendar.At(CreatedAt).Year}-{Number:000000}";
 
     public ApprovalStep Current => Steps.Single(s => s.Order == CurrentStep);
 }
@@ -55,6 +62,11 @@ public sealed class ApprovalStep
     /// <summary>People who were added must always approve. Of the others, the mode decides.</summary>
     public bool Complete => Active.Where(s => s.AddedById is not null).All(Approved)
         && (Mode == StepMode.All ? Active.All(Approved) : Active.Any(s => s.AddedById is null && Approved(s)));
+
+    /// <summary>Whether it can no longer complete with the people who are still active.</summary>
+    public bool Stuck(ICollection<Guid> active) =>
+        Active.Any(s => (s.AddedById is not null || Mode == StepMode.All) && !Approved(s) && !active.Contains(s.PersonId))
+        || Mode == StepMode.Any && !Active.Any(s => s.AddedById is null && (Approved(s) || active.Contains(s.PersonId)));
 }
 
 /// <summary>One person's place in a step. Handing it on closes this seat and opens another.</summary>

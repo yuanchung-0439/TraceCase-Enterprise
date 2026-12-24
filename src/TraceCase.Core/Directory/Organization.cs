@@ -4,8 +4,8 @@ using TraceCase.Core.Audit;
 namespace TraceCase.Core.Directory;
 
 public sealed record DepartmentInput(string Code, string Name, Guid? ParentId = null);
-public sealed record PersonInput(string Login, string Name, string? Password = null, string? Issuer = null, string? Subject = null, Duty[]? Duties = null);
-public sealed record PersonChange(string? Name = null, string? Password = null, string? Issuer = null, string? Subject = null, Duty[]? Duties = null, bool? Active = null);
+public sealed record PersonInput(string Login, string Name, string? Password = null, string? Issuer = null, string? Subject = null, Duty[]? Duties = null, string? Email = null);
+public sealed record PersonChange(string? Name = null, string? Password = null, string? Issuer = null, string? Subject = null, Duty[]? Duties = null, bool? Active = null, string? Email = null);
 public sealed record PositionInput(Guid DepartmentId, PositionKind Kind, DateOnly From, DateOnly? To = null, bool IsManager = false);
 
 public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, TimeProvider clock)
@@ -22,6 +22,16 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Time
     public static void Match(uint actual, uint expected)
     {
         if (actual != expected) throw new Fault("stale", "資料已被其他人更新，請重新整理後再修改。", 412);
+    }
+
+    /// <summary>Empty removes the address.</summary>
+    static string? Address(string? email)
+    {
+        email = email?.Trim();
+        if (string.IsNullOrEmpty(email)) return null;
+        if (email.Length > 254 || email.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)) || !System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)
+            throw new Fault("bad_email", "電子郵件格式不正確。", 422);
+        return email;
     }
 
     static Duty Combine(Duty[] duties) => duties.Aggregate(Duty.None, (all, d) => all | d);
@@ -69,6 +79,7 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Time
             Issuer = input.Issuer,
             Subject = input.Subject,
             Duties = Combine(input.Duties ?? []),
+            Email = Address(input.Email),
             UpdatedAt = clock.GetUtcNow(),
         };
         db.People.Add(person);
@@ -84,6 +95,7 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Time
         var person = await FindPerson(id, revision);
         var before = Describe(person);
         if (change.Name is not null) person.Name = Text(change.Name, "姓名");
+        if (change.Email is not null) person.Email = Address(change.Email);
         if (change.Issuer is not null) person.Issuer = change.Issuer;
         if (change.Subject is not null) person.Subject = change.Subject;
         if (change.Duties is not null) person.Duties = Combine(change.Duties);
@@ -126,7 +138,7 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Time
         return person;
     }
 
-    static object Describe(Person p) => new { p.Name, p.Active, duties = p.Duties.ToString(), p.Issuer, p.Subject };
+    static object Describe(Person p) => new { p.Name, p.Active, duties = p.Duties.ToString(), p.Issuer, p.Subject, hasEmail = p.Email is not null };
     static object Describe(Position p) => new { p.DepartmentId, kind = p.Kind.ToString(), p.IsManager, p.From, p.To };
     static Fault SelfChange() => new("self_change", "不可變更自己的職責、職務或啟用狀態，請由另一位管理員處理。", 403);
 }

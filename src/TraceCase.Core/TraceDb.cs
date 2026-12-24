@@ -10,6 +10,7 @@ using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Notices;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core;
@@ -37,6 +38,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<Decision> Decisions => Set<Decision>();
     public DbSet<Route> Routes => Set<Route>();
+    public DbSet<Notice> Notices => Set<Notice>();
     public DbSet<Delegation> Delegations => Set<Delegation>();
 
     static readonly JsonSerializerOptions StepJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -157,6 +159,13 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         {
             e.HasIndex(x => x.PersonId);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Notice>(e =>
+        {
+            e.HasIndex(x => new { x.PersonId, x.Id });
+            e.HasIndex(x => x.At).HasFilter("mailed_at is null and read_at is null");
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<Delegation>(e =>
         {

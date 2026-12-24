@@ -11,7 +11,7 @@ public sealed record PasswordInput(string Current, string Next);
 public sealed record ConfirmInput(string Password);
 public sealed record SignInOptions(bool External);
 public sealed record PositionView(Guid DepartmentId, string DepartmentName, PositionKind Kind, bool IsManager, DateOnly From, DateOnly? To);
-public sealed record MeView(Guid Id, string Login, string Name, IReadOnlyList<Duty> Duties, bool PasswordTemporary, IReadOnlyList<PositionView> Positions);
+public sealed record MeView(Guid Id, string Login, string Name, IReadOnlyList<Duty> Duties, bool PasswordTemporary, IReadOnlyList<PositionView> Positions, bool External, string? Email, MailMode MailMode);
 
 static class AuthEndpoints
 {
@@ -58,7 +58,7 @@ static class AuthEndpoints
     static async Task<MeView> Me(TraceDb db, Guid id)
     {
         var person = await db.People.AsNoTracking().Include(p => p.Positions).ThenInclude(p => p.Department).SingleAsync(p => p.Id == id);
-        return new(person.Id, person.Login, person.Name, Split(person.Duties), person.PasswordTemporary, Positions(person));
+        return new(person.Id, person.Login, person.Name, Split(person.Duties), person.PasswordTemporary, Positions(person), person.PasswordHash is null, person.Email, person.MailMode);
     }
 
     public static IReadOnlyList<Duty> Split(Duty duties) =>

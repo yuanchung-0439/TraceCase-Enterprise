@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Notices;
 using TraceCase.Core.Storage;
 
 namespace TraceCase.Core.Jobs;
@@ -109,34 +111,37 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
 
 public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<InternalRunner> log) : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stop) => Task.WhenAll(Loop(stop), Loop(stop), CleanUpHourly(stop));
+    protected override Task ExecuteAsync(CancellationToken stop) => Task.WhenAll(Loop(stop), Loop(stop),
+        Every<JobRunner>(TimeSpan.FromHours(1), r => r.CleanUp(), stop),
+        Every<Overdue>(TimeSpan.FromMinutes(1), o => o.Run(stop), stop),
+        Every<MailOutbox>(TimeSpan.FromMinutes(1), m => m.Run(stop), stop));
 
     async Task Loop(CancellationToken stop)
     {
         while (!stop.IsCancellationRequested)
         {
             var busy = false;
-            await Guard(async runner => busy = await runner.RunOne(stop), stop);
+            await Guard<JobRunner>(async runner => busy = await runner.RunOne(stop), stop);
             if (!busy) await Task.Delay(TimeSpan.FromSeconds(1), stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
-    async Task CleanUpHourly(CancellationToken stop)
+    async Task Every<T>(TimeSpan pause, Func<T, Task> work, CancellationToken stop) where T : notnull
     {
         while (!stop.IsCancellationRequested)
         {
-            await Guard(runner => runner.CleanUp(), stop);
-            await Task.Delay(TimeSpan.FromHours(1), stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await Guard(work, stop);
+            await Task.Delay(pause, stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
     /// <summary>A database outage must not stop the loop for good.</summary>
-    async Task Guard(Func<JobRunner, Task> work, CancellationToken stop)
+    async Task Guard<T>(Func<T, Task> work, CancellationToken stop) where T : notnull
     {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            await work(scope.ServiceProvider.GetRequiredService<JobRunner>());
+            await work(scope.ServiceProvider.GetRequiredService<T>());
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception e) { log.LogError(e, "Background step failed"); }

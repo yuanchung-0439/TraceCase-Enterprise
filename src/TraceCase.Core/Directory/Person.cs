@@ -16,10 +16,15 @@ public sealed class Person
     public string? Subject { get; set; }
     public bool Active { get; set; } = true;
     public Duty Duties { get; set; }
+    /// <summary>Set by an administrator. Notices go there when the person wants them.</summary>
+    public string? Email { get; set; }
+    public MailMode MailMode { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public uint Revision { get; private set; }
     public List<Position> Positions { get; init; } = [];
 }
+
+public enum MailMode { Immediate, Daily, Off }
 
 public enum PositionKind { Primary, Concurrent, Acting }
 

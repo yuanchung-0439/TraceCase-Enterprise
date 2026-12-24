@@ -42,7 +42,7 @@ static class ApprovalEndpoints
                 .. seats.SelectMany(s => s.Decisions).Select(d => d.PersonId), .. seats.SelectMany(s => s.Decisions).Select(d => d.OnBehalfOfId).OfType<Guid>()]);
             var about = await db.Versions.Where(v => v.Id == a.VersionId).Select(v => new { v.Number, v.Document.Name }).SingleAsync();
             var role = await access.RoleOn(http.PersonId(), a.DocumentId);
-            return new ApprovalView(a.Id, $"{calendar.At(a.CreatedAt).Year}-{a.Number:000000}", a.Kind, a.State, a.DocumentId, about.Name, a.VersionId, about.Number, a.Sha256, role is not null,
+            return new ApprovalView(a.Id, a.Label(calendar), a.Kind, a.State, a.DocumentId, about.Name, a.VersionId, about.Number, a.Sha256, role is not null,
                 names[a.RequesterId], a.Reason, a.Amount, a.Terms?.RootElement, a.CurrentStep, a.DueAt, a.CreatedAt, a.ClosedAt,
                 [.. a.Steps.OrderBy(s => s.Order).Select(s => new StepView(s.Order, s.Name, s.Mode, [.. s.Seats.OrderBy(x => x.Id).Select(x =>
                     new SeatView(x.Id, names[x.PersonId], x.AddedById is { } by ? names[by] : null, x.ReplacedById is not null, s.Approved(x), ApprovalService.CanReassign(a, s, x),
