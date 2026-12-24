@@ -1,0 +1,44 @@
+using System.Text.Json;
+
+namespace TraceCase.Core.Documents;
+
+public enum Level { L1 = 1, L2, L3, L4, L5 }
+
+public enum Safety { Checking, Available, NeedsReview, Blocked }
+
+/// <summary>Belongs to a space. The responsible person answers for it but does not own it.</summary>
+public sealed class Document
+{
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+    public required Guid SpaceId { get; set; }
+    public Guid? FolderId { get; set; }
+    public required string Name { get; set; }
+    public required Guid ResponsibleId { get; set; }
+    public Level Level { get; set; } = Level.L1;
+    /// <summary>The newest version others may read. Null until the first one passes inspection.</summary>
+    public int? CurrentVersion { get; set; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
+    public uint Revision { get; private set; }
+}
+
+/// <summary>The bytes never change after upload. Only the inspection outcome is filled in.</summary>
+public sealed class Version
+{
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+    public required Guid DocumentId { get; init; }
+    public Document Document { get; init; } = null!;
+    public required int Number { get; init; }
+    public string? Sha256 { get; set; }
+    public required long Size { get; init; }
+    public Level? Chosen { get; init; }
+    public Level? Level { get; set; }
+    public Safety Safety { get; set; }
+    public string? Reason { get; set; }
+    public JsonDocument? Findings { get; set; }
+    public string? ObjectKey { get; set; }
+    public int PreviewPages { get; set; }
+    public required Guid UploadedById { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}

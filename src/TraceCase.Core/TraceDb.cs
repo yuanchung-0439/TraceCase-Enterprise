@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Documents;
+using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core;
 
@@ -15,6 +18,11 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<SignInAttempt> SignInAttempts => Set<SignInAttempt>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+    public DbSet<Space> Spaces => Set<Space>();
+    public DbSet<Folder> Folders => Set<Folder>();
+    public DbSet<Grant> Grants => Set<Grant>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<Documents.Version> Versions => Set<Documents.Version>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -42,6 +50,46 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasOne(x => x.Department).WithMany().OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<SignInAttempt>().HasKey(x => x.Login);
+        model.Entity<Space>(e =>
+        {
+            e.HasIndex(x => x.DepartmentId).IsUnique();
+            e.HasIndex(x => x.OwnerId).IsUnique();
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Folder>(e =>
+        {
+            e.Property(x => x.Revision).IsRowVersion();
+            e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Folder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.ParentId);
+        });
+        model.Entity<Grant>(e =>
+        {
+            e.HasIndex(x => new { x.SpaceId, x.FolderId, x.DocumentId, x.Kind, x.PrincipalId }).IsUnique().AreNullsDistinct(false);
+            e.HasIndex(x => x.PrincipalId);
+            e.HasIndex(x => x.DocumentId);
+            e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Document>(e =>
+        {
+            e.Property(x => x.Revision).IsRowVersion();
+            e.HasIndex(x => new { x.UpdatedAt, x.Id }).IsDescending();
+            e.HasIndex(x => new { x.SpaceId, x.FolderId });
+            e.HasIndex(x => x.ResponsibleId);
+            e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.ResponsibleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Documents.Version>(e =>
+        {
+            e.HasIndex(x => new { x.DocumentId, x.Number }).IsUnique();
+            e.HasIndex(x => x.UploadedById);
+            e.HasOne(x => x.Document).WithMany().OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }
 

@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using TraceCase.Api;
 using TraceCase.Api.Endpoints;
 using TraceCase.Core;
+using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Spaces;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,6 +20,10 @@ builder.Services.AddScoped<RequestInfo>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<SignIn>();
 builder.Services.AddScoped<Organization>();
+builder.Services.AddSingleton(services => new OrganizationCalendar(services.GetRequiredService<TimeProvider>(),
+    TimeZoneInfo.FindSystemTimeZoneById(services.GetRequiredService<IConfiguration>()["TimeZone"] ?? "Asia/Taipei")));
+builder.Services.AddScoped<AccessPolicy>();
+builder.Services.AddScoped<SpaceService>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
@@ -64,6 +70,7 @@ app.MapGet("/health/ready", async (TraceDb db, CancellationToken stop) =>
     await db.Database.CanConnectAsync(stop) ? Results.Ok() : Results.StatusCode(503)).AllowAnonymous();
 app.MapAuth();
 app.MapAdmin();
+app.MapSpaces();
 
 app.Run();
 return 0;

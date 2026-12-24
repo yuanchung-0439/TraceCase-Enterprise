@@ -1,0 +1,106 @@
+using Microsoft.EntityFrameworkCore;
+using TraceCase.Core.Directory;
+using TraceCase.Core.Documents;
+
+namespace TraceCase.Core.Access;
+
+public enum DocAction { Read, Edit, Share, ShareOutsideSpace, Manage }
+
+/// <summary>
+/// The only place that decides who may do what with a document. Lists, previews, downloads and
+/// edits all start here, so a list can never show something that opening it would refuse.
+/// </summary>
+public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
+{
+    /// <summary>Documents this person may at least read. Compose filters and paging on top.</summary>
+    public IQueryable<Document> Visible(Guid personId)
+    {
+        var reaches = Reaches(personId);
+        return Candidates(personId).Where(d => reaches.Any(r => r.DocumentId == d.Id));
+    }
+
+    /// <summary>The strongest role in a place, or null when the person has none there.</summary>
+    public Task<SpaceRole?> RoleIn(Guid personId, Guid spaceId, Guid? folderId)
+    {
+        var root = db.Folders.Where(f => f.Id == folderId && f.SpaceId == spaceId).Select(f => f.AccessRootId).FirstOrDefault();
+        return Held(personId)
+            .Where(g => g.SpaceId == spaceId && g.DocumentId == null
+                && (g.FolderId == root || g.FolderId == null && g.Role == SpaceRole.Manager))
+            .MaxAsync(g => (SpaceRole?)g.Role);
+    }
+
+    public Task<SpaceRole?> RoleOn(Guid personId, Guid documentId)
+    {
+        var readable = Candidates(personId);
+        return Reaches(personId).Where(r => r.DocumentId == documentId && readable.Any(d => d.Id == documentId))
+            .MaxAsync(r => (SpaceRole?)r.Role);
+    }
+
+    /// <summary>Hides what the person may not see, and explains what they see but may not do.</summary>
+    public async Task<Document> Demand(Guid personId, Guid documentId, DocAction action)
+    {
+        var role = await RoleOn(personId, documentId) ?? throw Missing();
+        if (role < Needed(action)) throw Forbidden();
+        return await db.Documents.SingleAsync(d => d.Id == documentId);
+    }
+
+    public async Task<SpaceRole> DemandPlace(Guid personId, Guid spaceId, Guid? folderId, SpaceRole needed)
+    {
+        var role = await RoleIn(personId, spaceId, folderId) ?? throw Missing();
+        return role >= needed ? role : throw Forbidden();
+    }
+
+    public static SpaceRole Needed(DocAction action) => action switch
+    {
+        DocAction.Read => SpaceRole.Viewer,
+        DocAction.Edit or DocAction.Share => SpaceRole.Editor,
+        _ => SpaceRole.Manager,
+    };
+
+    public static Fault Missing() => new("not_found", "找不到這個項目，或你沒有檢視權限。", 404);
+    public static Fault Forbidden() => new("forbidden", "你目前的角色不能執行這個動作，請洽空間管理者。", 403);
+
+    /// <summary>Grants in force for this person, through themselves or a position held today.</summary>
+    public IQueryable<Grant> Held(Guid personId)
+    {
+        var (now, today) = (calendar.Now, calendar.Today);
+        var seats = db.Positions.Where(p => p.PersonId == personId && p.From <= today && (p.To == null || p.To >= today));
+        // UNION, not UNION ALL, so a damaged tree cannot loop forever.
+        var above = db.Database.SqlQuery<Guid>($"""
+            select t.id as "Value" from (
+                with recursive up(id) as (
+                    select department_id from positions
+                    where person_id = {personId} and "from" <= {today} and ("to" is null or "to" >= {today})
+                    union
+                    select d.parent_id from departments d join up on d.id = up.id where d.parent_id is not null)
+                select id from up) t
+            """);
+        return db.Grants.Where(g => g.SuspendedAt == null && (g.ExpiresAt == null || g.ExpiresAt > now)
+            && db.People.Any(p => p.Id == personId && p.Active)
+            && (g.Kind == PrincipalKind.Person && g.PrincipalId == personId
+                || g.Kind == PrincipalKind.Department && above.Contains(g.PrincipalId)
+                || g.Kind == PrincipalKind.DepartmentManagers && seats.Any(p => p.IsManager && p.DepartmentId == g.PrincipalId)));
+    }
+
+    /// <summary>Before a version passes inspection, only the people behind it know the document exists.</summary>
+    IQueryable<Document> Candidates(Guid personId) => db.Documents.Where(d => d.DeletedAt == null
+        && (d.CurrentVersion != null || d.ResponsibleId == personId
+            || db.Versions.Any(v => v.DocumentId == d.Id && v.UploadedById == personId)));
+
+    // Set through properties because EF cannot filter on a value passed to a constructor.
+    sealed class Reach
+    {
+        public Guid DocumentId { get; init; }
+        public SpaceRole Role { get; init; }
+    }
+
+    /// <summary>Same rule as <see cref="RoleIn"/> for the document's place, plus its own shares.</summary>
+    IQueryable<Reach> Reaches(Guid personId) =>
+        from d in db.Documents
+        from g in Held(personId)
+        where g.DocumentId == d.Id
+            || g.SpaceId == d.SpaceId && g.DocumentId == null
+                && (g.FolderId == db.Folders.Where(f => f.Id == d.FolderId).Select(f => f.AccessRootId).FirstOrDefault()
+                    || g.FolderId == null && g.Role == SpaceRole.Manager)
+        select new Reach { DocumentId = d.Id, Role = g.Role };
+}
