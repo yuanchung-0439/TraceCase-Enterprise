@@ -2755,6 +2755,61 @@
         }
       }
     },
+    "/api/admin/account-changes": {
+      "get": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountChangeView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/account-changes/{id}/decide": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerdictInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/approvals": {
       "post": {
         "tags": [
@@ -3609,6 +3664,97 @@
   },
   "components": {
     "schemas": {
+      "AccountChangeState": {
+        "enum": [
+          "Waiting",
+          "Approved",
+          "Refused"
+        ]
+      },
+      "AccountChangeView": {
+        "required": [
+          "id",
+          "login",
+          "name",
+          "grants",
+          "resetsPassword",
+          "issuer",
+          "subject",
+          "state",
+          "proposedBy",
+          "proposedAt",
+          "decidedBy",
+          "decidedAt",
+          "note",
+          "canApprove"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "login": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Duty"
+            }
+          },
+          "resetsPassword": {
+            "type": "boolean"
+          },
+          "issuer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subject": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/AccountChangeState"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "proposedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canApprove": {
+            "type": "boolean"
+          }
+        }
+      },
       "AddInput": {
         "required": [
           "personId"
@@ -6086,7 +6232,8 @@
           "PolicyProposed",
           "SignInChanged",
           "CertificateChanged",
-          "DutiesChanged"
+          "DutiesChanged",
+          "AccountProposed"
         ]
       },
       "NoticesView": {
@@ -6469,7 +6616,8 @@
           "external",
           "positions",
           "revision",
-          "email"
+          "email",
+          "waiting"
         ],
         "type": "object",
         "properties": {
@@ -6510,6 +6658,9 @@
               "null",
               "string"
             ]
+          },
+          "waiting": {
+            "type": "boolean"
           }
         }
       },

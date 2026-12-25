@@ -104,6 +104,7 @@ public sealed class MailOutbox(TraceDb db, MailSettings settings, PublicAddress 
         NoticeKind.SignInChanged => "管理員變更了您的密碼、登入方式或電子郵件。如果不是您要求的，請立即聯絡資安人員",
         NoticeKind.CertificateChanged => "管理員變更了您登記的簽章憑證。如果不是您要求的，請立即聯絡資安人員",
         NoticeKind.DutiesChanged => "有職責的帳號被新增、停用，或變更了職責或登入方式，請核對是否正當",
+        NoticeKind.AccountProposed => "有帳號的職責或登入方式變更等待核准",
         _ => "有項目即將到期",
     };
 

@@ -3,7 +3,8 @@
 const assert = require("node:assert/strict");
 const { mkdirSync } = require("node:fs");
 const { chromium } = require("playwright");
-const { client, close, secret, seed, start } = require("./platform-stack.cjs");
+const stackTools = require("./platform-stack.cjs");
+const { agree, client, close, secret, seed, start } = stackTools;
 
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -128,6 +129,7 @@ if (shots) mkdirSync(shots, { recursive: true });
       await edit.getByRole("button", { name: "新增職務" }).click();
       await edit.getByRole("button", { name: "儲存職務" }).click();
       await edit.getByText("職務已儲存。").waitFor();
+      if (process.env.APPROVER_LOGIN) await agree(origin, staff.guard.login);
       await shot(boss, "9-admin-person");
       await edit.getByRole("button", { name: "關閉" }).click();
       for (const name of ["人員", "部門", "空間"]) {

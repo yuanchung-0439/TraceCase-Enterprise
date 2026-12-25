@@ -3,10 +3,11 @@ import { Pencil, Plus, Search, TriangleAlert, Users } from "lucide-react";
 import { request, type S } from "../api";
 import { actionName, facts, resultName } from "../events";
 import { Members } from "../Members";
+import { type AccountChanges, Accounts, DUTIES, dutyNames } from "./Accounts";
 import { Records } from "./Retention";
 import { ChainStrip, Security } from "./Security";
 import { PersonPicker, type Principal } from "../PersonPicker";
-import { useChanges } from "../live";
+import { announce, useChanges } from "../live";
 import { Avatar, Dialog, Field, FileButton, Icon, Link, Loading, Problem, Rings, SPACES, text, today, useAction, useData, when } from "../ui";
 import { type ReviewQueue, Reviews } from "./Reviews";
 import { Routes, Stuck, type StuckCases, Types } from "./Routes";
@@ -28,20 +29,22 @@ interface Queues {
   id?: string;
   reviews: ReviewQueue;
   stuck: StuckCases;
+  accounts: AccountChanges;
 }
-const PAGES: { id: string; name: string; duty: S<"Duty">; also?: S<"Duty">; page: (queues: Queues) => React.ReactNode }[] = [
+const PAGES: { id: string; name: string; duty: S<"Duty">; also?: S<"Duty">[]; page: (queues: Queues) => React.ReactNode }[] = [
   { id: "people", name: "人員", duty: "PlatformAdmin", page: () => <People /> },
   { id: "departments", name: "部門", duty: "PlatformAdmin", page: () => <Departments /> },
   { id: "spaces", name: "空間", duty: "PlatformAdmin", page: () => <Spaces /> },
   { id: "types", name: "文件類型", duty: "Records", page: () => <Types /> },
   { id: "routes", name: "簽核流程", duty: "Records", page: () => <Routes /> },
-  { id: "stuck", name: "無法繼續的案件", duty: "Records", also: "PlatformAdmin", page: ({ me, stuck }) => <Stuck {...stuck} me={me} /> },
+  { id: "stuck", name: "無法繼續的案件", duty: "Records", also: ["PlatformAdmin"], page: ({ me, stuck }) => <Stuck {...stuck} me={me} /> },
   { id: "reviews", name: "人工查核", duty: "Security", page: ({ reviews }) => <Reviews {...reviews} /> },
   { id: "records", name: "文件保存", duty: "Records", page: ({ view, id }) => <Records view={view} id={id} /> },
-  { id: "security", name: "資安", duty: "Security", also: "Audit", page: ({ me, view, id }) => <Security me={me} view={view} id={id} /> },
+  { id: "security", name: "資安", duty: "Security", also: ["Audit"], page: ({ me, view, id }) => <Security me={me} view={view} id={id} /> },
   { id: "audit", name: "稽核", duty: "Audit", page: () => <Audit /> },
+  { id: "accounts", name: "帳號核准", duty: "PlatformAdmin", also: ["Security", "Audit"], page: ({ accounts }) => <Accounts {...accounts} /> },
 ];
-const allowed = (me: S<"MeView">) => PAGES.filter((p) => me.duties.includes(p.duty) || (p.also && me.duties.includes(p.also)));
+const allowed = (me: S<"MeView">) => PAGES.filter((p) => me.duties.includes(p.duty) || p.also?.some((d) => me.duties.includes(d)));
 export const administers = (me: S<"MeView">) => allowed(me).length > 0;
 
 export function Admin({ me, page, view, id }: { me: S<"MeView">; page?: string; view?: string; id?: string }) {
@@ -52,7 +55,9 @@ export function Admin({ me, page, view, id }: { me: S<"MeView">; page?: string; 
   useChanges(stuck.reload);
   const cases = useData<S<"PageOfCaseView">>(mine.some((p) => p.id === "security") ? "/api/security/cases" : null);
   useChanges(cases.reload);
-  const counts: Record<string, number | undefined> = { security: cases.data?.items.filter((c) => c.state !== "Closed").length, reviews: reviews.data?.filter((r) => !r.mine).length, stuck: stuck.data?.items.length };
+  const accounts = useData<S<"AccountChangeView">[]>(mine.some((p) => p.id === "accounts") ? "/api/admin/account-changes" : null);
+  useChanges(accounts.reload);
+  const counts: Record<string, number | undefined> = { accounts: accounts.data?.filter((c) => c.canApprove).length, security: cases.data?.items.filter((c) => c.state !== "Closed").length, reviews: reviews.data?.filter((r) => !r.mine).length, stuck: stuck.data?.items.length };
   const tabs = useRef<HTMLElement>(null);
   // On a phone the open one may be beyond the edge.
   useEffect(() => {
@@ -70,7 +75,7 @@ export function Admin({ me, page, view, id }: { me: S<"MeView">; page?: string; 
         ))}
       </nav>
       {open ? (
-        <div key={open.id}>{open.page({ me, view, id, reviews, stuck })}</div>
+        <div key={open.id}>{open.page({ me, view, id, reviews, stuck, accounts })}</div>
       ) : (
         <main className="lost">
           <Rings tones="jajgj" className="pale" />
@@ -82,12 +87,6 @@ export function Admin({ me, page, view, id }: { me: S<"MeView">; page?: string; 
   );
 }
 
-const DUTIES: [S<"Duty">, string][] = [
-  ["PlatformAdmin", "平台管理：人員、部門與空間"],
-  ["Security", "資安：人工查核、資安案件與分級規則"],
-  ["Audit", "稽核：查詢全部紀錄、複核資安案件"],
-  ["Records", "文件管理：文件類型、簽核流程、保存與銷毀"],
-];
 const KINDS: Record<S<"PositionKind">, string> = { Primary: "主要", Concurrent: "兼任", Acting: "代理" };
 
 function People() {
@@ -152,9 +151,8 @@ function People() {
                   </td>
                   <td className="wide">{p.positions.map((x) => `${x.departmentName}${x.isManager ? "（主管）" : ""}`).join("、") || "尚未設定"}</td>
                   <td className="wide">
-                    {DUTIES.filter(([duty]) => p.duties.includes(duty))
-                      .map(([, name]) => name.split("：")[0])
-                      .join("、") || "無"}
+                    {dutyNames(p.duties) || "無"}
+                    {p.waiting && <small>有變更等候核准</small>}
                   </td>
                   <td className={p.active ? undefined : "quiet"}>{p.active ? "使用中" : "已停用"}</td>
                   <td>
@@ -249,15 +247,15 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
         onSubmit={account.onSubmit(async (form) => {
           setSaved("");
           const password = String(form.get("password") ?? "");
-          setPerson(
-            await request<Person>(
-              "PATCH",
-              `/api/admin/people/${person.id}`,
-              { name: text(form, "name"), email: text(form, "email"), password: password || null, active: form.has("active"), duties: form.getAll("duty") },
-              person.revision,
-            ),
+          const now = await request<Person>(
+            "PATCH",
+            `/api/admin/people/${person.id}`,
+            { name: text(form, "name"), email: text(form, "email"), password: password || null, active: form.has("active"), duties: form.getAll("duty") },
+            person.revision,
           );
-          setSaved("帳號已儲存。");
+          setPerson(now);
+          announce(); // Whoever asks gets no notice, and the list of waiting changes is already loaded.
+          setSaved(now.waiting && !person.waiting ? "帳號已儲存。新增的職責或登入方式要等另一位人員核准後才生效。" : "帳號已儲存。");
           setWarning(await unmanaged());
         })}
       >
@@ -269,14 +267,15 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
         </Field>
         {!person.external && (
           <Field label="重設臨時密碼（可不填）" hint="至少 12 個字。儲存後，對方需要重新登入並更換密碼。">
-            <input name="password" type="password" minLength={12} autoComplete="new-password" />
+            <input key={person.revision} name="password" type="password" minLength={12} autoComplete="new-password" />
           </Field>
         )}
         <label className="check">
           <input type="checkbox" name="active" defaultChecked={person.active} />
           可以登入
         </label>
-        <fieldset>
+        {/* Shows what counts now again, after a new duty was sent for approval. */}
+        <fieldset key={person.revision}>
           <legend>平台職責</legend>
           {DUTIES.map(([duty, name]) => (
             <label key={duty} className="check">
@@ -285,6 +284,11 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
             </label>
           ))}
         </fieldset>
+        {person.waiting && (
+          <p className="notice">
+            這個帳號有一項變更還沒生效。<Link href="/admin/accounts">查看帳號核准</Link>
+          </p>
+        )}
         <Problem error={account.error} />
         <button className="primary" disabled={account.busy}>
           儲存帳號

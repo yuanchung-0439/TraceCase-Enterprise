@@ -310,13 +310,24 @@ public class NoticeTests(Fixture fixture) : ApprovalTest(fixture)
         await Change("hr", new { name = "人資" });
         await Change("hr", new { password = "a new temporary one" });
         Assert.Equal("", await Kinds("guard")); // An ordinary account.
+        async Task Agree()
+        {
+            var id = (await Get(await As("auditor"), "/api/admin/account-changes"))[0].GetProperty("id").GetGuid();
+            await Ok((await As("auditor")).PostAsJsonAsync($"/api/admin/account-changes/{id}/decide", new { approve = true, note = "ok" }));
+        }
         await Change("hr", new { duties = new[] { "Audit" } });
+        Assert.Equal(("AccountProposed", "AccountProposed", "SignInChanged", ""), (await Kinds("guard"), await Kinds("auditor"), await Kinds("hr"), await Kinds("admin")));
+        await Agree();
         await Change("hr", new { duties = new[] { "Audit" } }); // Nothing new.
-        Assert.Equal(("DutiesChanged", "DutiesChanged", "SignInChanged", ""), (await Kinds("guard"), await Kinds("auditor"), await Kinds("hr"), await Kinds("admin")));
+        await Sql("delete from notices");
         await Change("hr", new { password = "yet another temporary one" });
-        Assert.Equal("DutiesChanged,DutiesChanged", await Kinds("guard"));
-        await Json(await (await As("admin")).PostAsJsonAsync("/api/admin/people", new { login = "made-up", name = "新人", password = "temporary password", duties = new[] { "Audit" } }));
-        Assert.Equal("DutiesChanged,DutiesChanged,DutiesChanged", await Kinds("guard"));
+        Assert.Equal(("AccountProposed", "AccountProposed"), (await Kinds("guard"), await Kinds("hr"))); // Its owner hears of it before it counts.
+        await Sql("delete from notices");
+        await Agree();
+        Assert.Equal(("DutiesChanged", "SignInChanged", ""), (await Kinds("guard"), await Kinds("hr"), await Kinds("auditor")));
+        await Sql("delete from notices");
+        await Change("hr", new { duties = Array.Empty<string>() });
+        Assert.Equal(("DutiesChanged", "DutiesChanged"), (await Kinds("guard"), await Kinds("auditor")));
     }
 
     [Fact]
