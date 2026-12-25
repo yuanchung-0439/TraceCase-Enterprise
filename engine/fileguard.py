@@ -86,13 +86,17 @@ def validate_office(body, ext):
 
 
 def identify(body, ext):
-    mime = (
+    mime, _, charset = (
         subprocess.check_output(
-            ["file", "-b", "--mime-type", "-"], input=body[:262144], timeout=3
+            ["file", "-b", "--mime", "-"], input=body[:262144], timeout=3
         )
         .decode()
         .strip()
+        .partition("; charset=")
     )
+    # A long text that begins with a character like 預 looks like a DOS program to file(1). No program is valid UTF-8.
+    if mime == "application/x-dosexec" and charset == "utf-8":
+        mime = "text/plain"
     from .media import IMAGES
     from .office import LEGACY
 

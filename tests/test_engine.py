@@ -14,7 +14,7 @@ from unittest.mock import patch
 import httpx
 import jsonschema
 
-from engine import office, preview, worker
+from engine import fileguard, office, preview, worker
 from engine.assess import LIMIT, assess
 from engine.errors import Unavailable
 from engine.policy import Policy
@@ -73,6 +73,18 @@ def pdf(*texts):
 
 
 class Isolation(unittest.TestCase):
+    def test_long_text_may_begin_with_any_character(self):
+        # file(1) takes the first byte of 預, 電 or 部 for a jump in a DOS program once the text is long enough.
+        for first in "預電部通進附一人":
+            body = (first + "算明細" * 9000).encode()
+            self.assertEqual(fileguard.identify(body, "txt"), "text/plain", first)
+
+    def test_a_program_is_not_text(self):
+        jump = b"\xe9\xa0\x90" + bytes(range(256)) * 300
+        for body in (jump, b"MZ" + bytes(4000)):
+            with self.assertRaises(ValueError):
+                fileguard.identify(body, "txt")
+
     def test_engine_has_no_database_or_storage_dependency(self):
         code = (
             "import sys, engine.inspection, engine.dlp, engine.preview, engine.media;"
