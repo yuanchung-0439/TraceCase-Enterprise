@@ -6083,7 +6083,10 @@
           "HandoverWaiting",
           "HandedOver",
           "CaseOpened",
-          "PolicyProposed"
+          "PolicyProposed",
+          "SignInChanged",
+          "CertificateChanged",
+          "DutiesChanged"
         ]
       },
       "NoticesView": {

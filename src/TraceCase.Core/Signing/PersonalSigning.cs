@@ -24,7 +24,7 @@ public sealed class Roots(IConfiguration configuration)
 }
 
 /// <summary>The cards that administrators have matched to people.</summary>
-public sealed class PersonCertificates(TraceDb db, AuditLog audit, Roots roots, TimeProvider clock)
+public sealed class PersonCertificates(TraceDb db, AuditLog audit, Notices.Notifier notices, Roots roots, TimeProvider clock)
 {
     static Fault Bad(string why) => new("bad_certificate", why, 422);
 
@@ -52,6 +52,7 @@ public sealed class PersonCertificates(TraceDb db, AuditLog audit, Roots roots, 
         if (entry is null) db.PersonCertificates.Add(entry = new() { PersonId = person, Raw = card.RawData, Thumbprint = print, Subject = subject, NotAfter = until });
         else (entry.Raw, entry.Thumbprint, entry.Subject, entry.NotAfter) = (card.RawData, print, subject, until);
         audit.Append(new(actor, "person.certificate", "ok", Detail: new { person, thumbprint = print, subject, until }));
+        if (actor != person) notices.Tell(person, Notices.NoticeKind.CertificateChanged);
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) { throw new Fault("certificate_taken", "這張憑證已經登記給另一位同仁。"); }
         await tx.CommitAsync();
@@ -63,6 +64,7 @@ public sealed class PersonCertificates(TraceDb db, AuditLog audit, Roots roots, 
         var entry = await db.PersonCertificates.SingleOrDefaultAsync(c => c.PersonId == person) ?? throw AccessPolicy.Missing();
         db.PersonCertificates.Remove(entry);
         audit.Append(new(actor, "person.certificate", "ok", Detail: new { person, removed = entry.Thumbprint }));
+        if (actor != person) notices.Tell(person, Notices.NoticeKind.CertificateChanged);
         await db.SaveChangesAsync();
     }
 

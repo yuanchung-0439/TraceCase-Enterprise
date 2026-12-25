@@ -119,7 +119,7 @@ function TypeForm({ type, onClose }: { type?: DocType; onClose: () => void }) {
         </fieldset>
         <small>後兩種只接受能轉成 PDF 的檔案。改動只影響之後送審的版本。</small>
         <div className="line">
-          <Field label="保存幾年" hint="空白表示不設期限。">
+          <Field label="保存幾年" hint="空白表示不設期限。有文件生效過以後，只能延長。">
             <input name="years" type="number" min={1} max={100} defaultValue={type?.retentionYears ?? ""} />
           </Field>
           <Field label="從什麼時候開始算" hint="保存幾年從這天起算。">

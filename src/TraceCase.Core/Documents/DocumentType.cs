@@ -43,6 +43,9 @@ public sealed class DocumentTypes(TraceDb db, AuditLog audit)
             await db.Database.ExecuteSqlAsync($"select 1 from documents where type_id = {type.Id} for share");
             if (await Governance.Retention.Held(db).AnyAsync(h => db.Documents.Any(d => d.Id == h && d.TypeId == type.Id)))
                 throw new Fault("legal_hold", "這個類型有文件在法務保留中，保存期限只能延長，不能縮短。");
+            // One person sets the period and may also approve the destruction, so it must not end early for what already counts on it.
+            if (await db.Versions.Where(v => v.Document.TypeId == type.Id && v.Document.DestroyedAt == null).AnyAsync(Governance.Retention.OnceInForce))
+                throw new Fault("retention_shorter", "這個類型已有文件生效過，保存期限只能延長，不能縮短或取消。新文件需要較短的期限時，請建立新的類型。");
         }
         var before = new { type.RetentionYears, type.RetentionFrom, type.ReviewMonths };
         (type.Name, type.Signature, type.Active) = (name, input.Signature, input.Active);

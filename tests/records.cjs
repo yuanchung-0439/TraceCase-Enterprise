@@ -365,7 +365,7 @@ if (shots) mkdirSync(shots, { recursive: true });
       await heading(page, "資安").waitFor();
       await shot(page, "13-cases");
       await row(page, busy.name).getByRole("link").click();
-      await heading(page, new RegExp(`${busy.name}.*短時間大量下載`)).waitFor();
+      await heading(page, new RegExp(`${busy.name}.*短時間大量取得文件`)).waitFor();
       await page.getByText(/60 份/).waitFor();
       await button(page, "接手處理").click();
       await page.getByLabel("處理紀錄").fill("整理搬遷資料，主管已確認。");

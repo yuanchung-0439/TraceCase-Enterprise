@@ -4897,7 +4897,7 @@ export interface components {
             note: string;
         };
         /** @enum {unknown} */
-        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone" | "EditHeld" | "EditExpiring" | "EditGivenUp" | "ReviewDue" | "ReviewOverdue" | "HandoverWaiting" | "HandedOver" | "CaseOpened" | "PolicyProposed";
+        NoticeKind: "YourTurn" | "Returned" | "Finished" | "Overdue" | "Stuck" | "Expiring" | "CheckOutEnded" | "Mentioned" | "Replied" | "Assigned" | "TaskDue" | "TaskDone" | "EditHeld" | "EditExpiring" | "EditGivenUp" | "ReviewDue" | "ReviewOverdue" | "HandoverWaiting" | "HandedOver" | "CaseOpened" | "PolicyProposed" | "SignInChanged" | "CertificateChanged" | "DutiesChanged";
         NoticesView: {
             /** Format: int32 */
             unread: number;

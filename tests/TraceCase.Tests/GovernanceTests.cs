@@ -76,6 +76,30 @@ public class GovernanceTests(Fixture fixture) : GovernanceTest(fixture)
     }
 
     [Fact]
+    public async Task A_document_in_force_is_retired_by_a_manager_and_never_just_deleted()
+    {
+        var (document, _) = await Published(Policy); // The type has no period yet.
+        await Refused(403, "forbidden", TryPost("member", $"/api/documents/{document}/retire", new { reason = "x" }));
+        foreach (var who in new[] { "member", "boss" }) await Refused(409, "in_force", Delete(who, document));
+        await Ok(TryPost("boss", $"/api/documents/{document}/retire", new { reason = "不再使用" }));
+        await Ok(Delete("member", document));
+    }
+
+    [Fact]
+    public async Task The_time_can_be_corrected_until_a_document_was_in_force_and_only_extended_after_that()
+    {
+        async Task<HttpResponseMessage> To(int? years) => await Send(await As("admin"), HttpMethod.Patch, $"/api/admin/document-types/{Policy.Id}",
+            new { name = Policy.Name, signature = "S1", active = true, retentionYears = years, retentionFrom = "Retired" });
+        await Draft(Policy);
+        await Ok(To(100));
+        await Ok(To(10));
+        await Published(Policy, -900, -800);
+        await Refused(409, "retention_shorter", To(1));
+        await Refused(409, "retention_shorter", To(null)); // Or two steps would do what one may not.
+        await Ok(To(12));
+    }
+
+    [Fact]
     public async Task Another_type_must_not_shorten_the_time()
     {
         await Rule(Policy, 5);

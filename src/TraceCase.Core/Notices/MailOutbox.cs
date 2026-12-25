@@ -101,17 +101,20 @@ public sealed class MailOutbox(TraceDb db, MailSettings settings, PublicAddress 
         NoticeKind.HandedOver => "有文件交接給您",
         NoticeKind.CaseOpened => "資安中心有新的案件",
         NoticeKind.PolicyProposed => "有分級政策變更等待核准",
+        NoticeKind.SignInChanged => "管理員變更了您的密碼、登入方式或電子郵件。如果不是您要求的，請立即聯絡資安人員",
+        NoticeKind.CertificateChanged => "管理員變更了您登記的簽章憑證。如果不是您要求的，請立即聯絡資安人員",
+        NoticeKind.DutiesChanged => "有職責的帳號被新增、停用，或變更了職責或登入方式，請核對是否正當",
         _ => "有項目即將到期",
     };
 
-    /// <summary>Unread, not older than three days, and wanted now. A daily message covers everything before eight in the morning.</summary>
+    /// <summary>Unread or about the account itself, not older than three days, and wanted now. A daily message covers everything before eight in the morning.</summary>
     IQueryable<Notice> Ready(IQueryable<Notice> notices)
     {
         var (now, morning) = (calendar.Now, calendar.Last(new(8, 0)));
         var oldest = now.AddDays(-3);
-        return notices.Where(n => n.MailedAt == null && n.ReadAt == null && n.At > oldest && (n.MailAfter == null || n.MailAfter <= now)
+        return notices.Where(n => n.MailedAt == null && (n.ReadAt == null || Notifier.Always.Contains(n.Kind)) && n.At > oldest && (n.MailAfter == null || n.MailAfter <= now)
             && db.People.Any(p => p.Id == n.PersonId && p.Active && p.Email != null
-                && (p.MailMode == MailMode.Immediate || p.MailMode == MailMode.Daily && n.At < morning)));
+                && (Notifier.Always.Contains(n.Kind) || p.MailMode == MailMode.Immediate || p.MailMode == MailMode.Daily && n.At < morning)));
     }
 }
 

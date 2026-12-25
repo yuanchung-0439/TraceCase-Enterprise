@@ -233,6 +233,7 @@ public class PersonalSigningTests(Fixture fixture) : SigningTest(fixture)
         Assert.Equal(Print(cards["clerk"]), seen.GetProperty("thumbprint").GetString());
         await using var db = Db();
         Assert.Equal(2, await db.AuditEvents.CountAsync(a => a.Action == "person.certificate"));
+        Assert.Equal(1, await db.Notices.CountAsync(n => n.PersonId == Ids["clerk"] && n.Kind == NoticeKind.CertificateChanged));
     }
 
     [Fact]

@@ -53,7 +53,7 @@ public sealed class Alerts(TraceDb db, SecurityCases cases, LevelPolicies polici
         from (select actor_id, action, result, detail, extract(hour from at at time zone {calendar.Zone})::int as hour from audit_events
               where at > {since} and actor_id is not null and ({subject}::uuid is null or actor_id = {subject})) e
         where {(int)kind} = {(int)CaseKind.SignInGuessing} and action in ('session.start', 'session.confirm') and result = 'refused'
-            or action = 'download.start' and result = 'ok' and ({(int)kind} = {(int)CaseKind.BulkDownloads}
+            or action in ('download.start', 'document.edit') and result = 'ok' and ({(int)kind} = {(int)CaseKind.BulkDownloads}
                 or {(int)kind} = {(int)CaseKind.NightDownloads} and detail ->> 'level' in ('L3', 'L4', 'L5')
                     and case when {terms.NightFrom} <= {terms.NightTo} then hour >= {terms.NightFrom} and hour < {terms.NightTo} else hour >= {terms.NightFrom} or hour < {terms.NightTo} end)
         group by actor_id

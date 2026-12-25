@@ -1,9 +1,11 @@
 """Take one job at a time from the C# core. Knows nothing except the file it was handed."""
 
+import ctypes
 import hashlib
 import logging
 import os
 import signal
+import sys
 import threading
 
 import httpx
@@ -14,6 +16,7 @@ from .errors import Unavailable
 from .policy import Policy
 
 BEAT = 30
+PR_SET_DUMPABLE = 4
 SIGNING = ("render", "seal", "verify", "verifypersonal", "extend")
 log = logging.getLogger("engine")
 
@@ -66,6 +69,17 @@ class Verified(Download):
         self.rest = super().read()
         if self.hash.hexdigest() != expected:
             raise Checksum()
+
+
+def take_token():
+    """Files are parsed in child processes, and those must never be able to act as the engine."""
+    token = os.environ.pop("TRACECASE_ENGINE_TOKEN")
+    if sys.platform == "linux":
+        # The kernel still shows what this process started with, so close /proc to the others too.
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0):
+            raise OSError(ctypes.get_errno(), "prctl")
+    return token
 
 
 def connect(url, token, transport=None):
@@ -237,9 +251,7 @@ def main():
     stopping = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stopping.set())
-    with connect(
-        os.environ["TRACECASE_API"], os.environ["TRACECASE_ENGINE_TOKEN"]
-    ) as client:
+    with connect(os.environ["TRACECASE_API"], take_token()) as client:
         while not stopping.is_set():
             try:
                 run_one(client, kinds)

@@ -9,6 +9,7 @@ using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Security;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -29,7 +30,7 @@ public sealed record WorkView(Guid DocumentId, string Name, WorkKind Kind, DateT
 /// <summary>What the editor may know about the file and the person.</summary>
 public sealed record EditFile(EditSession Session, Document Document, Version Base, Person Person);
 
-public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutService checkOuts, SignIn signIn, EditorClient editor, ObjectStore objects, UploadService uploads, EditOutcome outcome, AuditLog audit,
+public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutService checkOuts, SignIn signIn, EditorClient editor, ObjectStore objects, UploadService uploads, EditOutcome outcome, LevelPolicies policies, AuditLog audit,
     OrganizationCalendar calendar, IConfiguration configuration, ILogger<EditingService> log)
 {
     public const long MaxSize = 100 * 1024 * 1024;
@@ -47,7 +48,11 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
         : level > Level.L3 ? "L4 以上的文件不能線上編輯。請改用簽出編輯。"
         : size > MaxSize ? "超過 100 MB 的檔案不能線上編輯。請改用簽出編輯。" : null;
 
-    public bool Offered(string name, Level level, long size) => editor.On && Offline(name, level, size) is null;
+    /// <summary>The editor hands over the whole file, so it may not be easier to open than to download.</summary>
+    async Task<string?> Closed(string name, Level level, long size) => Offline(name, level, size)
+        ?? (await policies.Download(level) == DownloadRule.Approval ? $"{level} 文件要核准才能下載，所以不能線上編輯。請先申請下載，再改用簽出編輯。" : null);
+
+    public async Task<bool> Offered(string name, Level level, long size) => editor.On && await Closed(name, level, size) is null;
 
     DateTimeOffset Now => DateTimeOffset.FromUnixTimeMilliseconds(calendar.Now.ToUnixTimeMilliseconds());
 
@@ -74,15 +79,17 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
             if (await checkOuts.Current(documentId) is not null)
                 throw new Fault("checked_out", "你已經簽出這份文件。請先上傳新版或歸還，再開始線上編輯。");
             await Lifecycle.DemandInspected(db, documentId, "線上編輯");
-            var version = await db.Versions.SingleOrDefaultAsync(v => v.DocumentId == documentId && v.Number == document.CurrentVersion) ?? throw AccessPolicy.NotReady();
-            if (Offline(document.Name, LevelRules.Highest(document.Level, version.Level), version.Size) is { } reason) throw new Fault("offline_only", reason, 422);
-            db.EditSessions.Add(session = new() { DocumentId = documentId, BaseVersionId = version.Id, SavedAt = Now });
+            var newest = await db.Versions.Where(v => v.DocumentId == documentId && v.Number == document.CurrentVersion).Select(v => (Guid?)v.Id).SingleOrDefaultAsync() ?? throw AccessPolicy.NotReady();
+            db.EditSessions.Add(session = new() { DocumentId = documentId, BaseVersionId = newest, SavedAt = Now });
         }
+        var version = await db.Versions.SingleAsync(v => v.Id == session.BaseVersionId);
+        var level = LevelRules.Highest(document.Level, version.Level);
+        if (await Closed(document.Name, level, version.Size) is { } reason) throw new Fault("offline_only", reason, 422);
         var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var (now, known) = (calendar.Now, await db.EditSeats.AnyAsync(s => s.SessionId == session.Id && s.PersonId == actor));
         var seat = new EditSeat { SessionId = session.Id, PersonId = actor, SignInId = signInId, TokenHash = Hash(token), JoinedAt = now, SeenAt = now, Until = now + TokenTime };
         db.EditSeats.Add(seat);
-        if (!known) audit.Append(new(actor, "document.edit", "ok", document.SpaceId, documentId, session.BaseVersionId));
+        if (!known) audit.Append(new(actor, "document.edit", "ok", document.SpaceId, documentId, session.BaseVersionId, new { level = level.ToString() }));
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         var source = $"{configuration["Editing:WopiUrl"]?.TrimEnd('/')}/wopi/files/{session.Id}";
@@ -114,6 +121,7 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
         var session = await db.EditSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
         if (session.State != EditState.Open || !await Able(seat, session.DocumentId)) throw Refused();
         var version = await db.Versions.AsNoTracking().Include(v => v.Document).SingleAsync(v => v.Id == session.BaseVersionId);
+        if (await policies.Download(LevelRules.Of(version)) == DownloadRule.Approval) throw Refused();
         return new(session, version.Document, version, await db.People.AsNoTracking().SingleAsync(p => p.Id == seat.PersonId));
     }
 

@@ -7,7 +7,7 @@ import { Icon, Link, Loading, Modal, useData, when } from "./ui";
 
 type Notice = S<"NoticeView">;
 /** What is not about a document leads to where it can be settled. */
-const PLACES: Partial<Record<S<"NoticeKind">, string>> = { CaseOpened: "/admin/security", PolicyProposed: "/admin/security/policies", HandedOver: "/files" };
+const PLACES: Partial<Record<S<"NoticeKind">, string>> = { CaseOpened: "/admin/security", PolicyProposed: "/admin/security/policies", HandedOver: "/files", SignInChanged: "/me", CertificateChanged: "/me", DutiesChanged: "/admin" };
 const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (name: string) => string }> = {
   YourTurn: { icon: PenLine, says: (n) => `${n} 等你簽核` },
   Overdue: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 已超過期限` },
@@ -29,6 +29,9 @@ const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (n
   HandedOver: { icon: UserRoundCheck, says: () => "有文件交接給你，你現在是責任人" },
   CaseOpened: { icon: ShieldAlert, tone: "red", says: () => "資安中心有新的案件" },
   PolicyProposed: { icon: ShieldCheck, says: () => "有分級規則的修改等待核准" },
+  SignInChanged: { icon: ShieldAlert, tone: "red", says: () => "管理員變更了你的密碼、登入方式或電子郵件。不是你要求的話，請立即聯絡資安人員" },
+  CertificateChanged: { icon: ShieldAlert, tone: "red", says: () => "管理員變更了你登記的簽章憑證。不是你要求的話，請立即聯絡資安人員" },
+  DutiesChanged: { icon: ShieldAlert, says: () => "有職責的帳號被新增、停用，或變更了職責或登入方式，請核對是否正當" },
   EditGivenUp: { icon: Undo2, says: (n) => `${n} 保留的編輯內容已被放棄` },
 };
 

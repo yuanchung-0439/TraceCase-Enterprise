@@ -88,10 +88,9 @@ public class GovernanceFindingTests(Fixture fixture) : GovernanceTest(fixture)
         await Ok(To(10, "Retired")); // Counts from a later day, so it only gets longer.
         await Refused(409, "legal_hold", To(10, "Effective"));
         await Ok(To(12, "Retired"));
-        await Ok(To(null, "Retired")); // Never destroyed.
-        await Rule(Policy, 12);
+        await Refused(409, "legal_hold", To(null, "Retired"));
         await Ok(TryPost("admin", $"/api/records/holds/{hold}/release", new { note = "結案" }));
-        await Ok(To(1, "Effective"));
+        await Refused(409, "retention_shorter", To(1, "Effective")); // It was in force, so the end of the case changes nothing.
     }
 
     [Fact]
@@ -106,6 +105,8 @@ public class GovernanceFindingTests(Fixture fixture) : GovernanceTest(fixture)
             new { name = now.GetProperty("name").GetString(), responsibleId = Ids["member"], typeId = type }, now.GetProperty("revision").GetUInt32());
         await Refused(409, "retention_shorter", To(Notice.Id));
         await Rule(Notice, null);
+        await Refused(409, "retention_shorter", To(Notice.Id)); // From there it could go to the bin.
+        await Rule(Notice, 5, "Retired");
         await Ok(To(Notice.Id));
     }
 
