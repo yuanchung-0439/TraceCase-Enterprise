@@ -106,7 +106,7 @@ async function follow(id: number, { documentId, versionId }: S<"UploadedView">) 
   while (items.some((i) => i.id === id)) {
     await new Promise((r) => setTimeout(r, 3000));
     try {
-      const document = await request<S<"DocumentView">>("GET", `/api/documents/${documentId}`);
+      const document = await request<S<"DocumentView">>("GET", `/api/documents/${documentId}`, undefined, undefined, true);
       const version = document.versions.find((v) => v.id === versionId);
       if (version && version.safety !== "Checking") {
         change(id, { state: version.safety, reason: version.reason });

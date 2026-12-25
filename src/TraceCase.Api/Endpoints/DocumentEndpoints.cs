@@ -3,10 +3,12 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core;
 using TraceCase.Core.Access;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Sharing;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -15,15 +17,19 @@ namespace TraceCase.Api.Endpoints;
 public enum ListScope { All, Shared, Trash }
 public enum PreviewState { None, Rendering, Ready }
 
+public sealed record RetireInput(string? Reason);
 /// <summary>Pending is the state of a newer version that only its uploader and the responsible person know about.</summary>
 public sealed record DocumentItem(Guid Id, string Name, Guid SpaceId, string SpaceName, Guid? FolderId, Level Level, int? CurrentVersion,
     DateTimeOffset UpdatedAt, string ResponsibleName, Safety? Pending, DateTimeOffset? DeletedAt);
 public sealed record PersonRef(Guid Id, string Name);
 public sealed record VersionView(Guid Id, int Number, long Size, string? Sha256, Level? Level, Safety Safety, string? Reason, string? ReviewNote,
-    PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt);
+    PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt, Stage Stage, DateOnly? EffectiveOn,
+    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt, DateTimeOffset? DownloadUntil);
+public sealed record TypeRef(Guid Id, string Name, SignatureLevel Signature);
+/// <summary>PrimaryAction is what this person most likely came for: sign, submit or revise. Null for documents without a type.</summary>
 public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string SpaceName, Guid? FolderId, Level Level, int? CurrentVersion,
     PersonRef Responsible, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Revision, DownloadRule DownloadRule,
-    IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions);
+    IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions, TypeRef? Type, int? EffectiveVersion, string? PrimaryAction);
 /// <summary>What the engine wrote for one page.</summary>
 public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice);
 public sealed record PageView(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, int Pages, string Watermark);
@@ -39,15 +45,23 @@ static class DocumentEndpoints
     public static void MapDocuments(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/documents", List);
-        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, HttpContext http) => View(db, access, http.PersonId(), id));
-        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, HttpContext http) =>
+        app.MapGet("/api/documents/{id:guid}", (Guid id, TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, ExternalSettings external, HttpContext http) => View(db, access, approvals, calendar, external, http.Actor(), id));
+        app.MapPatch("/api/documents/{id:guid}", async (Guid id, DocumentChange change, DocumentService documents, TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, ExternalSettings external, HttpContext http) =>
         {
             await documents.Update(http.PersonId(), id, http.Revision(), change);
-            return await View(db, access, http.PersonId(), id);
+            return await View(db, access, approvals, calendar, external, http.Actor(), id);
         });
+        app.MapGet("/api/document-types", (TraceDb db) => db.DocumentTypes.OrderBy(t => t.Name).AsNoTracking().ToListAsync());
+        app.MapPost("/api/admin/document-types", (DocumentTypeInput input, DocumentTypes types, HttpContext http) => types.Save(http.PersonId(), null, input)).RequireDuty(Duty.Records);
+        app.MapPatch("/api/admin/document-types/{id:guid}", (Guid id, DocumentTypeInput input, DocumentTypes types, HttpContext http) => types.Save(http.PersonId(), id, input)).RequireDuty(Duty.Records);
         app.MapDelete("/api/documents/{id:guid}", async (Guid id, DocumentService documents, HttpContext http) =>
         {
             await documents.Delete(http.PersonId(), id);
+            return Results.NoContent();
+        });
+        app.MapPost("/api/documents/{id:guid}/retire", async (Guid id, RetireInput input, Publishing publishing, HttpContext http) =>
+        {
+            await publishing.Retire(http.PersonId(), id, input.Reason);
             return Results.NoContent();
         });
         app.MapPost("/api/documents/{id:guid}/restore", async (Guid id, DocumentService documents, HttpContext http) =>
@@ -172,19 +186,41 @@ static class DocumentEndpoints
         return new([.. rows.Take(PageSize)], next);
     }
 
-    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, Guid me, Guid id)
+    static async Task<DocumentView> View(TraceDb db, AccessPolicy access, ApprovalService approvals, OrganizationCalendar calendar, ExternalSettings external, Actor actor, Guid id)
     {
+        var (me, now) = (actor.Id, calendar.Now);
         var d = await access.Demand(me, id, DocAction.Read);
         var role = (await access.RoleOn(me, id))!.Value;
+        var cases = (role >= SpaceRole.Editor ? db.Approvals : access.Cases(me)).Where(a => a.DocumentId == id && a.Kind == ApprovalKind.Publish);
         var versions = await access.Versions(me, d, role).OrderByDescending(v => v.Number)
             .Select(v => new VersionView(v.Id, v.Number, v.Size, v.Sha256, v.Level, v.Safety, v.Reason, v.ReviewNote,
                 v.PreviewPages > 0 ? PreviewState.Ready
                     : db.Jobs.Any(j => j.VersionId == v.Id && j.Kind == JobKind.Preview && (j.State == JobState.Waiting || j.State == JobState.Running)) ? PreviewState.Rendering
                     : PreviewState.None,
-                v.PreviewPages, v.PreviewNotice, db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt)).ToListAsync();
-        return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, d.Level, d.CurrentVersion,
+                v.PreviewPages, v.PreviewNotice, db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt, v.Stage, v.EffectiveOn, v.RetiredOn,
+                cases.Where(a => a.VersionId == v.Id).OrderByDescending(a => a.Id).Select(a => (Guid?)a.Id).FirstOrDefault(),
+                db.Renditions.Where(r => r.VersionId == v.Id && r.SignedAt != null).Select(r => r.SignedAt).FirstOrDefault(),
+                db.DownloadPasses.Where(p => p.VersionId == v.Id && p.PersonId == me && p.UsedAt == null && p.Until > now).Max(p => (DateTimeOffset?)p.Until))).ToListAsync();
+        var type = await db.DocumentTypes.Where(t => t.Id == d.TypeId).Select(t => new TypeRef(t.Id, t.Name, t.Signature)).SingleOrDefaultAsync();
+        var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
+        // The page opens the current version, which for viewers of a controlled document is the one in force.
+        var current = type is not null && role < SpaceRole.Editor ? effective ?? d.CurrentVersion : d.CurrentVersion;
+        // A draft can be more sensitive than the document, which keeps the level of the version in force.
+        var level = LevelRules.Highest(d.Level, versions.FirstOrDefault(v => v.Number == current)?.Level);
+        return new(d.Id, d.Name, d.SpaceId, await db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).SingleAsync(), d.FolderId, level, current,
             await db.People.Where(p => p.Id == d.ResponsibleId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(),
-            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(d.Level), AccessPolicy.Actions(role, d), versions);
+            d.CreatedAt, d.UpdatedAt, d.Revision, LevelRules.Download(level), [.. AccessPolicy.Actions(role, d, await access.OnlyDeciding(me, id)),
+                .. external.On && role >= SpaceRole.Editor && d.CurrentVersion is not null && d.Level <= Level.L3 ? ["shareExternal"] : Array.Empty<string>()], versions, type, effective, type is null ? null : await Primary());
+
+        async Task<string?> Primary()
+        {
+            var open = await access.Deciding(me).Where(a => a.DocumentId == id && a.Kind == ApprovalKind.Publish).Select(a => (Guid?)a.Id).FirstOrDefaultAsync();
+            if (open is not null && (await approvals.Actions(actor, await approvals.Find(me, open.Value))).Contains("approve")) return "sign";
+            // While a newer upload is being inspected there is nothing to submit yet.
+            if (role < SpaceRole.Editor || versions.FirstOrDefault() is not { Safety: Safety.Available } latest
+                || latest.Number != await db.Versions.Where(v => v.DocumentId == id).MaxAsync(v => v.Number)) return null;
+            return latest.Stage switch { Stage.Draft => "submit", Stage.Effective or Stage.Retired => "revise", _ => null };
+        }
     }
 
     static async Task<List<EventView>> Events(TraceDb db, IQueryable<AuditEvent> events, int limit)

@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const { mkdirSync } = require("node:fs");
 const { chromium } = require("playwright");
-const { client, secret, seed, start } = require("./platform-stack.cjs");
+const { client, close, secret, seed, start } = require("./platform-stack.cjs");
 
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -35,7 +35,8 @@ if (shots) mkdirSync(shots, { recursive: true });
         ...options,
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      // Waits may include work by the engine, which takes its time on a busy machine.
+      page.setDefaultTimeout(25000);
       page.on("pageerror", (e) => errors.push(String(e)));
       page.on("console", (m) => {
         // The browser logs every refused request. The tests below expect those.
@@ -631,10 +632,13 @@ if (shots) mkdirSync(shots, { recursive: true });
             .catch(() => {});
     throw error;
   } finally {
-    await browser?.close();
     stack.stop();
+    await close(browser);
   }
-})().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+})().then(
+  () => process.exit(),
+  (error) => {
+    console.error(error);
+    process.exit(1);
+  },
+);

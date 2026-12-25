@@ -6,3 +6,4 @@ Pillow==12.2.0
 pyahocorasick==2.3.1
 detect-secrets==1.5.0
 defusedxml==0.7.1
+pyHanko[opentype]==0.38.2

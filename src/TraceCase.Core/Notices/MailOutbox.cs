@@ -1,0 +1,104 @@
+using System.Text;
+using MailKit;
+using MailKit.Net.Smtp;
+using MailKit.Security;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using MimeKit;
+using TraceCase.Core.Directory;
+
+namespace TraceCase.Core.Notices;
+
+/// <summary>Without a host nothing is mailed, and notices still appear on the platform.</summary>
+public sealed class MailSettings
+{
+    public string? Host { get; init; }
+    public int Port { get; init; } = 587;
+    /// <summary>Turn off only for a mail server on the same machine.</summary>
+    public bool Tls { get; init; } = true;
+    public string? User { get; init; }
+    public string? Password { get; init; }
+    public string From { get; init; } = "tracecase@localhost";
+}
+
+/// <summary>
+/// Mails unread notices. A message holds case numbers and links only, because mail leaves the platform's protection.
+/// The rows stay locked while a message is sent, so two servers never send the same one.
+/// </summary>
+public sealed class MailOutbox(TraceDb db, MailSettings settings, PublicAddress address, OrganizationCalendar calendar, ILogger<MailOutbox> log)
+{
+    public async Task Run(CancellationToken stop = default)
+    {
+        if (string.IsNullOrEmpty(settings.Host)) return;
+        var people = await Ready(db.Notices).Select(n => n.PersonId).Distinct().ToListAsync(stop);
+        if (people.Count == 0) return;
+        using var smtp = new SmtpClient { Timeout = 15_000 };
+        try
+        {
+            await smtp.ConnectAsync(settings.Host, settings.Port, settings.Tls ? SecureSocketOptions.StartTls : SecureSocketOptions.None, stop);
+            if (!string.IsNullOrEmpty(settings.User)) await smtp.AuthenticateAsync(settings.User, settings.Password ?? "", stop);
+            foreach (var person in people) await Send(smtp, person, stop);
+            await smtp.DisconnectAsync(true, stop);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !stop.IsCancellationRequested)
+        {
+            log.LogWarning(e, "Could not send mail. It is tried again in a minute");
+        }
+    }
+
+    async Task Send(SmtpClient smtp, Guid person, CancellationToken stop)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(stop);
+        var notices = await Ready(db.Notices.FromSql($"select * from notices where person_id = {person} and mailed_at is null for update skip locked"))
+            .OrderBy(n => n.Id).ToListAsync(stop);
+        if (notices.Count == 0) return;
+        var ids = notices.Select(n => n.ApprovalId).ToList();
+        var numbers = (await db.Approvals.AsNoTracking().Where(a => ids.Contains(a.Id)).ToListAsync(stop)).ToDictionary(a => a.Id, a => a.Label(calendar));
+        var text = new StringBuilder("您在文件管理平台有新的通知：\n\n");
+        foreach (var notice in notices)
+            text.Append(Line(notice.Kind)).Append(notice.ApprovalId is { } id ? $"（簽核 {numbers[id]}）\n{address.Url}/approvals/{id}\n\n"
+                : notice.DocumentId is { } document ? $"\n{address.Url}/documents/{document}\n\n" : $"\n{address.Url}/\n\n");
+        text.Append("為了保護內容，郵件不顯示文件名稱。請登入平台查看。\n");
+        var message = new MimeMessage
+        { Subject = $"文件管理平台：{notices.Count} 則通知", Body = new TextPart("plain") { Text = text.ToString() } };
+        message.From.Add(MailboxAddress.Parse(settings.From));
+        message.To.Add(MailboxAddress.Parse(await db.People.Where(p => p.Id == person).Select(p => p.Email!).SingleAsync(stop)));
+        try
+        {
+            await smtp.SendAsync(new SendRequest(message), stop);
+            foreach (var notice in notices) notice.MailedAt = calendar.Now;
+        }
+        catch (SmtpCommandException e)
+        {
+            // This address or message was refused. The others may still go through.
+            log.LogWarning(e, "The mail server refused a message for person {Person}", person);
+            foreach (var notice in notices) notice.MailAfter = calendar.Now.AddMinutes(10);
+        }
+        await db.SaveChangesAsync(stop);
+        await tx.CommitAsync(stop);
+        db.ChangeTracker.Clear();
+    }
+
+    static string Line(NoticeKind kind) => kind switch
+    {
+        NoticeKind.YourTurn => "有案件等待您簽核",
+        NoticeKind.Returned => "您送出的案件已退回",
+        NoticeKind.Finished => "您送出的案件已完成",
+        NoticeKind.Overdue => "有案件已超過期限",
+        NoticeKind.Stuck => "有案件無法繼續，需要您處理",
+        _ => "有項目即將到期",
+    };
+
+    /// <summary>Unread, not older than three days, and wanted now. A daily message covers everything before eight in the morning.</summary>
+    IQueryable<Notice> Ready(IQueryable<Notice> notices)
+    {
+        var (now, morning) = (calendar.Now, calendar.Last(new(8, 0)));
+        var oldest = now.AddDays(-3);
+        return notices.Where(n => n.MailedAt == null && n.ReadAt == null && n.At > oldest && (n.MailAfter == null || n.MailAfter <= now)
+            && db.People.Any(p => p.Id == n.PersonId && p.Active && p.Email != null
+                && (p.MailMode == MailMode.Immediate || p.MailMode == MailMode.Daily && n.At < morning)));
+    }
+}
+
+/// <summary>Where people open the platform, for links in mail.</summary>
+public sealed record PublicAddress(string Url);

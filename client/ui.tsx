@@ -1,5 +1,5 @@
 import { type AnchorHTMLAttributes, type FormEvent, type ReactElement, type ReactNode, cloneElement, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { BookOpen, Briefcase, Building2, Check, Clock3, LoaderCircle, type LucideIcon, TriangleAlert, Upload, UserRound, X } from "lucide-react";
+import { BookOpen, Briefcase, Building2, Check, Clock3, Ellipsis, LoaderCircle, type LucideIcon, TriangleAlert, Upload, UserRound, X } from "lucide-react";
 import { type Refusal, request, type S } from "./api";
 
 // Addresses. The History API is enough for a handful of pages.
@@ -51,11 +51,15 @@ export function useData<T>(path: string | null, busy?: (data: T) => boolean) {
   const [turn, setTurn] = useState(0);
   const isBusy = useRef(busy);
   isBusy.current = busy;
+  const opened = useRef<string | null>(null);
   useEffect(() => {
     if (!path) return;
     let live = true;
     let timer = 0;
-    request<T>("GET", path).then(
+    // Only opening something counts as activity. What follows a click has the click's own request.
+    const again = opened.current === path;
+    opened.current = path;
+    request<T>("GET", path, undefined, undefined, again).then(
       (data) => {
         if (!live) return;
         setState({ path, data });
@@ -175,9 +179,9 @@ export const Avatar = ({ name }: { name: string }) => (
   </span>
 );
 
-export function FileButton({ children, onFiles, disabled, ...input }: { children: string; onFiles: (files: File[]) => void; disabled?: boolean; accept?: string; multiple?: boolean }) {
+export function FileButton({ children, onFiles, disabled, second, ...input }: { children: string; onFiles: (files: File[]) => void; disabled?: boolean; /** Something else is the main action. */ second?: boolean; accept?: string; multiple?: boolean }) {
   return (
-    <label className="button primary">
+    <label className={second ? "button" : "button primary"}>
       <Icon of={Upload} />
       {children}
       <input
@@ -194,7 +198,7 @@ export function FileButton({ children, onFiles, disabled, ...input }: { children
 }
 
 /** A modal layer. The browser keeps focus inside, closes it with Escape and returns focus afterwards. */
-export function Modal({ label, className, onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ label, className, light, onClose, children }: { label: string; className?: string; /** A click beside it closes it too. */ light?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -206,6 +210,7 @@ export function Modal({ label, className, onClose, children }: { label: string; 
       ref={ref}
       className={className}
       aria-label={label}
+      onClick={(e) => light && e.target === e.currentTarget && onClose()}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -227,6 +232,31 @@ export function Dialog({ title, wide, onClose, children }: { title: string; wide
       </header>
       {children}
     </Modal>
+  );
+}
+
+/** Actions that are needed less often. */
+export function More({ className = "", children }: { className?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <div
+      className={`choose ${className}`}
+      // Lets Safari, where buttons take no focus, keep it inside while one is pressed.
+      tabIndex={-1}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        setOpen(false);
+        button.current?.focus();
+      }}
+    >
+      <button ref={button} type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon of={Ellipsis} />
+        更多
+      </button>
+      {open && <div onClick={() => setOpen(false)}>{children}</div>}
+    </div>
   );
 }
 
@@ -289,12 +319,19 @@ export const ROLES: Record<S<"SpaceRole">, string> = {
 const clock = new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const date = new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric" });
 const fullDate = new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "long", day: "numeric" });
-export const today = (now = new Date()) => date.format(now);
-/** Today and yesterday by name, older days by date. Brief leaves out the clock on older days. */
+export const longToday = (now = new Date()) => date.format(now);
+/** yyyy-mm-dd in local time, as date fields use it. */
+export const today = (later = 0, now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + later).toLocaleDateString("sv");
+/** A day without a clock, such as 2027-01-04. */
+export function day(at: string, now = new Date()) {
+  const then = new Date(`${at}T00:00:00`);
+  return (then.getFullYear() === now.getFullYear() ? date : fullDate).format(then);
+}
+/** Yesterday, today and tomorrow by name, other days by date. Brief leaves out the clock on those. */
 export function when(at: string, brief = false, now = new Date()) {
   const then = new Date(at);
   const is = (daysAgo: number) => then.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).toDateString();
-  const near = is(0) ? "今天" : is(1) ? "昨天" : undefined;
+  const near = is(0) ? "今天" : is(1) ? "昨天" : is(-1) ? "明天" : undefined;
   const day = near ?? (then.getFullYear() === now.getFullYear() ? date : fullDate).format(then);
   return brief && !near ? day : `${day} ${clock.format(then)}`;
 }
@@ -308,8 +345,9 @@ export const size = (bytes: number) => {
 /** The end of the chosen day, where the person is. */
 export const endOfDay = (day: string) => (day ? new Date(`${day}T23:59:59`).toISOString() : null);
 
-export async function download(versionId: string, purpose?: string) {
-  const { url } = await request<S<"DownloadLink">>("POST", `/api/versions/${versionId}/download`, { purpose: purpose ?? null });
+/** Signed asks for the PDF with the company's signature instead of the uploaded file. */
+export async function download(versionId: string, purpose?: string, signed = false) {
+  const { url } = await request<S<"DownloadLink">>("POST", `/api/versions/${versionId}/${signed ? "signed" : "download"}`, { purpose: purpose ?? null });
   const link = document.createElement("a");
   link.href = url;
   link.download = "";

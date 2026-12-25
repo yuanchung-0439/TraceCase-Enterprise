@@ -5,21 +5,24 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Notices;
+using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
 
 namespace TraceCase.Core.Jobs;
 
 /// <summary>The steps that move bytes without reading their meaning, so they stay in C#.</summary>
-public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outcome, ObjectStore objects, RequestInfo request,
+public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outcome, SealOutcome seals, Relocation relocation, ObjectStore objects, RequestInfo request,
     IServiceScopeFactory scopes, TimeProvider clock, ILogger<JobRunner> log)
 {
     /// <summary>False when nothing was ready.</summary>
     public async Task<bool> RunOne(CancellationToken stop)
     {
         if (await outcome.CloseAbandoned()) return true;
-        if (await jobs.Claim([JobKind.Finalize, JobKind.Release], TimeSpan.Zero, stop) is not { } claimed) return false;
+        if (await jobs.Claim([JobKind.Finalize, JobKind.Release, JobKind.Sign, JobKind.Relocate], TimeSpan.Zero, stop) is not { } claimed) return false;
         request.Id = "job:" + claimed.Id;
         var lease = claimed.Lease!.Value;
         using var lost = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -27,7 +30,9 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
         try
         {
             var version = (await jobs.Check(claimed.Id, lease)).Version;
-            if (claimed.Kind == JobKind.Finalize)
+            if (claimed.Kind == JobKind.Sign) await seals.Sign(claimed.Id, lease, lost.Token);
+            else if (claimed.Kind == JobKind.Relocate) await relocation.Run(claimed.Id, lease, lost.Token);
+            else if (claimed.Kind == JobKind.Finalize)
                 await outcome.Hashed(claimed.Id, lease, await Hash(Zone.Q, version.ObjectKey!, lost.Token));
             else
             {
@@ -52,7 +57,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
             log.LogError(e, "Job {Job} failed", claimed.Id);
             var outage = e is AmazonServiceException or HttpRequestException or IOException;
             await using var scope = scopes.CreateAsyncScope(); // This context may hold half-made changes.
-            await scope.ServiceProvider.GetRequiredService<InspectionOutcome>().Fail(claimed.Id, lease, outage ? InspectionOutcome.Outage : "error", true);
+            await scope.ServiceProvider.GetRequiredService<InspectionOutcome>().Fail(claimed.Id, lease, outage ? InspectionOutcome.Outage : (e as SealRefused)?.Code ?? (e is InvalidDataException ? "integrity" : "error"), e is not SealRefused);
         }
         finally
         {
@@ -109,34 +114,38 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
 
 public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<InternalRunner> log) : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stop) => Task.WhenAll(Loop(stop), Loop(stop), CleanUpHourly(stop));
+    protected override Task ExecuteAsync(CancellationToken stop) => Task.WhenAll(Loop(stop), Loop(stop),
+        Every<JobRunner>(TimeSpan.FromHours(1), r => r.CleanUp(), stop),
+        Every<Overdue>(TimeSpan.FromMinutes(1), o => o.Run(stop), stop),
+        Every<Publishing>(TimeSpan.FromMinutes(1), p => p.TakeEffect(stop), stop),
+        Every<MailOutbox>(TimeSpan.FromMinutes(1), m => m.Run(stop), stop));
 
     async Task Loop(CancellationToken stop)
     {
         while (!stop.IsCancellationRequested)
         {
             var busy = false;
-            await Guard(async runner => busy = await runner.RunOne(stop), stop);
+            await Guard<JobRunner>(async runner => busy = await runner.RunOne(stop), stop);
             if (!busy) await Task.Delay(TimeSpan.FromSeconds(1), stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
-    async Task CleanUpHourly(CancellationToken stop)
+    async Task Every<T>(TimeSpan pause, Func<T, Task> work, CancellationToken stop) where T : notnull
     {
         while (!stop.IsCancellationRequested)
         {
-            await Guard(runner => runner.CleanUp(), stop);
-            await Task.Delay(TimeSpan.FromHours(1), stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await Guard(work, stop);
+            await Task.Delay(pause, stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
     /// <summary>A database outage must not stop the loop for good.</summary>
-    async Task Guard(Func<JobRunner, Task> work, CancellationToken stop)
+    async Task Guard<T>(Func<T, Task> work, CancellationToken stop) where T : notnull
     {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            await work(scope.ServiceProvider.GetRequiredService<JobRunner>());
+            await work(scope.ServiceProvider.GetRequiredService<T>());
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception e) { log.LogError(e, "Background step failed"); }

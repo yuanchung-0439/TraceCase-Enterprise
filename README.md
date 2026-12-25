@@ -8,7 +8,7 @@
 
 # TraceCase Enterprise ｜ 企業文件管理平台
 
-> **新平台（第一階段）**　以部門空間為中心，由 C# 管理權限、Python 檢測檔案，兩台 API 同時服務。執行 `deploy/up.sh` 後開啟 <http://127.0.0.1:8096>。目前適合試用，不可存放正式機密文件。[啟動、角色與限制](docs/platform.md) · [重新設計方案](docs/superpowers/specs/2026-12-24-enterprise-document-platform-redesign-design.md)
+> **新平台**　以部門空間為中心，由 C# 管理權限、簽核與公司簽章，Python 檢測檔案，兩台 API 同時服務。執行 `deploy/up.sh` 後開啟 <http://127.0.0.1:8096>。目前適合試用，不可存放正式機密文件。[啟動、簽核與限制](docs/platform.md) · [重新設計方案](docs/superpowers/specs/2026-12-24-enterprise-document-platform-redesign-design.md)
 >
 > 以下說明的是目前的平台（8095），兩者的資料互不相通。
 

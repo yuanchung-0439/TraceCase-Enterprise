@@ -23,10 +23,13 @@ export async function request<T = void>(
   path: string,
   body?: unknown,
   revision?: number,
+  background = false,
 ): Promise<T> {
   const raw = body instanceof Blob;
   const headers: Record<string, string> = { "X-TraceCase": "1" };
   if (body !== undefined && !raw) headers["Content-Type"] = "application/json";
+  // The page asks by itself, so this must not keep an unattended session alive.
+  if (background) headers["X-Background"] = "1";
   if (revision !== undefined) headers["If-Match"] = `"${revision}"`;
   let response: Response;
   try {

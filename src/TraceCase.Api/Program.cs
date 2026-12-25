@@ -8,18 +8,23 @@ using TraceCase.Api;
 using TraceCase.Api.Endpoints;
 using TraceCase.Core;
 using TraceCase.Core.Access;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Notices;
+using TraceCase.Core.Sharing;
+using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
 using TraceCase.Core.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Read lazily so tests and deployments can override it after this line.
-builder.Services.AddDbContext<TraceDb>((services, o) => o.UseTraceCase(
-    services.GetRequiredService<IConfiguration>().GetConnectionString("Main") ?? "Host=127.0.0.1;Database=tracecase;Username=tracecase_app"));
+static string Database(IServiceProvider services) =>
+    services.GetRequiredService<IConfiguration>().GetConnectionString("Main") ?? "Host=127.0.0.1;Database=tracecase;Username=tracecase_app";
+builder.Services.AddDbContext<TraceDb>((services, o) => o.UseTraceCase(Database(services)));
 builder.Services.AddDataProtection().SetApplicationName("TraceCase").PersistKeysToDbContext<TraceDb>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<RequestInfo>();
@@ -38,6 +43,30 @@ builder.Services.AddScoped<JobRunner>();
 if (builder.Configuration.GetValue("Runner:Enabled", true)) builder.Services.AddHostedService<InternalRunner>();
 builder.Services.AddScoped<UploadService>();
 builder.Services.AddScoped<DocumentService>();
+builder.Services.AddScoped<DocumentTypes>();
+builder.Services.AddScoped<RouteResolver>();
+builder.Services.AddScoped<Routes>();
+builder.Services.AddScoped<Delegations>();
+builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddSingleton(services => new SignatureKeys(services.GetRequiredService<IConfiguration>()["Signing:Pkcs12Path"], services.GetRequiredService<IConfiguration>()["Signing:Pkcs12Password"]));
+builder.Services.AddHttpClient<TimestampClient>(c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddScoped<Publishing>();
+builder.Services.AddScoped<Relocation>();
+builder.Services.AddScoped<CompanySigner>();
+builder.Services.AddScoped<SealOutcome>();
+builder.Services.AddScoped<RenditionFiles>();
+builder.Services.AddScoped<IApprovalOutcome, PublishOutcome>();
+builder.Services.AddScoped<IApprovalOutcome, DownloadOutcome>();
+builder.Services.AddScoped<IApprovalOutcome, LowerLevelOutcome>();
+builder.Services.AddScoped<IApprovalOutcome, ExternalOutcome>();
+builder.Services.AddScoped<ExternalLinkService>();
+builder.Services.AddScoped<Overdue>();
+builder.Services.AddScoped<Inbox>();
+builder.Services.AddScoped<Notifier>();
+builder.Services.AddSingleton(services => new NoticeFeed(Database(services), services.GetRequiredService<ILogger<NoticeFeed>>()));
+builder.Services.AddSingleton(services => services.GetRequiredService<IConfiguration>().GetSection("Mail").Get<MailSettings>() ?? new());
+builder.Services.AddSingleton(services => new PublicAddress((services.GetRequiredService<IConfiguration>()["PublicUrl"] ?? "https://localhost:8096").TrimEnd('/')));
+builder.Services.AddScoped<MailOutbox>();
 builder.Services.AddExceptionHandler<FaultHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
@@ -57,6 +86,7 @@ builder.Services.AddOpenApi(o => o.AddSchemaTransformer((schema, _, _) =>
     return Task.CompletedTask;
 }));
 builder.AddPlatformAccess();
+builder.AddOutside();
 // The build starts this program once to write contracts/openapi.json. Background work needs a database, and there is none.
 if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
 
@@ -67,15 +97,17 @@ if (args is ["migrate"] or ["admin", "create", _])
     return await Commands.Run(args, scope.ServiceProvider);
 }
 
+app.UseTrustedProxy();
 app.UseExceptionHandler();
 app.UsePortSeparation();
+app.UseRateLimiter();
 app.Use((http, next) =>
 {
     http.RequestServices.GetRequiredService<RequestInfo>().Id = http.TraceIdentifier;
     http.Response.Headers["X-Request-Id"] = http.TraceIdentifier;
-    // A cross-site form cannot add a custom header, so this stops forged writes.
+    // A cross-site form cannot add a custom header, so this stops forged writes. People outside have no session to misuse.
     if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method)
-        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal"))
+        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal") && !http.Request.Path.StartsWithSegments(ExternalEndpoints.Prefix))
         throw new Fault("marker_required", "請求來源無法確認，請重新整理頁面後再試。", 403);
     return next();
 });
@@ -101,6 +133,10 @@ app.MapSpaces();
 app.MapUploads();
 app.MapDocuments();
 app.MapDownloads();
+app.MapApprovals();
+app.MapExternal();
+app.MapRoutes();
+app.MapNotices();
 app.MapInternal();
 app.MapPages();
 

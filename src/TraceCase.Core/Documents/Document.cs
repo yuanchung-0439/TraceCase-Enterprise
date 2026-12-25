@@ -15,6 +15,8 @@ public sealed class Document
     public Guid? FolderId { get; set; }
     public required string Name { get; set; }
     public required Guid ResponsibleId { get; set; }
+    /// <summary>Set for controlled documents, which go through approval.</summary>
+    public Guid? TypeId { get; set; }
     public Level Level { get; set; } = Level.L1;
     /// <summary>The newest version others may read. Null until the first one passes inspection.</summary>
     public int? CurrentVersion { get; set; }
@@ -38,6 +40,10 @@ public sealed class Version
     public Level? Chosen { get; init; }
     public Level? Level { get; set; }
     public Safety Safety { get; set; }
+    public Stage Stage { get; set; }
+    /// <summary>Chosen by the requester. The day counts where the organization is.</summary>
+    public DateOnly? EffectiveOn { get; set; }
+    public DateOnly? RetiredOn { get; set; }
     public string? Reason { get; set; }
     public JsonDocument? Findings { get; set; }
     public string? ObjectKey { get; set; }

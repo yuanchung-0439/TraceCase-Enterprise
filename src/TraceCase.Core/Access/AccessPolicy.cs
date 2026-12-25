@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using Version = TraceCase.Core.Documents.Version;
@@ -16,7 +17,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     /// <summary>Documents this person may at least read. Compose filters and paging on top.</summary>
     public IQueryable<Document> Visible(Guid personId)
     {
-        var reaches = Reaches(personId);
+        var reaches = Readable(personId);
         return Candidates(personId, false).Where(d => reaches.Any(r => r.DocumentId == d.Id));
     }
 
@@ -27,11 +28,23 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
         return Candidates(personId, true).Where(d => reaches.Any(r => r.DocumentId == d.Id && r.Role >= SpaceRole.Editor));
     }
 
-    /// <summary>Viewers see the current version. Editors also see older ones. Unreleased ones stay with the people behind them.</summary>
-    public IQueryable<Version> Versions(Guid personId, Document document, SpaceRole role) =>
-        db.Versions.Where(v => v.DocumentId == document.Id
+    /// <summary>
+    /// Viewers see the current version, or the one in force when the document is controlled. Editors also see
+    /// older ones. Unreleased ones stay with the people behind them. A signer sees the one they decide about.
+    /// </summary>
+    public IQueryable<Version> Versions(Guid personId, Document document, SpaceRole role)
+    {
+        var (inForce, placed, deciding) = (InForce(document.Id), Placed(personId), Deciding(personId));
+        return db.Versions.Where(v => v.DocumentId == document.Id
             && (v.UploadedById == personId || document.ResponsibleId == personId
-                || v.Safety == Safety.Available && (role >= SpaceRole.Editor || v.Number == document.CurrentVersion)));
+                || v.Safety == Safety.Available && (role >= SpaceRole.Editor || deciding.Any(a => a.VersionId == v.Id)
+                    || placed.Any(r => r.DocumentId == document.Id)
+                        && v.Number == (document.TypeId == null ? document.CurrentVersion : inForce.Max(x => (int?)x.Number)))));
+    }
+
+    /// <summary>Versions of a controlled document whose day has come. The highest number is the one to read.</summary>
+    public IQueryable<Version> InForce(Guid documentId) =>
+        db.Versions.Where(v => v.DocumentId == documentId).Where(Lifecycle.InForce(calendar.Today));
 
     /// <summary>A version whose content this person may open now. Never tracked, so a repeated check sees new facts.</summary>
     public async Task<Version> DemandContent(Guid personId, Guid versionId)
@@ -42,13 +55,42 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
         return version.Safety == Safety.Available ? version : throw NotReady();
     }
 
+    /// <summary>Whether this person reads the document only because they are deciding about it now.</summary>
+    public async Task<bool> OnlyDeciding(Guid personId, Guid documentId) => !await Placed(personId).AnyAsync(r => r.DocumentId == documentId);
+
+    /// <summary>Cases this person takes part in. Records staff see all of them and administrators the failed ones, but not the files.</summary>
+    public IQueryable<Approval> Cases(Guid personId)
+    {
+        var deciding = Deciding(personId);
+        return db.Approvals.Where(a => a.RequesterId == personId || deciding.Any(d => d.Id == a.Id)
+            || a.Steps.Any(s => s.Seats.Any(x => x.PersonId == personId || x.Decisions.Any(d => d.PersonId == personId)))
+            || db.People.Any(p => p.Id == personId && ((p.Duties & Duty.Records) != 0 || a.State == ApprovalState.Failed && (p.Duties & Duty.PlatformAdmin) != 0)));
+    }
+
+    /// <summary>Cases whose current step this person belongs to, or stands in for today. It gives reading until the step ends.</summary>
+    public IQueryable<Approval> Deciding(Guid personId)
+    {
+        var absent = StandsInFor(personId, null);
+        return db.Approvals.Where(a => a.State == ApprovalState.Open && a.RequesterId != personId && db.People.Any(p => p.Id == personId && p.Active)
+            && a.Steps.Any(s => s.Order == a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && (x.PersonId == personId
+                || absent.Contains(x.PersonId) && (s.Duty == null || db.People.Any(p => p.Id == personId && (p.Duties & s.Duty) != 0))))));
+    }
+
+    /// <summary>People who named this person as their delegate for today. A duty cannot be passed to someone without it.</summary>
+    public IQueryable<Guid> StandsInFor(Guid personId, Duty? duty)
+    {
+        var today = calendar.Today;
+        return db.Delegations.Where(d => d.DelegateId == personId && d.From <= today && d.To >= today && db.People.Any(p => p.Id == d.PersonId && p.Active)
+            && (duty == null || db.People.Any(p => p.Id == personId && (p.Duties & duty) != 0))).Select(d => d.PersonId);
+    }
+
     /// <summary>What the interface may offer. The server still checks every request.</summary>
-    public static string[] Actions(SpaceRole role, Document document)
+    public static string[] Actions(SpaceRole role, Document document, bool onlyDeciding = false)
     {
         var released = document.CurrentVersion is not null;
         return [.. new (string Name, bool Allowed)[]
         {
-            ("read", true), ("download", released), ("edit", role >= SpaceRole.Editor), ("share", released && role >= SpaceRole.Editor),
+            ("read", true), ("download", released && !onlyDeciding), ("edit", role >= SpaceRole.Editor), ("share", released && role >= SpaceRole.Editor),
             ("shareOutside", released && role >= SpaceRole.Manager), ("manage", role >= SpaceRole.Manager),
         }.Where(a => a.Allowed).Select(a => a.Name)];
     }
@@ -86,7 +128,7 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     public Task<SpaceRole?> RoleOn(Guid personId, Guid documentId)
     {
         var readable = Candidates(personId, false);
-        return Reaches(personId).Where(r => r.DocumentId == documentId && readable.Any(d => d.Id == documentId))
+        return Readable(personId).Where(r => r.DocumentId == documentId && readable.Any(d => d.Id == documentId))
             .MaxAsync(r => (SpaceRole?)r.Role);
     }
 
@@ -154,6 +196,22 @@ public sealed class AccessPolicy(TraceDb db, OrganizationCalendar calendar)
     {
         public Guid DocumentId { get; init; }
         public SpaceRole Role { get; init; }
+    }
+
+    /// <summary>Through a place or a share, or for as long as this person has to decide about it.</summary>
+    IQueryable<Reach> Readable(Guid personId) =>
+        Placed(personId).Concat(Deciding(personId).Select(a => new Reach { DocumentId = a.DocumentId, Role = SpaceRole.Viewer }));
+
+    /// <summary>Until a controlled document has a version in force, viewers do not know it exists.</summary>
+    IQueryable<Reach> Placed(Guid personId)
+    {
+        var inForce = db.Versions.Where(Lifecycle.InForce(calendar.Today));
+        return
+            from r in Reaches(personId)
+            join d in db.Documents on r.DocumentId equals d.Id
+            where r.Role >= SpaceRole.Editor || d.TypeId == null || d.ResponsibleId == personId
+                || db.Versions.Any(v => v.DocumentId == d.Id && v.UploadedById == personId) || inForce.Any(v => v.DocumentId == d.Id)
+            select r;
     }
 
     /// <summary>Same rule as <see cref="RoleIn"/> for the document's place, plus its own shares.</summary>

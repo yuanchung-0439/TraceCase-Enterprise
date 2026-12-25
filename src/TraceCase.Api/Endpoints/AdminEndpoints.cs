@@ -5,7 +5,7 @@ using TraceCase.Core.Directory;
 namespace TraceCase.Api.Endpoints;
 
 public sealed record DepartmentView(Guid Id, string Code, string Name, Guid? ParentId, uint Revision);
-public sealed record PersonView(Guid Id, string Login, string Name, bool Active, IReadOnlyList<Duty> Duties, bool External, IReadOnlyList<PositionView> Positions, uint Revision);
+public sealed record PersonView(Guid Id, string Login, string Name, bool Active, IReadOnlyList<Duty> Duties, bool External, IReadOnlyList<PositionView> Positions, uint Revision, string? Email);
 public sealed record Page<T>(IReadOnlyList<T> Items, string? Next);
 
 static class AdminEndpoints
@@ -54,7 +54,7 @@ static class AdminEndpoints
 
     static DepartmentView View(Department d) => new(d.Id, d.Code, d.Name, d.ParentId, d.Revision);
 
-    static PersonView View(Person p) => new(p.Id, p.Login, p.Name, p.Active, AuthEndpoints.Split(p.Duties), p.Subject is not null, AuthEndpoints.Positions(p), p.Revision);
+    static PersonView View(Person p) => new(p.Id, p.Login, p.Name, p.Active, AuthEndpoints.Split(p.Duties), p.Subject is not null, AuthEndpoints.Positions(p), p.Revision, p.Email);
 }
 
 static class Like

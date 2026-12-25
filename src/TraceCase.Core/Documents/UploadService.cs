@@ -41,6 +41,7 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
         {
             var document = await access.Demand(actor, id, DocAction.Edit);
             FileNames.SameType(document.Name, name);
+            await Lifecycle.DemandEditable(db, id);
             if (await db.Versions.AnyAsync(v => v.DocumentId == id && (v.Safety == Safety.Checking || v.Safety == Safety.NeedsReview)))
                 throw new Fault("version_pending", "上一版還在檢測或等待查核，完成後才能上傳新版。");
             if (document.CurrentVersion != baseVersion)

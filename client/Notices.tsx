@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { Bell, Check, PenLine, TriangleAlert, Undo2 } from "lucide-react";
+import { request, type S } from "./api";
+import { useChanges } from "./live";
+import { KINDS } from "./Trail";
+import { Icon, Link, Loading, Modal, useData, when } from "./ui";
+
+type Notice = S<"NoticeView">;
+const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (name: string) => string }> = {
+  YourTurn: { icon: PenLine, says: (n) => `${n} 等你簽核` },
+  Overdue: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 已超過期限` },
+  Finished: { icon: Check, says: (n) => `${n} 已完成簽核` },
+  Returned: { icon: Undo2, says: (n) => `${n} 已退回` },
+  Stuck: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 的簽核無法繼續` },
+  Expiring: { icon: TriangleAlert, tone: "red", says: () => "公司憑證將在 30 天內到期，請更換" },
+};
+
+/** The bell, and what it has to say. */
+export function Notices() {
+  const { data, error, reload } = useData<S<"NoticesView">>("/api/notices");
+  useChanges(reload);
+  const [open, setOpen] = useState(false);
+  const read = (ids?: string[]) => void request("POST", "/api/notices/read", { ids: ids ?? null }).then(reload, () => {});
+  const close = () => setOpen(false);
+  const unread = data?.unread ?? 0;
+  return (
+    <>
+      <button type="button" className="plain icon bell" aria-label={unread ? `通知，${unread} 則未讀` : "通知"} onClick={() => setOpen(true)}>
+        <Icon of={Bell} />
+        {unread > 0 && <span className="spot" />}
+      </button>
+      {open && (
+        <Modal label="通知" className="notices" onClose={close} light>
+          <header>
+            <h2>通知</h2>
+            <button type="button" className="plain" disabled={!unread} onClick={() => read()}>
+              全部標為已讀
+            </button>
+          </header>
+          {!data ? (
+            <Loading error={error} />
+          ) : data.items.length ? (
+            <ul>
+              {data.items.map((n) => (
+                <Item
+                  key={n.id}
+                  notice={n}
+                  onOpen={() => {
+                    if (!n.read) read([n.id]);
+                    close();
+                  }}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="quiet">目前沒有通知。輪到你簽核，或你送出的案件有結果時，會出現在這裡。</p>
+          )}
+          <footer onClick={close}>
+            <Link className="button plain" href="/me">
+              郵件與代理設定
+            </Link>
+          </footer>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function Item({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }) {
+  const { icon, tone, says } = TEXT[n.kind];
+  const href = n.approvalId ? `/approvals/${n.approvalId}` : n.documentId ? `/documents/${n.documentId}` : "/";
+  return (
+    <li className={n.read ? undefined : "new"} onClick={onOpen}>
+      <Link href={href}>
+        <span className={tone}>
+          <Icon of={icon} />
+        </span>
+        <span>
+          {n.read ? says(n.documentName ?? "文件") : <strong>{says(n.documentName ?? "文件")}</strong>}
+          {n.about && (
+            <small>
+              {KINDS[n.about].name}，{n.number}
+            </small>
+          )}
+        </span>
+        <time dateTime={n.at}>{when(n.at, true)}</time>
+      </Link>
+    </li>
+  );
+}

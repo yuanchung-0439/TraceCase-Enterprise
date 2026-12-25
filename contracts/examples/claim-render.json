@@ -1,0 +1,30 @@
+{
+  "id": "01a2a610-b981-70cd-9b48-a9c435bb912a",
+  "kind": "render",
+  "schema": 2,
+  "lease": "5f0e6a1e-3f0b-4b61-9c1a-6a1b2f3c4d5e",
+  "input": {
+    "url": "/internal/jobs/01a2a610-b981-70cd-9b48-a9c435bb912a/input",
+    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "size": 48211,
+    "name": "採購管理辦法.docx"
+  },
+  "policy": {
+    "revision": 12,
+    "terms": [
+      "極光計畫"
+    ],
+    "threshold": 0.9,
+    "hold": "L5",
+    "publicPrefix": ""
+  },
+  "scan": null,
+  "previous": {
+    "url": "/internal/jobs/01a2a610-b981-70cd-9b48-a9c435bb912a/previous",
+    "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+    "size": 91822,
+    "name": "rendition.pdf"
+  },
+  "stamp": null,
+  "roots": null
+}

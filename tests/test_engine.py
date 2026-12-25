@@ -76,10 +76,10 @@ class Isolation(unittest.TestCase):
 class Contract(unittest.TestCase):
     def test_examples_match_the_schema(self):
         files = sorted((CONTRACTS / "examples").glob("*.json"))
-        self.assertEqual(7, len(files))
+        self.assertEqual(13, len(files))
         for file in files:
-            kind = "-".join(file.stem.split("-")[:2]).replace("claim-inspect", "claim")
-            kind = kind.replace("claim-preview", "claim")
+            kind = "-".join(file.stem.split("-")[:2])
+            kind = "claim" if kind.startswith("claim") else kind
             valid(kind, json.loads(file.read_text()))
         with self.assertRaises(jsonschema.ValidationError):
             valid("fail", {"code": "x"})

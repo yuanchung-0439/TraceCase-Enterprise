@@ -8,6 +8,8 @@ public sealed class Session
     public Person Person { get; init; } = null!;
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset SeenAt { get; set; }
+    /// <summary>When this person last proved who they are again, which approving needs.</summary>
+    public DateTimeOffset? ConfirmedAt { get; set; }
 }
 
 /// <summary>Counted by the name typed, not by person, so unknown accounts lock the same way.</summary>
@@ -19,4 +21,4 @@ public sealed class SignInAttempt
 }
 
 /// <summary>Who is making the current request.</summary>
-public sealed record Actor(Guid Id, Guid SessionId, string Name, Duty Duties, bool PasswordTemporary);
+public sealed record Actor(Guid Id, Guid SessionId, string Name, Duty Duties, bool PasswordTemporary, DateTimeOffset? Confirmed = null);

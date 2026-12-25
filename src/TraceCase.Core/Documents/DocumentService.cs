@@ -6,10 +6,10 @@ using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core.Documents;
 
-public sealed record DocumentChange(string Name, Guid ResponsibleId, Guid? FolderId = null);
+public sealed record DocumentChange(string Name, Guid ResponsibleId, Guid? FolderId = null, Guid? TypeId = null);
 public sealed record ShareInput(PrincipalKind Kind, Guid PrincipalId, SpaceRole Role, DateTimeOffset? ExpiresAt = null);
 
-public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, AuditLog audit, TimeProvider clock)
+public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, Publishing publishing, AuditLog audit, TimeProvider clock)
 {
     public async Task Update(Guid actor, Guid id, uint revision, DocumentChange change)
     {
@@ -18,6 +18,14 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
         var manages = await access.RoleOn(actor, id) == SpaceRole.Manager;
         var name = FileNames.Clean(change.Name);
         FileNames.SameType(document.Name, name);
+        if ((name, change.FolderId, change.TypeId) != (document.Name, document.FolderId, document.TypeId)) await Lifecycle.DemandEditable(db, id);
+        if (change.TypeId != document.TypeId)
+        {
+            if (change.TypeId is { } type && !await db.DocumentTypes.AnyAsync(t => t.Id == type && t.Active)) throw DocumentTypes.Missing();
+            // Viewers would see drafts, or lose the version they rely on.
+            if (!manages && await db.Versions.AnyAsync(v => v.DocumentId == id && v.Stage >= Stage.Approved))
+                throw new Fault("wider_access", "這份文件已經發布過，變更類型會影響誰看得到哪一版。請由空間管理者變更。", 403);
+        }
 
         var audienceChanges = false;
         if (change.FolderId != document.FolderId)
@@ -34,8 +42,12 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
             throw new Fault("responsible_access", "責任人必須在這個位置有編輯權限，請改選其他人。", 422);
         await CheckName(document, name, change.FolderId);
 
-        var before = new { document.Name, document.FolderId, document.ResponsibleId };
-        (document.Name, document.FolderId, document.ResponsibleId, document.UpdatedAt) = (name, change.FolderId, change.ResponsibleId, clock.GetUtcNow());
+        var before = new { document.Name, document.FolderId, document.ResponsibleId, document.TypeId };
+        (document.Name, document.FolderId, document.ResponsibleId, document.TypeId, document.UpdatedAt) =
+            (name, change.FolderId, change.ResponsibleId, change.TypeId, clock.GetUtcNow());
+        // Without a type, readers go by the newest version.
+        if (before.TypeId is not null && change.TypeId is null && document.CurrentVersion is { } number)
+            await publishing.Settle(await db.Versions.Include(v => v.Document).SingleAsync(v => v.DocumentId == id && v.Number == number));
         Log(actor, "document.update", document, new { before, after = change with { Name = name } });
         await db.SaveChangesAsync();
     }
@@ -52,6 +64,7 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     public async Task Delete(Guid actor, Guid id)
     {
         var document = await access.Demand(actor, id, DocAction.Edit);
+        await Lifecycle.DemandEditable(db, id);
         document.DeletedAt = clock.GetUtcNow();
         Log(actor, "document.delete", document);
         await db.SaveChangesAsync();
@@ -104,19 +117,43 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     }
 
     /// <summary>Checked when the link is made, when it is used, and again while the file is being sent.</summary>
-    public async Task<Version> DemandDownload(Guid actor, Guid versionId, string? purpose)
+    /// <param name="pass">The approval whose pass this transfer has already spent.</param>
+    public async Task<Version> DemandDownload(Guid actor, Guid versionId, string? purpose, Guid? pass = null)
     {
         var version = await access.DemandContent(actor, versionId);
-        // An older version follows the document's level today, not the level it once had.
-        switch (LevelRules.Download((Level)Math.Max((int)version.Level!, (int)version.Document.Level)))
+        if (await access.OnlyDeciding(actor, version.DocumentId))
+            throw ReadingOnly();
+        var level = LevelRules.Of(version);
+        if (level == Level.L5) throw TopLevel();
+        switch (LevelRules.Download(level))
         {
-            case DownloadRule.Approval:
-                throw new Fault("approval_required", "L4 以上的文件需要主管核准才能下載，此功能尚未開放。你可以使用線上預覽。", 403);
+            case DownloadRule.Approval when !await (pass is null ? Passes(actor, versionId) : db.DownloadPasses.Where(p => p.ApprovalId == pass && p.PersonId == actor && p.VersionId == versionId)).AnyAsync():
+                throw ApprovalRequired();
             case DownloadRule.Purpose when string.IsNullOrWhiteSpace(purpose):
                 throw new Fault("purpose_required", "這是 L3 敏感文件，請填寫下載用途。", 422);
         }
         return version;
     }
+
+    IQueryable<DownloadPass> Passes(Guid actor, Guid versionId)
+    {
+        var now = clock.GetUtcNow();
+        return db.DownloadPasses.Where(p => p.PersonId == actor && p.VersionId == versionId && p.UsedAt == null && p.Until > now);
+    }
+
+    /// <summary>Takes the pass for one transfer. Null when this file needs none. Of two transfers at once, one gets it.</summary>
+    public async Task<Guid?> Spend(Guid actor, Version version)
+    {
+        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Approval) return null;
+        var now = clock.GetUtcNow();
+        foreach (var id in await Passes(actor, version.Id).OrderBy(p => p.Until).Select(p => p.ApprovalId).ToListAsync())
+            if (await Passes(actor, version.Id).Where(p => p.ApprovalId == id).ExecuteUpdateAsync(p => p.SetProperty(x => x.UsedAt, now)) == 1) return id;
+        throw ApprovalRequired();
+    }
+
+    static Fault ApprovalRequired() => new("approval_required", "L4 機密文件需要核准才能下載。請先申請下載，核准後可在期限內下載一次。", 403);
+    public static Fault TopLevel() => new("l5_not_available", "L5 極機密文件不提供下載，只能線上預覽。", 403);
+    public static Fault ReadingOnly() => new("reading_only", "簽核期間只能線上閱讀這份文件，不能下載。", 403);
 
     void Log(Guid actor, string action, Document document, object? detail = null) =>
         audit.Append(new(actor, action, "ok", document.SpaceId, document.Id, Detail: detail));

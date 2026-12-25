@@ -2,10 +2,15 @@
 // the C# service and the Python engine as local processes. Everything is removed afterwards.
 const { spawn, spawnSync, execFileSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
+const { existsSync, mkdirSync, mkdtempSync, rmSync } = require("node:fs");
 const { createServer } = require("node:net");
+const { tmpdir } = require("node:os");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
+// macOS comes with LibreSSL, which signs timestamps with SHA-1. The engine rightly refuses those.
+const BREW = "/opt/homebrew/bin/openssl";
+const OPENSSL = process.env.OPENSSL || (existsSync(BREW) ? BREW : "openssl");
 const MINIO =
   "cgr.dev/chainguard/minio@sha256:e3f3dae77e33e315e56da348d614832c226cd3a8a9600e0b6eb65c083ec5f666";
 const docker = (...args) =>
@@ -28,6 +33,13 @@ const freePort = () =>
     });
   });
 
+exports.until = until;
+
+/** Chrome may start its own updater, and closing would wait minutes for that. Playwright ends the browser when we exit. */
+exports.close = (browser) =>
+  Promise.race([browser?.close(), new Promise((r) => setTimeout(r, 5000))]);
+exports.OPENSSL = OPENSSL;
+
 exports.start = async () => {
   const name = "tc-ui-" + randomBytes(4).toString("hex");
   const [db, store] = [name + "-db", name + "-store"];
@@ -37,9 +49,12 @@ exports.start = async () => {
     secret(),
   ];
   const children = [];
+  const python = process.env.PYTHON || "python";
+  const keys = mkdtempSync(path.join(tmpdir(), "tc-keys-"));
   const stop = () => {
     for (const child of children) child.kill("SIGKILL"); // Nothing here is worth a slow, orderly stop.
     spawnSync("docker", ["rm", "-f", "-v", db, store], { stdio: "ignore" });
+    rmSync(keys, { recursive: true, force: true });
   };
   try {
     docker(
@@ -54,7 +69,29 @@ exports.start = async () => {
     );
     const port = (c, p) => docker("port", c, p).split("\n")[0].split(":").pop();
     const storeUrl = "http://127.0.0.1:" + port(store, "9000");
-    const [web, engine] = [await freePort(), await freePort()];
+    const [web, engine, time] = [
+      await freePort(),
+      await freePort(),
+      await freePort(),
+    ];
+    // Certificates without legal value, and a time-stamping service that uses them.
+    execFileSync(path.join(ROOT, "deploy/dev-signing.sh"), [keys]);
+    const font = path.join(keys, "sign.otf");
+    execFileSync(python, [path.join(__dirname, "sign_font.py"), font], {
+      stdio: "pipe",
+    });
+    children.push(
+      spawn(python, [path.join(ROOT, "deploy/dev-tsa/tsa.py")], {
+        env: {
+          ...process.env,
+          TSA_KEYS: keys,
+          OPENSSL,
+          TSA_HOST: "127.0.0.1",
+          TSA_PORT: String(time),
+        },
+        stdio: "inherit",
+      }),
+    );
     const env = {
       ...process.env,
       ConnectionStrings__Main: `Host=127.0.0.1;Port=${port(db, "5432")};Database=postgres;Username=postgres;Password=${databasePassword}`,
@@ -64,6 +101,13 @@ exports.start = async () => {
       Storage__CreateBuckets: "true",
       Engine__Port: String(engine),
       Engine__Token: token,
+      Signing__Pkcs12Path: path.join(keys, "company.p12"),
+      Signing__Pkcs12Password: "",
+      Signing__RootsPath: path.join(keys, "root.pem"),
+      Signing__TimestampUrl: "http://127.0.0.1:" + time,
+      Signing__Notice: "測試憑證，不具效力",
+      External__Enabled: "true",
+      External__BaseUrl: "https://files.example.test",
       ASPNETCORE_URLS: `http://127.0.0.1:${web};http://127.0.0.1:${engine}`,
       Logging__LogLevel__Default: "Warning",
     };
@@ -97,21 +141,66 @@ exports.start = async () => {
       "The service",
     );
     children.push(
-      spawn(process.env.PYTHON || "python", ["-m", "engine.worker"], {
+      spawn(python, ["-m", "engine.worker"], {
         cwd: ROOT,
         env: {
           ...process.env,
           TRACECASE_API: "http://127.0.0.1:" + engine,
           TRACECASE_ENGINE_TOKEN: token,
+          TRACECASE_SIGN_FONT: font,
         },
         stdio: "inherit",
       }),
     );
-    return { origin, admin, stop };
+    /** For states a test cannot reach in a reasonable time. */
+    const sql = (query) =>
+      docker("exec", db, "psql", "-U", "postgres", "-Atc", query);
+    return { origin, admin, stop, keys, sql };
   } catch (error) {
     stop();
     throw error;
   }
+};
+
+/** A small PDF with one line of text per argument. */
+exports.pdf = (...lines) => {
+  const stream = `BT /F1 14 Tf 40 700 Td 20 TL ${lines.map((l) => `(${l}) Tj T*`).join(" ")} ET`;
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Count 1/Kids[3 0 R]>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>",
+    `<</Length ${stream.length}>>stream\n${stream}\nendstream`,
+  ];
+  let text = "%PDF-1.7\n";
+  const at = objects.map((body, i) => {
+    const offset = text.length;
+    text += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return String(offset).padStart(10, "0") + " 00000 n \n";
+  });
+  const xref = text.length;
+  return Buffer.from(
+    `${text}xref\n0 5\n0000000000 65535 f \n${at.join("")}trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`,
+  );
+};
+
+/** What pdfsig says about a file in the folder with the test certificates. */
+exports.pdfsig = (keys, name) => {
+  const nss = ["-d", "sql:nss"];
+  const run = (tool, ...args) =>
+    execFileSync(tool, args, { cwd: keys, encoding: "utf8", stdio: "pipe" });
+  if (!existsSync(path.join(keys, "nss"))) {
+    mkdirSync(path.join(keys, "nss"));
+    run("certutil", "-N", ...nss, "--empty-password");
+    const trust = ["-n", "ca", "-t", "CT,C,C", "-i", "root.pem"];
+    run("certutil", "-A", ...nss, ...trust);
+  }
+  // It also ends with an error when a signature is not valid. The caller reads what it says.
+  const done = spawnSync("pdfsig", ["-nssdir", "sql:nss", name], {
+    cwd: keys,
+    encoding: "utf8",
+  });
+  if (done.error) throw done.error; // A missing tool must not look like a pass.
+  return done.stdout + done.stderr;
 };
 
 /** A signed-in HTTP client, for preparing data without the browser. */
@@ -141,6 +230,8 @@ exports.client = async (origin, login, password) => {
     return answer.length ? JSON.parse(answer) : null;
   };
   call.raw = send;
+  /** For answers that never end. */
+  call.open = (url) => fetch(origin + url, { headers: { Cookie: cookie } });
   await call("POST", "/api/auth/login", { login, password });
   return call;
 };
@@ -199,4 +290,32 @@ exports.seed = async (origin, admin) => {
     people[key] = person;
   }
   return people;
+};
+
+/** Signs in with the temporary password, replaces it, and keeps the client as person.call. */
+exports.enter = async (origin, person) => {
+  person.call = await exports.client(origin, person.login, person.password);
+  const { password: current, next } = person;
+  await person.call("POST", "/api/auth/password", { current, next });
+  person.password = next;
+  return person;
+};
+
+/** One more person in a department made by seed. */
+exports.join = async (origin, root, people, login, name, space, duties) => {
+  const run = people.fin.space.split(" ")[1];
+  const person = { login: `${login}-${run}`, name: `${name} ${run}` };
+  Object.assign(person, { password: secret(), next: secret() });
+  const made = await root("POST", "/api/admin/people", {
+    login: person.login,
+    name: person.name,
+    password: person.password,
+    duties: duties ?? [],
+  });
+  const departments = await root("GET", "/api/admin/departments");
+  const departmentId = departments.find((d) => d.name === space).id;
+  const seat = { departmentId, kind: "Primary", from: "2020-01-01" };
+  const positions = `/api/admin/people/${made.id}/positions`;
+  await root("PUT", positions, [seat], made.revision);
+  return exports.enter(origin, person);
 };

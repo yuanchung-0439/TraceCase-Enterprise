@@ -110,6 +110,381 @@ namespace TraceCase.Core.Migrations
                     b.ToTable("grants", (string)null);
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Approvals.Approval", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<bool>("CompanySignature")
+                        .HasColumnType("boolean")
+                        .HasColumnName("company_signature");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("CurrentStep")
+                        .HasColumnType("integer")
+                        .HasColumnName("current_step");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<DateTimeOffset?>("DueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at");
+
+                    b.Property<DateTimeOffset?>("EscalatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("escalated_at");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("Number")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("number");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Number"));
+
+                    b.Property<string>("Problem")
+                        .HasColumnType("text")
+                        .HasColumnName("problem");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset?>("RemindedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reminded_at");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requester_id");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("sha256");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer")
+                        .HasColumnName("state");
+
+                    b.Property<DateTimeOffset?>("StuckAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stuck_at");
+
+                    b.Property<JsonDocument>("Terms")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("terms");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_approvals");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_approvals_document_id");
+
+                    b.HasIndex("State")
+                        .HasDatabaseName("ix_approvals_state");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_approvals_version_id");
+
+                    b.HasIndex("RequesterId", "Id")
+                        .HasDatabaseName("ix_approvals_requester_id_id");
+
+                    b.ToTable("approvals", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.ApprovalStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<int>("DueDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("due_days");
+
+                    b.Property<int?>("Duty")
+                        .HasColumnType("integer")
+                        .HasColumnName("duty");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("integer")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer")
+                        .HasColumnName("order");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("integer")
+                        .HasColumnName("round");
+
+                    b.HasKey("Id")
+                        .HasName("pk_approval_steps");
+
+                    b.HasIndex("ApprovalId", "Order")
+                        .IsUnique()
+                        .HasDatabaseName("ix_approval_steps_approval_id_order");
+
+                    b.ToTable("approval_steps", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Decision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Comment")
+                        .HasColumnType("text")
+                        .HasColumnName("comment");
+
+                    b.Property<Guid?>("OnBehalfOfId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("on_behalf_of_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("integer")
+                        .HasColumnName("round");
+
+                    b.Property<Guid>("SeatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("seat_id");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("sha256");
+
+                    b.Property<int>("Verdict")
+                        .HasColumnType("integer")
+                        .HasColumnName("verdict");
+
+                    b.HasKey("Id")
+                        .HasName("pk_decisions");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_decisions_person_id");
+
+                    b.HasIndex("SeatId")
+                        .HasDatabaseName("ix_decisions_seat_id");
+
+                    b.ToTable("decisions", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Delegation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DelegateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delegate_id");
+
+                    b.Property<DateOnly>("From")
+                        .HasColumnType("date")
+                        .HasColumnName("from");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateOnly>("To")
+                        .HasColumnType("date")
+                        .HasColumnName("to");
+
+                    b.HasKey("Id")
+                        .HasName("pk_delegations");
+
+                    b.HasIndex("DelegateId")
+                        .HasDatabaseName("ix_delegations_delegate_id");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_delegations_person_id");
+
+                    b.ToTable("delegations", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Route", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<int?>("Level")
+                        .HasColumnType("integer")
+                        .HasColumnName("level");
+
+                    b.Property<uint>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Steps")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("steps");
+
+                    b.Property<Guid?>("TypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("type_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_routes");
+
+                    b.HasIndex("TypeId")
+                        .HasDatabaseName("ix_routes_type_id");
+
+                    b.HasIndex("Kind", "TypeId", "Level")
+                        .IsUnique()
+                        .HasDatabaseName("ix_routes_kind_type_id_level");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("Kind", "TypeId", "Level"), false);
+
+                    b.ToTable("routes", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000101"),
+                            Kind = 0,
+                            Revision = 0u,
+                            Steps = "[{\"name\":\"\\u76F4\\u5C6C\\u4E3B\\u7BA1\",\"mode\":\"Any\",\"who\":\"RequesterManager\",\"personId\":null,\"duty\":null,\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2},{\"name\":\"\\u7A3D\\u6838\",\"mode\":\"Any\",\"who\":\"Duty\",\"personId\":null,\"duty\":\"Audit\",\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]",
+                            TypeId = new Guid("0193f000-0000-7000-8000-000000000001")
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000102"),
+                            Kind = 0,
+                            Revision = 0u,
+                            Steps = "[{\"name\":\"\\u76F4\\u5C6C\\u4E3B\\u7BA1\",\"mode\":\"Any\",\"who\":\"RequesterManager\",\"personId\":null,\"duty\":null,\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]",
+                            TypeId = new Guid("0193f000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000103"),
+                            Kind = 0,
+                            Revision = 0u,
+                            Steps = "[{\"name\":\"\\u76F4\\u5C6C\\u4E3B\\u7BA1\",\"mode\":\"Any\",\"who\":\"RequesterManager\",\"personId\":null,\"duty\":null,\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]",
+                            TypeId = new Guid("0193f000-0000-7000-8000-000000000003")
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000104"),
+                            Kind = 1,
+                            Revision = 0u,
+                            Steps = "[{\"name\":\"\\u76F4\\u5C6C\\u4E3B\\u7BA1\",\"mode\":\"Any\",\"who\":\"RequesterManager\",\"personId\":null,\"duty\":null,\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]"
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000105"),
+                            Kind = 2,
+                            Revision = 0u,
+                            Steps = "[{\"name\":\"\\u76F4\\u5C6C\\u4E3B\\u7BA1\",\"mode\":\"Any\",\"who\":\"RequesterManager\",\"personId\":null,\"duty\":null,\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2},{\"name\":\"\\u8CC7\\u5B89\",\"mode\":\"Any\",\"who\":\"Duty\",\"personId\":null,\"duty\":\"Security\",\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]"
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000106"),
+                            Kind = 3,
+                            Level = 2,
+                            Revision = 0u,
+                            Steps = "[{\"name\":\"\\u90E8\\u9580\\u4E3B\\u7BA1\",\"mode\":\"Any\",\"who\":\"DepartmentManager\",\"personId\":null,\"duty\":null,\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]"
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000107"),
+                            Kind = 3,
+                            Level = 3,
+                            Revision = 0u,
+                            Steps = "[{\"name\":\"\\u90E8\\u9580\\u4E3B\\u7BA1\",\"mode\":\"Any\",\"who\":\"DepartmentManager\",\"personId\":null,\"duty\":null,\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2},{\"name\":\"\\u8CC7\\u5B89\",\"mode\":\"Any\",\"who\":\"Duty\",\"personId\":null,\"duty\":\"Security\",\"fromLevel\":null,\"fromAmount\":null,\"dueDays\":2}]"
+                        });
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Seat", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AddedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("added_by_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid?>("ReplacedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaced_by_id");
+
+                    b.Property<Guid>("StepId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("step_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_seats");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_seats_person_id");
+
+                    b.HasIndex("StepId")
+                        .HasDatabaseName("ix_seats_step_id");
+
+                    b.ToTable("seats", (string)null);
+                });
+
             modelBuilder.Entity("TraceCase.Core.Audit.AuditEvent", b =>
                 {
                     b.Property<long>("Id")
@@ -229,6 +604,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("duties");
 
+                    b.Property<string>("Email")
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
                     b.Property<string>("Issuer")
                         .HasColumnType("text")
                         .HasColumnName("issuer");
@@ -237,6 +616,10 @@ namespace TraceCase.Core.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("login");
+
+                    b.Property<int>("MailMode")
+                        .HasColumnType("integer")
+                        .HasColumnName("mail_mode");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -330,6 +713,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -417,6 +804,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("space_id");
 
+                    b.Property<Guid?>("TypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("type_id");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -430,6 +821,9 @@ namespace TraceCase.Core.Migrations
                     b.HasIndex("ResponsibleId")
                         .HasDatabaseName("ix_documents_responsible_id");
 
+                    b.HasIndex("TypeId")
+                        .HasDatabaseName("ix_documents_type_id");
+
                     b.HasIndex("SpaceId", "FolderId")
                         .HasDatabaseName("ix_documents_space_id_folder_id");
 
@@ -438,6 +832,93 @@ namespace TraceCase.Core.Migrations
                         .HasDatabaseName("ix_documents_updated_at_id");
 
                     b.ToTable("documents", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Documents.DocumentType", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Signature")
+                        .HasColumnType("integer")
+                        .HasColumnName("signature");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_types");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_types_name");
+
+                    b.ToTable("document_types", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000001"),
+                            Active = true,
+                            Name = "制度",
+                            Signature = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000002"),
+                            Active = true,
+                            Name = "公告",
+                            Signature = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0193f000-0000-7000-8000-000000000003"),
+                            Active = true,
+                            Name = "內部表單",
+                            Signature = 1
+                        });
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Documents.DownloadPass", b =>
+                {
+                    b.Property<Guid>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset>("Until")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("until");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("ApprovalId")
+                        .HasName("pk_download_passes");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_download_passes_version_id");
+
+                    b.HasIndex("PersonId", "VersionId")
+                        .HasDatabaseName("ix_download_passes_person_id_version_id");
+
+                    b.ToTable("download_passes", (string)null);
                 });
 
             modelBuilder.Entity("TraceCase.Core.Documents.Upload", b =>
@@ -546,6 +1027,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("document_id");
 
+                    b.Property<DateOnly?>("EffectiveOn")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_on");
+
                     b.Property<JsonDocument>("Findings")
                         .HasColumnType("jsonb")
                         .HasColumnName("findings");
@@ -574,6 +1059,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("text")
                         .HasColumnName("reason");
 
+                    b.Property<DateOnly?>("RetiredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("retired_on");
+
                     b.Property<string>("ReviewNote")
                         .HasColumnType("text")
                         .HasColumnName("review_note");
@@ -589,6 +1078,10 @@ namespace TraceCase.Core.Migrations
                     b.Property<long>("Size")
                         .HasColumnType("bigint")
                         .HasColumnName("size");
+
+                    b.Property<int>("Stage")
+                        .HasColumnType("integer")
+                        .HasColumnName("stage");
 
                     b.Property<Guid>("UploadedById")
                         .HasColumnType("uuid")
@@ -613,6 +1106,10 @@ namespace TraceCase.Core.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid?>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
 
                     b.Property<int>("Attempt")
                         .HasColumnType("integer")
@@ -657,6 +1154,9 @@ namespace TraceCase.Core.Migrations
                     b.HasKey("Id")
                         .HasName("pk_jobs");
 
+                    b.HasIndex("ApprovalId")
+                        .HasDatabaseName("ix_jobs_approval_id");
+
                     b.HasIndex("VersionId")
                         .HasDatabaseName("ix_jobs_version_id");
 
@@ -664,6 +1164,216 @@ namespace TraceCase.Core.Migrations
                         .HasDatabaseName("ix_jobs_state_kind_available_at");
 
                     b.ToTable("jobs", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Notices.Notice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid?>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("MailAfter")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("mail_after");
+
+                    b.Property<DateTimeOffset?>("MailedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("mailed_at");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notices");
+
+                    b.HasIndex("ApprovalId")
+                        .HasDatabaseName("ix_notices_approval_id");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_notices_at")
+                        .HasFilter("mailed_at is null and read_at is null");
+
+                    b.HasIndex("PersonId", "Id")
+                        .HasDatabaseName("ix_notices_person_id_id");
+
+                    b.ToTable("notices", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Sharing.ExternalLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_id");
+
+                    b.Property<int>("Downloads")
+                        .HasColumnType("integer")
+                        .HasColumnName("downloads");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer")
+                        .HasColumnName("level");
+
+                    b.Property<int>("MaxDownloads")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_downloads");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("recipient");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<byte[]>("TokenHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_external_links");
+
+                    b.HasIndex("ApprovalId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_external_links_approval_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_external_links_token_hash");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_external_links_version_id");
+
+                    b.ToTable("external_links", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Signing.Rendition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<string>("CertificateThumbprint")
+                        .HasColumnType("text")
+                        .HasColumnName("certificate_thumbprint");
+
+                    b.Property<int?>("Changes")
+                        .HasColumnType("integer")
+                        .HasColumnName("changes");
+
+                    b.Property<string>("Folder")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("folder");
+
+                    b.Property<int>("Pages")
+                        .HasColumnType("integer")
+                        .HasColumnName("pages");
+
+                    b.Property<string>("PreparedKey")
+                        .HasColumnType("text")
+                        .HasColumnName("prepared_key");
+
+                    b.Property<int>("SealAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("seal_after");
+
+                    b.Property<int>("SealBefore")
+                        .HasColumnType("integer")
+                        .HasColumnName("seal_before");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("sha256");
+
+                    b.Property<int>("Signatures")
+                        .HasColumnType("integer")
+                        .HasColumnName("signatures");
+
+                    b.Property<DateTimeOffset?>("SignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signed_at");
+
+                    b.Property<string>("SignedKey")
+                        .HasColumnType("text")
+                        .HasColumnName("signed_key");
+
+                    b.Property<string>("SignedSha256")
+                        .HasColumnType("text")
+                        .HasColumnName("signed_sha256");
+
+                    b.Property<long>("SignedSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("signed_size");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_renditions");
+
+                    b.HasIndex("ApprovalId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_renditions_approval_id");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_renditions_version_id");
+
+                    b.ToTable("renditions", (string)null);
                 });
 
             modelBuilder.Entity("TraceCase.Core.Spaces.Folder", b =>
@@ -772,6 +1482,100 @@ namespace TraceCase.Core.Migrations
                         .HasConstraintName("fk_grants_spaces_space_id");
                 });
 
+            modelBuilder.Entity("TraceCase.Core.Approvals.Approval", b =>
+                {
+                    b.HasOne("TraceCase.Core.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_approvals_documents_document_id");
+
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_approvals_people_requester_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Version", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_approvals_versions_version_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.ApprovalStep", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithMany("Steps")
+                        .HasForeignKey("ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_approval_steps_approvals_approval_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Decision", b =>
+                {
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_decisions_people_person_id");
+
+                    b.HasOne("TraceCase.Core.Approvals.Seat", null)
+                        .WithMany("Decisions")
+                        .HasForeignKey("SeatId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_decisions_seats_seat_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Delegation", b =>
+                {
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("DelegateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_delegations_people_delegate_id");
+
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_delegations_people_person_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Route", b =>
+                {
+                    b.HasOne("TraceCase.Core.Documents.DocumentType", null)
+                        .WithMany()
+                        .HasForeignKey("TypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_routes_document_types_type_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Seat", b =>
+                {
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_seats_people_person_id");
+
+                    b.HasOne("TraceCase.Core.Approvals.ApprovalStep", null)
+                        .WithMany("Seats")
+                        .HasForeignKey("StepId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_seats_approval_steps_step_id");
+                });
+
             modelBuilder.Entity("TraceCase.Core.Directory.Department", b =>
                 {
                     b.HasOne("TraceCase.Core.Directory.Department", null)
@@ -833,6 +1637,29 @@ namespace TraceCase.Core.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_documents_spaces_space_id");
+
+                    b.HasOne("TraceCase.Core.Documents.DocumentType", null)
+                        .WithMany()
+                        .HasForeignKey("TypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_documents_document_types_type_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Documents.DownloadPass", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithOne()
+                        .HasForeignKey("TraceCase.Core.Documents.DownloadPass", "ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_download_passes_approvals_approval_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Version", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_download_passes_versions_version_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Documents.UploadPart", b =>
@@ -866,6 +1693,12 @@ namespace TraceCase.Core.Migrations
 
             modelBuilder.Entity("TraceCase.Core.Jobs.Job", b =>
                 {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_jobs_approvals_approval_id");
+
                     b.HasOne("TraceCase.Core.Documents.Version", "Version")
                         .WithMany()
                         .HasForeignKey("VersionId")
@@ -874,6 +1707,57 @@ namespace TraceCase.Core.Migrations
                         .HasConstraintName("fk_jobs_versions_version_id");
 
                     b.Navigation("Version");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Notices.Notice", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_notices_approvals_approval_id");
+
+                    b.HasOne("TraceCase.Core.Directory.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notices_people_person_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Sharing.ExternalLink", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithOne()
+                        .HasForeignKey("TraceCase.Core.Sharing.ExternalLink", "ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_external_links_approvals_approval_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Version", "Version")
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_external_links_versions_version_id");
+
+                    b.Navigation("Version");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Signing.Rendition", b =>
+                {
+                    b.HasOne("TraceCase.Core.Approvals.Approval", null)
+                        .WithOne("Rendition")
+                        .HasForeignKey("TraceCase.Core.Signing.Rendition", "ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_renditions_approvals_approval_id");
+
+                    b.HasOne("TraceCase.Core.Documents.Version", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_renditions_versions_version_id");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Spaces.Folder", b =>
@@ -905,6 +1789,23 @@ namespace TraceCase.Core.Migrations
                         .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_spaces_people_owner_id");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Approval", b =>
+                {
+                    b.Navigation("Rendition");
+
+                    b.Navigation("Steps");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.ApprovalStep", b =>
+                {
+                    b.Navigation("Seats");
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Approvals.Seat", b =>
+                {
+                    b.Navigation("Decisions");
                 });
 
             modelBuilder.Entity("TraceCase.Core.Directory.Person", b =>

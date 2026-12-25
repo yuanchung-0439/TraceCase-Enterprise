@@ -49,6 +49,8 @@ public class DocumentTests(Fixture fixture) : PipelineTest(fixture)
         {
             _ when route.EndsWith("shares") => new { kind = "Person", principalId = Ids["hr"], role = "Viewer" },
             _ when route.EndsWith("clearance") => new { approve = true, note = "ok" },
+            _ when route.EndsWith("links") => new { recipient = "x" },
+            _ when route.EndsWith("retire") => new { reason = "x" },
             _ when route.EndsWith("download") => new { purpose = "x" },
             _ => new { name = "b.txt", folderId = (Guid?)null, responsibleId = Ids["hr"] },
         };

@@ -5,7 +5,7 @@ permissions:
 jobs:
   platform:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
@@ -17,23 +17,33 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install -r engine/requirements.txt
+      - run: python -m pip install -r engine/requirements.txt jsonschema==4.26.0
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk poppler-utils libnss3-tools
+      - name: Prepare and check signed files
+        run: python -m unittest test_signing
+        env:
+          PYTHONPATH: tests
       - run: npm ci --ignore-scripts
       - run: dotnet test --solution TraceCase.slnx
       - run: npm run types:client && npm run build:client
       - name: Check that the committed contract and client types match the endpoints
         run: git diff --exit-code contracts client
+      - name: Sign a document and check it with pdfsig and OpenSSL
+        run: node tests/signing.cjs
       - name: Walk through the platform in a browser
         run: BROWSER_CHANNEL=chrome node tests/spaces.cjs
+      - name: Approve and share through the interface
+        run: BROWSER_CHANNEL=chrome node tests/approvals.cjs
   failover:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils libnss3-tools
       - name: Start two servers, stop them in turn, and walk through the platform again
         run: BROWSER_CHANNEL=chrome tests/failover.sh
   windows-launcher:

@@ -19,6 +19,8 @@ trap finish EXIT
 trap 'exit 1' INT TERM
 
 deploy/up.sh
+# Made by up.sh, for checking signatures here.
+export SIGNING_KEYS="$scratch/signing"
 for login in failover spaces; do
   openssl rand -hex 12 >"$scratch/$login"
   deploy/up.sh run --rm -T migrate admin create "$login" <"$scratch/$login"

@@ -75,7 +75,10 @@ public sealed class Fixture : IAsyncLifetime
 public sealed class TestClock : TimeProvider
 {
     public TimeSpan Offset { get; set; }
-    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Offset;
+    DateTimeOffset? stopped;
+    /// <summary>From here on only Offset moves the time.</summary>
+    public void Stop() => stopped = base.GetUtcNow();
+    public override DateTimeOffset GetUtcNow() => (stopped ?? base.GetUtcNow()) + Offset;
 }
 
 /// <summary>The in-memory server has no ports, so a header stands in for the listener that took the call.</summary>
@@ -132,7 +135,7 @@ public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
     {
         await using var c = new NpgsqlConnection(Url);
         await c.OpenAsync();
-        await new NpgsqlCommand(sql, c).ExecuteNonQueryAsync();
+        await new NpgsqlCommand(sql, c) { CommandTimeout = 300 }.ExecuteNonQueryAsync(); // A busy machine needs minutes to fill a large database.
     }
 
     protected static HttpClient Browser(WebApplicationFactory<Program> api)

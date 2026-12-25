@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Menu, Search as SearchIcon, X } from "lucide-react";
+import { Menu, PenLine, Search as SearchIcon, X } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { request, type S, session } from "./api";
 import "./styles.css";
+import { useChanges, useFeed } from "./live";
+import { Notices } from "./Notices";
 import { Admin } from "./pages/Admin";
+import { ApprovalPage } from "./pages/Approval";
+import { Approvals, isView } from "./pages/Approvals";
 import { DocumentPage } from "./pages/Document";
 import { Files } from "./pages/Files";
 import { Home } from "./pages/Home";
 import { Login, NewPassword } from "./pages/Login";
+import { Personal } from "./pages/Personal";
 import { type Folder, type Place, Side } from "./Side";
 import { Dialog, Icon, Link, Loading, Modal, navigate, Rings, text, useAddress, useData } from "./ui";
 import { belongTo, isActive } from "./uploads";
@@ -25,14 +30,18 @@ function App() {
   if (ended || error?.code === "signed_out") return <Login onDone={enter} />;
   if (!me) return <Loading error={error} />;
   if (me.passwordTemporary) return <NewPassword onDone={enter} />;
-  return <Shell key={me.id} me={me} />;
+  return <Shell key={me.id} me={me} reloadMe={reload} />;
 }
 
-function Shell({ me }: { me: S<"MeView"> }) {
+function Shell({ me, reloadMe }: { me: S<"MeView">; reloadMe: () => void }) {
   const address = new URL(useAddress(), location.origin);
   const [, section = "", one, two] = address.pathname.split("/").map(decodeURIComponent);
   const query = address.searchParams.get("q") ?? "";
   const spaces = useData<S<"SpaceView">[]>("/api/spaces");
+  useFeed();
+  const waiting = useData<S<"InboxPage">>("/api/inbox");
+  useChanges(waiting.reload);
+  const count = waiting.data?.items.length ?? 0;
   const [opened, setOpened] = useState<Place>();
   const at = section === "documents" ? opened : section === "files" && !query ? { spaceId: one, folderId: two } : undefined;
   const inside = spaces.data?.some((s) => s.id === at?.spaceId);
@@ -63,7 +72,7 @@ function Shell({ me }: { me: S<"MeView"> }) {
   };
   const leave = () => (isActive() ? setAsking(true) : void signOut());
   const side = (
-    <Side me={me} path={query ? "/files" : section === "login" ? "/" : address.pathname} spaces={spaces.data} reloadSpaces={spaces.reload} at={at} folders={folders.data} onSignOut={leave} />
+    <Side me={me} waiting={count} path={query ? "/files" : section === "login" ? "/" : address.pathname} spaces={spaces.data} reloadSpaces={spaces.reload} at={at} folders={folders.data} onSignOut={leave} />
   );
   return (
     <>
@@ -73,15 +82,21 @@ function Shell({ me }: { me: S<"MeView"> }) {
       <div className="app">
         {side}
         <div id="page" tabIndex={-1}>
-          <Top query={query} openMenu={() => setMenu(true)} searches={section !== "admin"} />
+          <Top waiting={count} query={query} openMenu={() => setMenu(true)} searches={section !== "admin"} />
           {section === "" || section === "login" ? (
-            <Home me={me} spaces={spaces.data} reloadSpaces={spaces.reload} />
+            <Home me={me} waiting={waiting.data?.items} spaces={spaces.data} reloadSpaces={spaces.reload} />
           ) : section === "files" ? (
             <Files place={one} folderId={two} query={query} spaces={spaces.data} folders={folders} />
           ) : section === "documents" && one ? (
             <DocumentPage key={one} id={one} me={me.id} spaces={spaces.data} onPlace={setOpened} />
           ) : section === "admin" ? (
             <Admin me={me} page={one} />
+          ) : section === "approvals" && isView(one) ? (
+            <Approvals view={one} waiting={waiting} />
+          ) : section === "approvals" ? (
+            <ApprovalPage key={one} id={one!} me={me} />
+          ) : section === "me" ? (
+            <Personal me={me} reload={reloadMe} />
           ) : (
             <main className="lost">
               <Rings tones="jajgj" className="pale" />
@@ -120,7 +135,7 @@ function Shell({ me }: { me: S<"MeView"> }) {
 }
 
 /** Search from anywhere. On a phone this row also opens the menu. */
-function Top({ query, openMenu, searches }: { query: string; openMenu: () => void; searches: boolean }) {
+function Top({ waiting, query, openMenu, searches }: { waiting: number; query: string; openMenu: () => void; searches: boolean }) {
   const [asked, setAsked] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -146,9 +161,14 @@ function Top({ query, openMenu, searches }: { query: string; openMenu: () => voi
       <Link href="/" className="home-link">
         TraceCase
       </Link>
+      <Link href="/approvals" className="button plain icon pending" aria-label={waiting ? `簽核，${waiting} 件` : "簽核"}>
+        <Icon of={PenLine} />
+        {waiting > 0 && <span className="spot" />}
+      </Link>
+      <Notices />
       {searches && (
         <>
-          <button type="button" className="plain icon" aria-label="搜尋" aria-expanded={asked} onClick={() => setAsked(!asked)}>
+          <button type="button" className="plain icon ask" aria-label="搜尋" aria-expanded={asked} onClick={() => setAsked(!asked)}>
             <Icon of={SearchIcon} />
           </button>
           <form

@@ -31,6 +31,29 @@ x-core: &core
     entrance: {}
     inspection: {aliases: [core]}
 
+# Only the servers can use the company's key. The engine and the setup step never see it.
+x-server: &server
+  <<: *core
+  environment:
+    <<: *settings
+    PublicUrl: ${PUBLIC_URL:-http://127.0.0.1:${PLATFORM_PORT:-8096}}
+    Signing__Pkcs12Path: /run/secrets/company.p12
+    Signing__Pkcs12Password: ${SIGNING_PASSWORD:-}
+    Signing__RootsPath: /run/secrets/root.pem
+    Signing__TimestampUrl: ${SIGNING_TIMESTAMP_URL:-}
+    Signing__Notice: ${SIGNING_NOTICE:-}
+    External__Enabled: ${EXTERNAL_SHARING:-false}
+    External__BaseUrl: ${PUBLIC_URL:-}
+    # Docker gives the entrance an address from these ranges.
+    External__TrustedProxy: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+    Mail__Host: ${MAIL_HOST:-}
+    Mail__Port: ${MAIL_PORT:-587}
+    Mail__User: ${MAIL_USER:-}
+    Mail__Password: ${MAIL_PASSWORD:-}
+    Mail__From: ${MAIL_FROM:-tracecase@localhost}
+  secrets: [company.p12, root.pem]
+  group_add: ["${SIGNING_GROUP:-0}"]
+
 services:
   postgres:
     restart: unless-stopped
@@ -78,8 +101,25 @@ services:
       objects: {condition: service_started}
     healthcheck: {disable: true}
     networks: !override [data]
-  api1: *core
-  api2: *core
+  api1: *server
+  api2: *server
+  # Gives trusted times while trying things out. Production uses a public service instead.
+  tsa:
+    <<: *locked
+    profiles: [evaluation]
+    image: tracecase-platform-tsa:local
+    build: {context: ./dev-tsa}
+    environment: {TSA_KEYS: /run/secrets}
+    secrets: [tsa.key, tsa.pem]
+    group_add: ["${SIGNING_GROUP:-0}"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8318', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    networks: [entrance]
   proxy:
     <<: *locked
     image: tracecase-platform-proxy:local
@@ -131,6 +171,11 @@ services:
       timeout: 3s
       retries: 20
 
+secrets:
+  company.p12: {file: "${SIGNING_DIR}/company.p12"}
+  root.pem: {file: "${SIGNING_DIR}/root.pem"}
+  tsa.key: {file: "${SIGNING_DIR}/tsa.key"}
+  tsa.pem: {file: "${SIGNING_DIR}/tsa.pem"}
 networks:
   entrance:
   data: {internal: true}

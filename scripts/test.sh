@@ -13,14 +13,15 @@ run() {
   ( "$@" >"$logs/$name" 2>&1; echo $? >"$logs/$name.exit" ) &
 }
 
-# Four groups with similar run time. Any test file not named here joins the last group.
+# Five groups with similar run time. Any test file not named here joins the last group.
 one="test_cloud test_studio"
 two="test_drive test_preview test_governance"
 three="test_operations test_platform test_extension test_catalog"
-four=""
+four="test_engine test_signing"
+five=""
 for file in tests/test_*.py; do
   module=$(basename "$file" .py)
-  case " $one $two $three " in *" $module "*) ;; *) four="$four $module" ;; esac
+  case " $one $two $three $four " in *" $module "*) ;; *) five="$five $module" ;; esac
 done
 
 run dotnet dotnet test --solution TraceCase.slnx
@@ -28,6 +29,7 @@ run python-1 "$PY" -m unittest $one
 run python-2 "$PY" -m unittest $two
 run python-3 "$PY" -m unittest $three
 run python-4 "$PY" -m unittest $four
+run python-5 "$PY" -m unittest $five
 run node npm test
 wait
 
@@ -38,6 +40,7 @@ for name in $names; do
   else
     failed=1
     echo "FAIL  $name"
+    grep -hE '^failed |^(FAIL|ERROR): |^✖ ' "$logs/$name" | sort -u
     tail -60 "$logs/$name"
   fi
 done

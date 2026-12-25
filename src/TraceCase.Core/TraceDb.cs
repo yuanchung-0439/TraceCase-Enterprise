@@ -1,11 +1,18 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using TraceCase.Core.Access;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Notices;
+using TraceCase.Core.Sharing;
+using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core;
@@ -23,10 +30,23 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<Grant> Grants => Set<Grant>();
     public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
     public DbSet<Documents.Version> Versions => Set<Documents.Version>();
     public DbSet<Upload> Uploads => Set<Upload>();
     public DbSet<UploadPart> UploadParts => Set<UploadPart>();
     public DbSet<Job> Jobs => Set<Job>();
+    public DbSet<Approval> Approvals => Set<Approval>();
+    public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
+    public DbSet<Seat> Seats => Set<Seat>();
+    public DbSet<Decision> Decisions => Set<Decision>();
+    public DbSet<ExternalLink> ExternalLinks => Set<ExternalLink>();
+    public DbSet<DownloadPass> DownloadPasses => Set<DownloadPass>();
+    public DbSet<Rendition> Renditions => Set<Rendition>();
+    public DbSet<Route> Routes => Set<Route>();
+    public DbSet<Notice> Notices => Set<Notice>();
+    public DbSet<Delegation> Delegations => Set<Delegation>();
+
+    static readonly JsonSerializerOptions StepJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -86,6 +106,15 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.ResponsibleId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DocumentType>().WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<DocumentType>(e =>
+        {
+            e.HasIndex(x => x.Name).IsUnique();
+            e.HasData(
+                new DocumentType { Id = new("0193f000-0000-7000-8000-000000000001"), Name = "制度", Signature = SignatureLevel.S2 },
+                new DocumentType { Id = new("0193f000-0000-7000-8000-000000000002"), Name = "公告", Signature = SignatureLevel.S2 },
+                new DocumentType { Id = new("0193f000-0000-7000-8000-000000000003"), Name = "內部表單", Signature = SignatureLevel.S1 });
         });
         model.Entity<Documents.Version>(e =>
         {
@@ -105,6 +134,92 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });
             e.HasIndex(x => x.VersionId);
             e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<ExternalLink>(e =>
+        {
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.ApprovalId).IsUnique();
+            e.HasOne<Approval>().WithOne().HasForeignKey<ExternalLink>(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<DownloadPass>(e =>
+        {
+            e.HasKey(x => x.ApprovalId);
+            e.HasIndex(x => new { x.PersonId, x.VersionId });
+            e.HasOne<Approval>().WithOne().HasForeignKey<DownloadPass>(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Rendition>(e =>
+        {
+            e.HasIndex(x => x.VersionId);
+            e.HasOne<Approval>().WithOne(x => x.Rendition).HasForeignKey<Rendition>(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Approval>(e =>
+        {
+            e.Property(x => x.Number).UseIdentityAlwaysColumn();
+            e.HasIndex(x => x.DocumentId);
+            e.HasIndex(x => new { x.RequesterId, x.Id });
+            e.HasIndex(x => x.State);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.RequesterId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Steps).WithOne().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.Current);
+        });
+        model.Entity<ApprovalStep>(e =>
+        {
+            e.HasIndex(x => new { x.ApprovalId, x.Order }).IsUnique();
+            e.HasMany(x => x.Seats).WithOne().HasForeignKey(x => x.StepId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.Active);
+            e.Ignore(x => x.Complete);
+        });
+        model.Entity<Seat>(e =>
+        {
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Decisions).WithOne().HasForeignKey(x => x.SeatId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Decision>(e =>
+        {
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Notice>(e =>
+        {
+            e.HasIndex(x => new { x.PersonId, x.Id });
+            e.HasIndex(x => x.At).HasFilter("mailed_at is null and read_at is null");
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Delegation>(e =>
+        {
+            e.HasIndex(x => x.DelegateId);
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.DelegateId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Route>(e =>
+        {
+            e.Property(x => x.Revision).IsRowVersion();
+            e.HasIndex(x => new { x.Kind, x.TypeId, x.Level }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<DocumentType>().WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Steps).HasColumnType("jsonb").HasConversion(
+                x => JsonSerializer.Serialize(x, StepJson), x => JsonSerializer.Deserialize<RouteStep[]>(x, StepJson)!,
+                new ValueComparer<RouteStep[]>((a, b) => a!.SequenceEqual(b!), x => x.Length, x => x.ToArray()));
+            RouteStep manager = new("直屬主管", StepMode.Any, Who.RequesterManager), department = new("部門主管", StepMode.Any, Who.DepartmentManager),
+                auditor = new("稽核", StepMode.Any, Who.Duty, Duty: Duty.Audit), security = new("資安", StepMode.Any, Who.Duty, Duty: Duty.Security);
+            Guid Type(int n) => new($"0193f000-0000-7000-8000-00000000000{n}");
+            Guid Id(int n) => new($"0193f000-0000-7000-8000-00000000010{n}");
+            e.HasData(
+                new Route { Id = Id(1), Kind = ApprovalKind.Publish, TypeId = Type(1), Steps = [manager, auditor] },
+                new Route { Id = Id(2), Kind = ApprovalKind.Publish, TypeId = Type(2), Steps = [manager] },
+                new Route { Id = Id(3), Kind = ApprovalKind.Publish, TypeId = Type(3), Steps = [manager] },
+                new Route { Id = Id(4), Kind = ApprovalKind.Download, Steps = [manager] },
+                new Route { Id = Id(5), Kind = ApprovalKind.LowerLevel, Steps = [manager, security] },
+                new Route { Id = Id(6), Kind = ApprovalKind.External, Level = Level.L2, Steps = [department] },
+                new Route { Id = Id(7), Kind = ApprovalKind.External, Level = Level.L3, Steps = [department, security] });
         });
     }
 }

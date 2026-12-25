@@ -8,7 +8,7 @@ import threading
 
 import httpx
 
-from . import preview
+from . import office, preview, render, sandbox
 from .assess import LIMIT, assess
 from .errors import Unavailable
 from .policy import Policy
@@ -125,6 +125,51 @@ def preview_job(client, job, policy, path):
     return dict(pages=count, notice=notices[0] if notices else None)
 
 
+def fetch(client, job, source):
+    """One small file, checked before anything reads it. Only this job's own address on the core is allowed."""
+    if not source["url"].startswith("/internal/jobs/" + job["id"] + "/"):
+        raise ValueError("url")
+    if source["size"] > render.MAX_BYTES + (8 << 20):  # A signed file is a little larger.
+        raise ValueError("size")
+    with client.stream(
+        "GET", source["url"], headers={"X-Lease": job["lease"]}
+    ) as response:
+        check(response)
+        return Verified(response.iter_bytes(1 << 20), source["sha256"]).read()
+
+
+def signing_job(client, job, path):
+    """Render, seal and verify. The result says what was found; the core decides what it means."""
+    args, files = {}, {}
+    if job["kind"] == "render":
+        source = job["input"]
+        ext = source["name"].rsplit(".", 1)[-1].lower()
+        if ext not in office.PAGED:
+            return render.failed("這種檔案無法轉成 PDF。請改用 Office 文件或 PDF。")
+        if source["size"] > render.MAX_BYTES:
+            return render.failed("檔案超過 40 MB，無法產生定稿。")
+        body = fetch(client, job, source)
+        if ext != "pdf":
+            try:
+                body = office.request(ext, body)
+            except ValueError:
+                office.check()
+                return render.failed("這份文件無法轉成 PDF。")
+        files["final"] = body
+        if job["previous"]:
+            files["previous"] = fetch(client, job, job["previous"])
+    elif job["kind"] == "seal":
+        args["stamp"] = job["stamp"]
+        files["rendition"] = fetch(client, job, job["input"])
+    else:
+        args["roots"] = job["roots"]
+        files["signed"] = fetch(client, job, job["input"])
+    result, made = sandbox.run(job["kind"], args, files)
+    for name, body in made.items():
+        call(client, "PUT", f"{path}/output/{name}", job["lease"], content=body)
+    return result
+
+
 def run_one(client, kinds, wait=20):
     """False when nothing was ready."""
     response = client.post("/internal/jobs/claim", json=dict(kinds=kinds, wait=wait))
@@ -151,6 +196,8 @@ def run_one(client, kinds, wait=20):
         policy = Policy(**job["policy"])
         if job["kind"] == "preview":
             result = preview_job(client, job, policy, path)
+        elif job["kind"] in ("render", "seal", "verify"):
+            result = signing_job(client, job, path)
         else:
             result = inspect_job(client, job, policy)
         report = "/done", dict(result=result)
@@ -183,7 +230,7 @@ def run_one(client, kinds, wait=20):
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    kinds = os.getenv("TRACECASE_ENGINE_KINDS", "inspect,preview").split(",")
+    kinds = os.getenv("TRACECASE_ENGINE_KINDS", "inspect,preview,render,seal,verify").split(",")
     stopping = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stopping.set())

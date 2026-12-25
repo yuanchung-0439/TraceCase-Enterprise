@@ -1,16 +1,18 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
 
 namespace TraceCase.Core.Jobs;
 
 /// <summary>The only place that moves a version between safety states. The engine reports facts; this decides.</summary>
-public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, Policy policy, AuditLog audit, TimeProvider clock)
+public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, Policy policy, SealOutcome seals, Publishing publishing, AuditLog audit, TimeProvider clock)
 {
     public const string Outage = "dependency_unavailable";
 
@@ -47,7 +49,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
             job.Error = "policy_changed";
             jobs.Add(JobKind.Inspect, version.Id);
         }
-        else if (policy.RequireAntivirus && result.Antivirus == "off") Retry(job, Outage, true);
+        else if (policy.RequireAntivirus && result.Antivirus == "off") await Retry(job, Outage, true);
         else
         {
             job.State = JobState.Done;
@@ -55,7 +57,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
             if (result.Verdict == "blocked") Block(version, result.Reason!);
             else
             {
-                version.Level = LevelRules.Final(version.Chosen, result.Level, Previous(version));
+                version.Level = LevelRules.Final(version.Chosen, result.Level, await Previous(version));
                 if (result.Verdict == "opaque") Ask(version, "opaque");
                 else if (version.Level >= policy.Hold) Ask(version, "level_hold");
                 else jobs.Add(JobKind.Release, version.Id);
@@ -87,15 +89,9 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         var (version, document) = (job.Version, job.Version.Document);
         var quarantined = version.ObjectKey!;
         job.State = JobState.Done;
-        if (document.CurrentVersion is not null && version.Level > document.Level)
-        {
-            var now = clock.GetUtcNow();
-            var suspended = await db.Grants.Where(g => g.DocumentId == document.Id && g.SuspendedAt == null)
-                .ExecuteUpdateAsync(g => g.SetProperty(x => x.SuspendedAt, now));
-            if (suspended > 0) Log(version, "share.suspend", "ok", new { from = document.Level.ToString(), to = version.Level.ToString(), suspended });
-        }
+        await publishing.Arrive(version, await Previous(version));
         (version.Safety, version.Reason, version.ObjectKey) = (Safety.Available, null, key);
-        (document.CurrentVersion, document.Level, document.UpdatedAt) = (version.Number, version.Level!.Value, clock.GetUtcNow());
+        (document.CurrentVersion, document.UpdatedAt) = (version.Number, clock.GetUtcNow());
         // A person cleared this one because the engine could not read it, so there is nothing safe to render.
         if (version.ClearedById is null) jobs.Add(JobKind.Preview, version.Id);
         else version.PreviewNotice = "這個檔案經人工查核後開放，不提供線上預覽。";
@@ -133,7 +129,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
     public async Task Fail(Guid id, Guid lease, string code, bool retry)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
-        Retry(await jobs.Hold(id, lease), code, retry);
+        await Retry(await jobs.Hold(id, lease), code, retry);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
@@ -143,13 +139,13 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         if (await jobs.HoldAbandoned() is not { } job) return false;
-        Retry(job, "crash", false);
+        await Retry(job, "crash", false);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return true;
     }
 
-    void Retry(Job job, string code, bool retry)
+    async Task Retry(Job job, string code, bool retry)
     {
         var now = clock.GetUtcNow();
         job.Error = code.Length > 100 ? code[..100] : code;
@@ -161,6 +157,8 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
             job.Attempt--;
             job.AvailableAt = now + TimeSpan.FromSeconds(Math.Min(5 << Math.Min(job.Waits, 10), 300));
             job.Waits++;
+            await db.Approvals.Where(a => a.Id == job.ApprovalId && (a.State == ApprovalState.Preparing || a.State == ApprovalState.Signing))
+                .ExecuteUpdateAsync(a => a.SetProperty(x => x.Problem, Outage));
         }
         else if (retry && job.Attempt < JobQueue.MaxAttempts)
         {
@@ -170,18 +168,25 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         else
         {
             job.State = JobState.Failed;
+            if (job.ApprovalId is not null)
+            {
+                await seals.GaveUp(job);
+                return;
+            }
             if (job.Kind == JobKind.Preview)
             {
                 job.Version.PreviewNotice = "無法產生預覽。";
                 return;
             }
-            job.Version.Level ??= LevelRules.Final(job.Version.Chosen, Level.L4, Previous(job.Version));
+            job.Version.Level ??= LevelRules.Final(job.Version.Chosen, Level.L4, await Previous(job.Version));
             Ask(job.Version, "inspection_failed");
             Log(job.Version, "version.inspect", "failed", new { step = job.Kind.ToString(), job.Error });
         }
     }
 
-    static Level? Previous(Version version) => version.Document.CurrentVersion is null ? null : version.Document.Level;
+    /// <summary>The newest version counts, not the document, which keeps the level of the version in force.</summary>
+    Task<Level?> Previous(Version version) =>
+        db.Versions.Where(v => v.DocumentId == version.DocumentId && v.Number == version.Document.CurrentVersion).Select(v => v.Level).SingleOrDefaultAsync();
 
     static void Ask(Version version, string reason)
     {
