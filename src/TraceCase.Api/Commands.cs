@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using TraceCase.Core;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
-using TraceCase.Core.Import;
 using TraceCase.Core.Search;
 using TraceCase.Core.Storage;
 
@@ -14,7 +13,7 @@ namespace TraceCase.Api;
 static class Commands
 {
     /// <summary>Anything else starts the server.</summary>
-    public static bool Knows(string[] args) => args is ["migrate"] or ["reindex"] or ["verify-audit"] or ["admin", "create", _] or ["import" or "import-check", ..] or ["backup", _] or ["backup", _, "--every", _] or ["restore-objects", _] or ["check-storage"] or ["check-config"];
+    public static bool Knows(string[] args) => args is ["migrate"] or ["reindex"] or ["verify-audit"] or ["admin", "create", _] or ["backup", _] or ["backup", _, "--every", _] or ["restore-objects", _] or ["check-storage"] or ["check-config"];
 
     public static async Task<int> Run(string[] args, IServiceProvider services)
     {
@@ -40,7 +39,6 @@ static class Commands
             Console.Error.WriteLine(check.Ok ? $"稽核紀錄完整，共核對 {check.Position} 筆。" : $"稽核紀錄與鏈結不符，共 {check.Problems.Count} 處。");
             return check.Ok ? 0 : 1;
         }
-        if (args is ["import" or "import-check", ..]) return await Move(args, services);
         if (args is ["backup", var folder, ..])
         {
             using var ended = new CancellationTokenSource();
@@ -121,64 +119,6 @@ static class Commands
             var wait = failed ? TimeSpan.FromSeconds(30) : TimeSpan.FromMilliseconds(Math.Max(0, next - Environment.TickCount64));
             try { await Task.Delay(wait, stop); }
             catch (OperationCanceledException) { return 0; }
-        }
-    }
-
-    const string Usage = """
-        用法：
-          import 資料夾 --digest 清單摘要 --actor 管理員帳號 [--dry-run] [--same-people 帳號,帳號] [--same-departments 代碼,代碼]
-          import-check 資料夾 --digest 清單摘要 --report 報告檔
-        """;
-
-    static async Task<int> Move(string[] args, IServiceProvider services)
-    {
-        string? Value(string name) => Array.IndexOf(args, name) is > 0 and var at && at + 1 < args.Length ? args[at + 1] : null;
-        string[] Names(string name) => Value(name)?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-        void Say(string text) => Console.Error.WriteLine(text);
-        // Reports hold the names of documents, so their number is limited here and the file has them all.
-        void List(string title, IReadOnlyCollection<string> lines)
-        {
-            if (lines.Count == 0) return;
-            Say($"{title}（{lines.Count}）");
-            foreach (var line in lines.Take(50)) Say("  " + line);
-            if (lines.Count > 50) Say($"  …另外 {lines.Count - 50} 項");
-        }
-        if (args.Length < 2 || args[1].StartsWith('-') || Value("--digest") is not { } digest || (args[0] == "import" ? Value("--actor") : Value("--report")) is not { } last)
-        {
-            Say(Usage);
-            return 2;
-        }
-        try
-        {
-            if (args[0] == "import")
-            {
-                var dry = args.Contains("--dry-run");
-                var done = await services.GetRequiredService<Importer>().Run(args[1], digest, last, dry, Names("--same-people"), Names("--same-departments"), Say);
-                List("先處理這些衝突，目前沒有匯入任何東西", done.Conflicts);
-                List("沒有匯入的文件", done.Problems);
-                if (done.Conflicts.Count == 0) Say($"{(dry ? "試跑完成，沒有寫入。將會匯入" : "已匯入")} {done.People} 個帳號、{done.Documents} 份文件、{done.Events} 筆舊紀錄。");
-                return done.Conflicts.Count + done.Problems.Count == 0 ? 0 : 1;
-            }
-            // Opened first, because the check can take hours.
-            await using var report = new StreamWriter(last);
-            var check = await services.GetRequiredService<ImportCheck>().Run(args[1], digest, Say);
-            await report.WriteAsync(System.Text.Json.JsonSerializer.Serialize(check, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
-            { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-            List("內容不符", check.Problems);
-            List("比舊平台多看得到的人", [.. check.Wider.Select(w => $"{w.Login}：「{w.Document}」（舊編號 {w.Old}）")]);
-            List("要由擁有者重新分享", [.. check.Lost.Select(l => $"{l.Login}：「{l.Document}」（舊編號 {l.Old}）")]);
-            Say(check.Ok ? $"核對通過：{check.Documents} 份文件、{check.Versions} 個版本的內容一致，沒有人多看到任何文件。" : "核對沒有通過，請先不要切換。");
-            return check.Ok ? 0 : 1;
-        }
-        catch (Fault fault)
-        {
-            Say(fault.Message);
-            return 1;
-        }
-        catch (Exception e) when (e is UnauthorizedAccessException or DirectoryNotFoundException)
-        {
-            Say($"無法寫入 {last}。請確認資料夾存在，並把擁有者改成 1654。");
-            return 1;
         }
     }
 

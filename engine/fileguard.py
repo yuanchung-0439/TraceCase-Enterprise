@@ -6,7 +6,6 @@ from zipfile import ZipFile, BadZipFile
 import socket
 import struct
 import subprocess
-import shutil
 
 
 def antivirus(body, large=False):
@@ -39,20 +38,6 @@ def antivirus(body, large=False):
     if data.startswith(b"stream: ") and data.endswith(b" FOUND\0"):
         return "infected"
     raise OSError("無法確認掃描結果")
-
-
-def preflight():
-    langs = (
-        subprocess.check_output(["tesseract", "--list-langs"], timeout=5)
-        .decode()
-        .split()
-    )
-    if (
-        not shutil.which("file")
-        or not {"chi_tra", "eng"} <= set(langs)
-        or antivirus(b"health") != "clean"
-    ):
-        raise ValueError("需要 libmagic、繁中與英文 OCR 及 ClamAV")
 
 
 TEXT = {"csv", "txt", "md", "tsv", "json", "xml", "log"}
