@@ -89,6 +89,16 @@ const sha256 = (data) => createHash("sha256").update(data).digest("hex");
   docker("start", container("api1"));
   await healthy("api1");
   docker("stop", "-t", "3", container("api2"));
+  // The entrance drops the lost server from its list a few seconds later. Nobody may notice that either.
+  const end = Date.now() + 7000;
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      while (Date.now() < end) {
+        await call("GET", "/api/me");
+        await pause(0.05);
+      }
+    }),
+  );
   const list = await call("GET", `/api/documents?spaceId=${space.id}`);
   assert.equal(list.items.length, 2);
   const { url } = await call(
