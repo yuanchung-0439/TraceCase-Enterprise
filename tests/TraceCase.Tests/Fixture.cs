@@ -104,7 +104,7 @@ public abstract class ApiTest(Fixture fixture) : IAsyncLifetime
     static readonly string Hash = new PasswordHasher<Person>().HashPassword(null!, Password);
     protected TestClock Clock { get; } = new();
     protected Fixture Fixture => fixture;
-    protected string Url => fixture.Url(name);
+    protected virtual string Url => fixture.Url(name);
 
     public virtual async ValueTask InitializeAsync() => await fixture.Admin($"create database {name} template template_tc");
 

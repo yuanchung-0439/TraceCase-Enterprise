@@ -199,6 +199,7 @@ public class AccessTests(Fixture fixture) : ApiTest(fixture)
                 Role = scope == 0 ? Pick(Enum.GetValues<SpaceRole>()) : (SpaceRole)random.Next(1, 3),
                 ExpiresAt = random.Next(5) == 0 ? DateTimeOffset.UtcNow.AddDays(random.Next(2) == 0 ? -1 : 1) : null,
                 SuspendedAt = random.Next(8) == 0 ? DateTimeOffset.UtcNow : null,
+                MembersOnly = scope == 2 && random.Next(2) == 0,
             });
         }
         db.AddRange(grants);
@@ -219,8 +220,9 @@ public class AccessTests(Fixture fixture) : ApiTest(fixture)
         SpaceRole? Role(Guid person, Guid space, Guid? folderId, Guid? documentId)
         {
             var root = folders.SingleOrDefault(f => f.Id == folderId)?.AccessRootId;
-            var held = grants.Where(g => Holds(person, g) && (documentId is not null && g.DocumentId == documentId
-                || g.SpaceId == space && g.DocumentId is null && (g.FolderId == root || g.FolderId is null && g.Role == SpaceRole.Manager))).ToList();
+            var held = grants.Where(g => Holds(person, g) && g.SpaceId == space && g.DocumentId is null && (g.FolderId == root || g.FolderId is null && g.Role == SpaceRole.Manager)).ToList();
+            var member = held.Count > 0;
+            held.AddRange(grants.Where(g => Holds(person, g) && documentId is not null && g.DocumentId == documentId && (member || !g.MembersOnly)));
             return held.Count == 0 ? null : held.Max(g => g.Role);
         }
 
@@ -229,13 +231,17 @@ public class AccessTests(Fixture fixture) : ApiTest(fixture)
         var policy = Policy(fresh);
         foreach (var person in people)
         {
-            var visible = (await policy.Visible(person).Select(d => d.Id).ToListAsync()).ToHashSet();
+            var visible = (await (await policy.Visible(person)).Select(d => d.Id).ToListAsync()).ToHashSet();
+            var opens = await (await policy.Shown(person)).Select(s => s.DocumentId).ToListAsync();
+            Assert.Equal(opens.Count, opens.Distinct().Count());
             foreach (var d in documents)
             {
                 var role = d.CurrentVersion is null && d.ResponsibleId != person ? null : Role(person, d.SpaceId, d.FolderId, d.Id);
                 if (role == SpaceRole.Viewer && closed.Contains(d.Id) && d.ResponsibleId != person) role = null;
                 seen += role is null ? 0 : 1;
                 Assert.Equal(role is not null, visible.Contains(d.Id));
+                Assert.Equal(role, await policy.RoleOn(person, d.Id));
+                Assert.Equal(role is not null && d.CurrentVersion is not null && (role >= SpaceRole.Editor || !closed.Contains(d.Id) || d.ResponsibleId == person), opens.Contains(d.Id));
                 var login = ids.Single(i => i.Value == person).Key;
                 Assert.Equal(role is null ? 404 : 200, await Try(login, d.Id));
                 Assert.Equal(role is null ? 404 : role >= SpaceRole.Editor ? 200 : 403, await Try(login, d.Id, DocAction.Edit));
@@ -243,6 +249,14 @@ public class AccessTests(Fixture fixture) : ApiTest(fixture)
             }
             foreach (var f in folders) Assert.Equal(Role(person, f.SpaceId, f.Id, null), await policy.RoleIn(person, f.SpaceId, f.Id));
             foreach (var s in spaces) Assert.Equal(Role(person, s.Id, null, null), await policy.RoleIn(person, s.Id, null));
+        }
+        // In the bin only those who could change a document see it, to put it back.
+        await Sql("update documents set deleted_at = now()");
+        foreach (var person in people)
+        {
+            Assert.Empty(await (await policy.Visible(person)).ToListAsync());
+            var back = documents.Where(d => (d.CurrentVersion is not null || d.ResponsibleId == person) && Role(person, d.SpaceId, d.FolderId, d.Id) >= SpaceRole.Editor).Select(d => d.Id);
+            Assert.Equal(back.Order(), (await (await policy.Restorable(person)).Select(d => d.Id).ToListAsync()).Order());
         }
         Assert.InRange(seen, 40, documents.Count * people.Count - 40); // The random data must exercise both answers.
     }

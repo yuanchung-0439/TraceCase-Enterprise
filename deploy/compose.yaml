@@ -84,7 +84,7 @@ services:
         ENTRYPOINT ["/srv/postgres.sh"]
         CMD ["postgres"]
     # Every five minutes at the latest, what changed is in the backup.
-    command: ["postgres", "-c", "archive_mode=${BACKUPS:-off}", "-c", "archive_timeout=300", "-c", "archive_command=/srv/archive.sh %p %f"]
+    command: ["postgres", "-c", "shared_buffers=${DATABASE_CACHE:-256MB}", "-c", "archive_mode=${BACKUPS:-off}", "-c", "archive_timeout=300", "-c", "archive_command=/srv/archive.sh %p %f"]
     environment:
       POSTGRES_PASSWORD: ${ROOT_SECRET:?Start the platform with deploy/up.sh}
       OWNER_SECRET: ${OWNER_SECRET}

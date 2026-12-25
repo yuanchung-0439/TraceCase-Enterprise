@@ -47,6 +47,9 @@ wait "$starting"
 ADMIN_LOGIN=mover ADMIN_PASSWORD=$(openssl rand -hex 12)
 export ADMIN_LOGIN ADMIN_PASSWORD
 echo "$ADMIN_PASSWORD" | deploy/up.sh run --rm -T migrate admin create mover 2>/dev/null
+# The settings of a trial are not fit for real documents, and the platform says which.
+fails deploy/up.sh run --rm -T --no-deps api1 check-config
+grep -q "沒有 HTTPS" "$scratch/said" && grep -q "測試憑證" "$scratch/said" && grep -q "沒有成功的備份" "$scratch/said"
 node tests/migration.cjs fill
 
 export TRACECASE_READ_ONLY=1
@@ -69,6 +72,8 @@ node tests/migration.cjs damage
 fails new migrate import-check /moved/package --digest "$digest" --report /moved/damaged.json
 node tests/migration.cjs damaged "$scratch/said"
 new migrate import-check /moved/package --digest "$digest" --report /moved/report.json 2>/dev/null
+new migrate check-storage
+new api1 verify-audit
 
 node tests/migration.cjs moved
 unset TRACECASE_READ_ONLY

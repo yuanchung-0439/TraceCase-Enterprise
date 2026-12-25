@@ -1020,12 +1020,13 @@ namespace TraceCase.Core.Migrations
                     b.HasIndex("TypeId")
                         .HasDatabaseName("ix_documents_type_id");
 
-                    b.HasIndex("SpaceId", "FolderId")
-                        .HasDatabaseName("ix_documents_space_id_folder_id");
-
                     b.HasIndex("UpdatedAt", "Id")
                         .IsDescending()
                         .HasDatabaseName("ix_documents_updated_at_id");
+
+                    b.HasIndex("SpaceId", "FolderId", "UpdatedAt", "Id")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("ix_documents_space_id_folder_id_updated_at_id");
 
                     b.ToTable("documents", (string)null);
                 });

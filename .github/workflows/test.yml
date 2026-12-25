@@ -36,6 +36,8 @@ jobs:
         run: BROWSER_CHANNEL=chrome node tests/approvals.cjs
       - name: Keep, destroy, hand over, sign with a card and look into alerts through the interface
         run: BROWSER_CHANNEL=chrome node tests/records.cjs
+      - name: Sign in through a company's identity provider
+        run: BROWSER_CHANNEL=chrome PYTHON=python node tests/oidc.cjs
   failover:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -48,6 +50,20 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils libnss3-tools
       - name: Start two servers, stop them in turn, and walk through files, editing, discussion and search
         run: BROWSER_CHANNEL=chrome tests/failover.sh
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils libnss3-tools
+      - name: Lose a platform and build it again from its backup
+        run: tests/recovery.sh
+      - name: Move from the old platform and back
+        run: tests/migration.sh
   windows-launcher:
     runs-on: windows-latest
     timeout-minutes: 5

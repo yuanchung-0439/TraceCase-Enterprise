@@ -163,7 +163,7 @@ public class SearchTests(Fixture fixture) : ApprovalTest(fixture)
             foreach (var document in documents)
             {
                 await using var scope = Main.Services.CreateAsyncScope();
-                var shown = await scope.ServiceProvider.GetRequiredService<AccessPolicy>().Shown(Ids[who]).Where(s => s.DocumentId == document).Select(s => s.VersionId).ToListAsync();
+                var shown = await (await scope.ServiceProvider.GetRequiredService<AccessPolicy>().Shown(Ids[who])).Where(s => s.DocumentId == document).Select(s => s.VersionId).ToListAsync();
                 var response = await (await As(who)).GetAsync($"/api/documents/{document}");
                 if (!response.IsSuccessStatusCode) { Assert.Empty(shown); continue; }
                 var view = await Json(response);

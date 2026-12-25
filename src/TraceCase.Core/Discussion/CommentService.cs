@@ -24,7 +24,7 @@ public sealed class CommentService(TraceDb db, AccessPolicy access, Notifier not
         Comment? parent = null;
         if (input.ParentId is { } id)
         {
-            parent = await access.Comments(actor).SingleOrDefaultAsync(c => c.Id == id && c.DocumentId == documentId && c.ParentId == null)
+            parent = await (await access.Comments(actor)).SingleOrDefaultAsync(c => c.Id == id && c.DocumentId == documentId && c.ParentId == null)
                 ?? throw new Fault("bad_reply", "找不到要回覆的留言，請重新整理頁面。", 422);
             if (input.AssigneeId is not null || input.DueOn is not null) throw new Fault("bad_task", "回覆不能指派交辦，請另外新增留言。", 422);
         }
@@ -92,9 +92,9 @@ public sealed class CommentService(TraceDb db, AccessPolicy access, Notifier not
     }
 
     async Task<Comment> Find(Guid actor, Guid id) =>
-        await access.Comments(actor).SingleOrDefaultAsync(c => c.Id == id && c.DeletedAt == null) ?? throw AccessPolicy.Missing();
+        await (await access.Comments(actor)).SingleOrDefaultAsync(c => c.Id == id && c.DeletedAt == null) ?? throw AccessPolicy.Missing();
 
-    Task<bool> CanRead(Guid person, Guid version) => access.Discussable(person).AnyAsync(v => v.Id == version);
+    async Task<bool> CanRead(Guid person, Guid version) => await (await access.Discussable(person)).AnyAsync(v => v.Id == version);
 
     /// <summary>Tells the people who were not addressed before. Nobody can be pointed to something they may not open.</summary>
     async Task Address(Comment comment, Guid[]? mentions, Guid? assignee, DateOnly? due)

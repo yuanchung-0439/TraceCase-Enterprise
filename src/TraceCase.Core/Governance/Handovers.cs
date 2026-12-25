@@ -104,7 +104,7 @@ public sealed class Handovers(TraceDb db, AccessPolicy access, RouteResolver rou
         }
         // Tasks go along when the successor may read them. The others would point nowhere, so nobody holds them any more.
         var tasks = await db.Comments.Where(c => c.AssigneeId == left && c.DoneAt == null && c.DeletedAt == null && (handover.Kind == HandoverKind.Left || documents.Contains(c.DocumentId))).ToListAsync();
-        var readable = await access.Discussable(successor).Where(v => tasks.Select(t => t.VersionId).Contains(v.Id)).Select(v => v.Id).ToListAsync();
+        var readable = await (await access.Discussable(successor)).Where(v => tasks.Select(t => t.VersionId).Contains(v.Id)).Select(v => v.Id).ToListAsync();
         foreach (var task in tasks)
             if (readable.Contains(task.VersionId)) task.AssigneeId = successor;
             else (task.AssigneeId, task.DueOn) = (null, null);

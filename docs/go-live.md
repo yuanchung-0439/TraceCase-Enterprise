@@ -22,6 +22,7 @@ tests/migration.sh
 | `SIGNING_PASSWORD`、`SIGNING_TIMESTAMP_URL` | 公司憑證，見[換成正式憑證](platform.md#換成正式憑證) |
 | `REQUIRE_ANTIVIRUS=true` | 接上 clamd 之後才設定，否則新檔案會停在「檢測中」 |
 | `BACKUP_DIR` | 備份資料夾的完整路徑，放在另一顆磁碟或另一台電腦 |
+| `DATABASE_CACHE` | 資料庫使用的記憶體，例如 `4GB`，約為主機記憶體的四分之一。預設 256 MB。文件很多時[影響明顯](performance/README.md#新平台的容量) |
 | `ONLINE_EDITING=true` | 取得線上編輯的授權後才設定 |
 
 指派至少兩位資安和兩位稽核人員，因為部分決定要兩個人才能完成。接著檢查設定，它會列出每一項還不適合存放正式文件的地方：

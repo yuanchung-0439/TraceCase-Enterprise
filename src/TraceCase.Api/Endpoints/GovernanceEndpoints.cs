@@ -39,10 +39,10 @@ static class GovernanceEndpoints
             await reviews.Confirm(http.PersonId(), id, input.Note);
             return Results.NoContent();
         });
-        app.MapGet("/api/reviews/due", (AccessPolicy access, OrganizationCalendar calendar, HttpContext http) =>
+        app.MapGet("/api/reviews/due", async (AccessPolicy access, OrganizationCalendar calendar, HttpContext http) =>
         {
             var (me, soon) = (http.PersonId(), calendar.Today.AddDays(Reviews.DaysBefore));
-            return access.Visible(me).Where(d => d.ResponsibleId == me && d.NextReviewOn <= soon).OrderBy(d => d.NextReviewOn).Take(200)
+            return await (await access.Visible(me)).Where(d => d.ResponsibleId == me && d.NextReviewOn <= soon).OrderBy(d => d.NextReviewOn).Take(200)
                 .Select(d => new DueReview(d.Id, d.Name, d.NextReviewOn!.Value)).ToListAsync();
         });
 

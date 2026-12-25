@@ -24,7 +24,7 @@ static class CommentEndpoints
             await access.Demand(me, id, DocAction.Read);
             var manages = await access.RoleOn(me, id) == SpaceRole.Manager;
             // shortcut: the newest 500; page it if a document ever gathers more.
-            var rows = await access.Comments(me).Where(c => c.DocumentId == id).OrderByDescending(c => c.Id).Take(500)
+            var rows = await (await access.Comments(me)).Where(c => c.DocumentId == id).OrderByDescending(c => c.Id).Take(500)
                 .Select(c => new { Comment = c, c.Version.Number }).AsNoTracking().ToListAsync();
             var ids = rows.SelectMany(r => r.Comment.Mentions.Append(r.Comment.AuthorId).Append(r.Comment.AssigneeId ?? r.Comment.AuthorId).Append(r.Comment.DoneById ?? r.Comment.AuthorId)).Distinct().ToArray();
             var names = await db.People.Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => new PersonRef(p.Id, p.Name));
@@ -63,7 +63,7 @@ static class CommentEndpoints
             // shortcut: the 100 most urgent of each; page it if someone ever has more open.
             async Task<List<TaskView>> Open(IQueryable<Comment> tasks, bool mine) => await tasks.Where(c => c.DoneAt == null).OrderBy(c => c.DueOn == null).ThenBy(c => c.DueOn).ThenBy(c => c.Id).Take(100)
                 .Select(c => new TaskView(c.Id, c.DocumentId, c.Document.Name, c.Body, db.People.Where(p => p.Id == (mine ? c.AuthorId : c.AssigneeId)).Select(p => p.Name).First(), c.DueOn, c.At)).ToListAsync();
-            var readable = access.Comments(me);
+            var readable = await access.Comments(me);
             return new TasksView(await Open(readable.Where(c => c.AssigneeId == me), true), await Open(readable.Where(c => c.AssigneeId != null && c.AssigneeId != me && c.AuthorId == me), false));
         });
     }

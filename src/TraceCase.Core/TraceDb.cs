@@ -128,7 +128,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         {
             e.Property(x => x.Revision).IsRowVersion();
             e.HasIndex(x => new { x.UpdatedAt, x.Id }).IsDescending();
-            e.HasIndex(x => new { x.SpaceId, x.FolderId });
+            e.HasIndex(x => new { x.SpaceId, x.FolderId, x.UpdatedAt, x.Id }).IsDescending(false, false, true, true);
             e.HasIndex(x => x.ResponsibleId);
             e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
@@ -370,7 +370,8 @@ public static class TraceDbSetup
 {
     public static DbContextOptionsBuilder UseTraceCase(this DbContextOptionsBuilder options, string url) =>
         // Compiling a query costs 150 ms here and none of them runs long enough to win it back.
-        options.UseNpgsql(new NpgsqlConnectionStringBuilder(url) { Options = "-c jit=off" }.ConnectionString).UseSnakeCaseNamingConvention();
+        // The default price of a random read is that of a spinning disk. With it the database reads all versions to find those of 40,000 documents.
+        options.UseNpgsql(new NpgsqlConnectionStringBuilder(url) { Options = "-c jit=off -c random_page_cost=1.1" }.ConnectionString).UseSnakeCaseNamingConvention();
 
     public static DbContextOptionsBuilder<T> UseTraceCase<T>(this DbContextOptionsBuilder<T> options, string url)
         where T : DbContext

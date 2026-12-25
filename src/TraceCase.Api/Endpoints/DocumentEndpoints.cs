@@ -137,7 +137,7 @@ static class DocumentEndpoints
         app.MapGet("/api/documents/{id:guid}/events", async (Guid id, TraceDb db, AccessPolicy access, HttpContext http) =>
         {
             var document = await access.Demand(http.PersonId(), id, DocAction.Share);
-            var versions = access.Versions(http.PersonId(), document, (await access.RoleOn(http.PersonId(), id))!.Value);
+            var versions = await access.Versions(http.PersonId(), document, (await access.RoleOn(http.PersonId(), id))!.Value);
             return await Events(db, db.AuditEvents.Where(e => e.DocumentId == id && (e.VersionId == null || versions.Any(v => v.Id == e.VersionId))), 200);
         });
         app.MapGet("/api/audit", async (TraceDb db, DateTimeOffset? from, DateTimeOffset? to, Guid? actor, string? cursor) =>
@@ -161,7 +161,7 @@ static class DocumentEndpoints
     static async Task<Page<DocumentItem>> List(TraceDb db, AccessPolicy access, HttpContext http, Guid? spaceId, Guid? folderId, string? q, string? cursor, ListScope scope = ListScope.All)
     {
         var me = http.PersonId();
-        var documents = scope == ListScope.Trash ? access.Restorable(me) : access.Visible(me);
+        var documents = await (scope == ListScope.Trash ? access.Restorable(me) : access.Visible(me));
         if (scope == ListScope.Shared)
         {
             var held = access.Held(me);
@@ -200,7 +200,7 @@ static class DocumentEndpoints
         // Before the versions: work that ends in between must show up as one or the other, never as neither.
         var work = role >= SpaceRole.Editor ? await editing.Current(me, id) : null;
         var cases = (role >= SpaceRole.Editor ? db.Approvals : access.Cases(me)).Where(a => a.DocumentId == id && a.Kind == ApprovalKind.Publish);
-        var versions = await access.Versions(me, d, role).OrderByDescending(v => v.Number)
+        var versions = await (await access.Versions(me, d, role)).OrderByDescending(v => v.Number)
             .Select(v => new VersionView(v.Id, v.Number, v.Size, v.Sha256, v.Level, v.Safety, v.Reason, v.ReviewNote,
                 v.PreviewPages > 0 ? PreviewState.Ready
                     : db.Jobs.Any(j => j.VersionId == v.Id && j.Kind == JobKind.Preview && (j.State == JobState.Waiting || j.State == JobState.Running)) ? PreviewState.Rendering
@@ -215,7 +215,7 @@ static class DocumentEndpoints
         var rule = role >= SpaceRole.Editor ? await db.DocumentTypes.AsNoTracking().SingleOrDefaultAsync(t => t.Id == d.TypeId) : null;
         var all = role >= SpaceRole.Editor ? await db.Versions.AsNoTracking().Where(v => v.DocumentId == id).ToListAsync() : [];
         var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
-        var opens = await access.Shown(me).Where(s => s.DocumentId == id).Select(s => (Guid?)s.VersionId).SingleOrDefaultAsync();
+        var opens = await (await access.Shown(me)).Where(s => s.DocumentId == id).Select(s => (Guid?)s.VersionId).SingleOrDefaultAsync();
         var current = versions.FirstOrDefault(v => v.Id == opens)?.Number ?? d.CurrentVersion;
         // A draft can be more sensitive than the document, which keeps the level of the version in force.
         var level = LevelRules.Highest(d.Level, versions.FirstOrDefault(v => v.Number == current)?.Level);

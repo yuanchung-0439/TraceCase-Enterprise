@@ -55,7 +55,7 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
         var taken = await db.Documents.Where(d => d.SpaceId == spaceId && d.FolderId == folderId && d.DeletedAt == null && d.Name.ToLower() == name.ToLower())
             .Select(d => (Guid?)d.Id).SingleOrDefaultAsync();
         if (taken is not { } existing) return null;
-        var visible = await access.Visible(actor).AnyAsync(d => d.Id == existing);
+        var visible = await (await access.Visible(actor)).AnyAsync(d => d.Id == existing);
         if (!visible && await Dead().AnyAsync(d => d.Id == existing)) return null;
         throw new Fault("name_exists", "這個位置已有同名文件。可以上傳為新版本，或改用其他檔名。")
         { Data = { ["documentId"] = visible ? existing : null } };

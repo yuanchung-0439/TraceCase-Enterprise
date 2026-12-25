@@ -328,17 +328,17 @@ public sealed class EditingService(TraceDb db, AccessPolicy access, CheckOutServ
     /// <summary>What this person has begun and may still finish, the most urgent first.</summary>
     public async Task<IReadOnlyList<WorkView>> Working(Guid me)
     {
-        var (now, since) = (calendar.Now, calendar.Now - EditSeat.Present);
+        var (now, since, visible) = (calendar.Now, calendar.Now - EditSeat.Present, await access.Visible(me));
         var sessions = await db.EditSessions.AsNoTracking().Where(s =>
                 s.State == EditState.Held && db.EditSeats.Any(x => x.SessionId == s.Id && x.PersonId == me && x.Changed)
                 || s.State == EditState.Open && db.EditSeats.Any(x => x.SessionId == s.Id && x.PersonId == me && !x.Left && x.SeenAt > since))
-            .Join(access.Visible(me), s => s.DocumentId, d => d.Id, (s, d) => new
+            .Join(visible, s => s.DocumentId, d => d.Id, (s, d) => new
             {
                 s.State, s.HeldUntil, d.Id, d.Name,
                 With = db.People.Where(p => p.Id != me && db.EditSeats.Any(x => x.SessionId == s.Id && x.PersonId == p.Id && !x.Left && x.SeenAt > since)).OrderBy(p => p.Name).Select(p => p.Name).ToList(),
             }).ToListAsync();
         var held = await db.CheckOuts.AsNoTracking().Where(c => c.PersonId == me && c.Until > now)
-            .Join(access.Visible(me), c => c.DocumentId, d => d.Id, (c, d) => new { d.Id, d.Name, c.Until }).ToListAsync();
+            .Join(visible, c => c.DocumentId, d => d.Id, (c, d) => new { d.Id, d.Name, c.Until }).ToListAsync();
         List<WorkView> all =
         [
             .. sessions.Select(s => s.State == EditState.Held ? new WorkView(s.Id, s.Name, WorkKind.Held, s.HeldUntil, []) : new WorkView(s.Id, s.Name, WorkKind.Editing, null, s.With)),

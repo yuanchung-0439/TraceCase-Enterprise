@@ -58,9 +58,9 @@ public sealed class ImportCheck(TraceDb db, ObjectStore objects, AccessPolicy ac
         foreach (var person in people.Where(p => p.Active))
         {
             // Deleted documents count too: whoever could put one back could read it then.
-            var now = (await access.Visible(person.Id).Where(d => ids.Contains(d.Id)).Select(d => d.Id).ToListAsync(stop)).ToHashSet();
+            var now = (await (await access.Visible(person.Id)).Where(d => ids.Contains(d.Id)).Select(d => d.Id).ToListAsync(stop)).ToHashSet();
             wider.AddRange(now.Where(d => !before[d].Contains(person.Id)).Select(d => new Reader(person.Login, olds[d].Name, olds[d].Id)));
-            wider.AddRange((await access.Restorable(person.Id).Where(d => ids.Contains(d.Id)).Select(d => d.Id).ToListAsync(stop)).Where(d => !before[d].Contains(person.Id))
+            wider.AddRange((await (await access.Restorable(person.Id)).Where(d => ids.Contains(d.Id)).Select(d => d.Id).ToListAsync(stop)).Where(d => !before[d].Contains(person.Id))
                 .Select(d => new Reader(person.Login, olds[d].Name, olds[d].Id)));
             lost.AddRange(before.Where(d => !olds[d.Key].Trashed && d.Value.Contains(person.Id) && !now.Contains(d.Key)).Select(d => new Reader(person.Login, olds[d.Key].Name, olds[d.Key].Id)));
         }

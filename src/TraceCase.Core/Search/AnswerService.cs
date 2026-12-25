@@ -50,7 +50,7 @@ public sealed partial class AnswerService(TraceDb db, AccessPolicy access, Model
     {
         var terms = own.Union(more).ToArray();
         var enough = more.Length > 0 ? 1 : Enough(own);
-        var open = await access.Shown(me).Where(s => documentId == null || s.DocumentId == documentId).Select(s => s.VersionId).ToArrayAsync(stop);
+        var open = await (await access.Shown(me)).Where(s => documentId == null || s.DocumentId == documentId).Select(s => s.VersionId).ToArrayAsync(stop);
         var pages = await SearchService.Readable(db, open)
             .Where(p => p.Terms.Any(t => terms.Contains(t)))
             .Select(p => new { p.VersionId, p.Page, p.Text, Score = p.Terms.Count(t => terms.Contains(t)) })
@@ -63,7 +63,7 @@ public sealed partial class AnswerService(TraceDb db, AccessPolicy access, Model
     async Task<List<Source>> Open(Guid me, Guid[] versions, CancellationToken stop)
     {
         if (versions.Length == 0) return [];
-        var open = await access.Shown(me).Where(s => versions.Contains(s.VersionId)).Select(s => s.VersionId).ToArrayAsync(stop);
+        var open = await (await access.Shown(me)).Where(s => versions.Contains(s.VersionId)).Select(s => s.VersionId).ToArrayAsync(stop);
         return await SearchService.Readable(db, open)
             .Join(db.Versions, p => p.VersionId, v => v.Id, (p, v) => new Source(p.VersionId, p.Page, p.Text, v.DocumentId, v.Document.Name, v.Number)).ToListAsync(stop);
     }

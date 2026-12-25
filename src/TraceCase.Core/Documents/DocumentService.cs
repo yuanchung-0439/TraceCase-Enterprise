@@ -81,7 +81,7 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlAsync($"select 1 from documents where id = {id} for update");
-        var document = await access.Restorable(actor).SingleOrDefaultAsync(d => d.Id == id) ?? throw AccessPolicy.Missing();
+        var document = await (await access.Restorable(actor)).SingleOrDefaultAsync(d => d.Id == id) ?? throw AccessPolicy.Missing();
         await DestroyOutcome.DemandStaying(db, id);
         await CheckName(document, document.Name, document.FolderId);
         document.DeletedAt = null;
