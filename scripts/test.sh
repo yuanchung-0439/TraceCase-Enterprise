@@ -13,23 +13,11 @@ run() {
   ( "$@" >"$logs/$name" 2>&1; echo $? >"$logs/$name.exit" ) &
 }
 
-# Five groups with similar run time. Any test file not named here joins the last group.
-one="test_cloud test_studio"
-two="test_drive test_preview test_governance"
-three="test_operations test_platform test_extension test_catalog"
-four="test_engine test_signing"
-five=""
+run dotnet dotnet test --solution TraceCase.slnx
 for file in tests/test_*.py; do
   module=$(basename "$file" .py)
-  case " $one $two $three $four " in *" $module "*) ;; *) five="$five $module" ;; esac
+  run "$module" "$PY" -m unittest "$module"
 done
-
-run dotnet dotnet test --solution TraceCase.slnx
-run python-1 "$PY" -m unittest $one
-run python-2 "$PY" -m unittest $two
-run python-3 "$PY" -m unittest $three
-run python-4 "$PY" -m unittest $four
-run python-5 "$PY" -m unittest $five
 run node npm test
 run types npx tsc -p client
 wait

@@ -52,10 +52,6 @@ def service(path, payload=None):
         raise Rejected("本機安全檢測服務無法使用", 503) from None
 
 
-def capabilities():
-    return service("/ready") if os.getenv("TRACECASE_GUARD_SOCKET") else {}
-
-
 @lru_cache(maxsize=16)
 def keywords(terms):
     matcher = ahocorasick.Automaton()

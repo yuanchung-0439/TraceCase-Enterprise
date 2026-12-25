@@ -206,6 +206,90 @@ class Assess(unittest.TestCase):
             self.assertRaises(Unavailable, scan, "a.rtf", b"{\\rtf1 hello}")
 
 
+class Identifiers(unittest.TestCase):
+    def test_only_numbers_with_a_right_check_digit_count(self):
+        for text, fields in [
+            ("card 4111 1111 1111 1111", {"信用卡": 1}),
+            ("card 4111 1111 1111 1112", {}),
+            ("統一編號 04595257", {"統一編號": 1}),
+            ("統一編號 04595258", {}),
+        ]:
+            found = scan("memo.txt", text.encode())
+            self.assertEqual(
+                {k: v for k, v in found["fields"].items() if k in ("信用卡", "統一編號")},
+                fields,
+                text,
+            )
+
+    def test_old_office_files_with_active_parts_are_refused(self):
+        ole = bytes.fromhex("d0cf11e0a1b11ae1")
+        for ext, body in [
+            ("rtf", b"{\\rtf1 {\\object x}}"),
+            ("doc", ole + "Macros".encode("utf-16le")),
+            ("xls", b"not an old workbook"),
+        ]:
+            with self.assertRaises(ValueError, msg=ext):
+                fileguard.identify(body, ext)
+        fileguard.identify(b"{\\rtf1 hello}", "rtf")
+        fileguard.identify(ole + bytes(512), "doc")
+
+
+class Detectors(unittest.TestCase):
+    """The optional service in guard/, reached over a private socket."""
+
+    def setUp(self):
+        for item in (
+            patch.dict(os.environ, TRACECASE_GUARD_SOCKET="/nonexistent/guard.sock"),
+            patch("engine.dlp.service", side_effect=lambda *a: self.reply),
+        ):
+            self.service = item.start()
+            self.addCleanup(item.stop)
+        self.reply = self.say(zh=0.1)
+
+    def say(self, spans=(), block=False, reviewed=True, **scores):
+        return dict(spans=list(spans), scores=scores, block=block, reviewed=reviewed)
+
+    def test_it_never_gets_what_the_rules_already_masked(self):
+        self.reply = self.say([(0, 4, "PERSON")], zh=0.1)
+        found = scan("memo.txt", b"Mary wrote to sample@example.org")
+        self.assertNotIn("@", self.service.call_args.args[1]["masked"])
+        self.assertEqual((found["verdict"], found["fields"]["PERSON"]), ("ok", 1))
+
+    def test_two_detectors_have_to_agree(self):
+        for scores, verdict in [
+            (dict(zh=0.95, deberta=0.5), "blocked"),
+            (dict(zh=0.95, deberta=0.1), "ok"),
+            (dict(zh=0.95), "blocked"),
+        ]:
+            self.reply = self.say(**scores)
+            self.assertEqual(scan("memo.txt", b"Meeting")["verdict"], verdict, scores)
+
+    def test_a_missing_or_broken_answer_is_an_outage(self):
+        for reply in (
+            {"block": False},
+            self.say(zh=2),
+            self.say(other=0.5),
+            self.say([(0, 999, "PERSON")], zh=0.1),
+            self.say(zh=0.95, deberta=0.1, reviewed=False),
+        ):
+            self.reply = reply
+            with self.assertRaises(Unavailable, msg=reply):
+                scan("memo.txt", b"Meeting")
+
+    def test_a_picture_only_the_models_doubt_may_be_shown_but_not_searched(self):
+        self.reply = self.say(zh=0.98, deberta=0.95, block=True, reviewed=False)
+        with patch("engine.media.display_review", return_value=False) as judge:
+            self.assertEqual(
+                scan("a.png", picture("Annual meeting"))["verdict"], "blocked"
+            )
+            judge.return_value = True
+            found = scan("a.png", picture("Annual meeting"))
+            self.assertEqual((found["verdict"], found["displayOnly"]), ("ok", True))
+            judge.reset_mock()
+            self.assertEqual(scan("memo.txt", b"Meeting")["verdict"], "blocked")
+            judge.assert_not_called()
+
+
 class Preview(unittest.TestCase):
     def pages(self, name, body, level=None):
         result = scan(name, body)

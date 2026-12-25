@@ -47,7 +47,7 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
     });
     const page = await context.newPage();
     pages.push(page);
-    // Eight journeys share one small machine, and the editor alone may need more than half a minute to open there.
+    // The first files after the editing service starts take 10 s longer to open, and more on a busy machine.
     page.setDefaultTimeout(90_000);
     page.on("pageerror", (e) => errors.push(`${person.name}: ${e}`));
     page.on("console", (m) => {

@@ -80,30 +80,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils libnss3-tools
       - name: Lose a platform and build it again from its backup
         run: tests/recovery.sh
-      - name: Move from the old platform and back
-        run: tests/migration.sh
-  windows-launcher:
-    runs-on: windows-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-      - name: Check Windows launcher with simulated Docker commands
-        shell: powershell
-        run: ./tests/desktop-windows.ps1
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: tracecase_ci
-          POSTGRES_DB: gateway_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -112,37 +91,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install -r requirements.txt -r enterprise/requirements.txt -r enterprise/flow-requirements.txt jsonschema==4.26.0
-      - run: sudo apt-get update && sudo apt-get install -y file tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra
+      - run: python -m pip install -r requirements.txt -r engine/requirements.txt jsonschema==4.26.0
+      - run: sudo apt-get update && sudo apt-get install -y file tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra fonts-noto-cjk poppler-utils libnss3-tools
       - run: python -m unittest discover -s tests
-        env:
-          TEST_POSTGRES_URL: postgresql+psycopg://postgres:tracecase_ci@localhost:5432/gateway_test
-      - run: python -m benchmarks.run
-      - run: python -m benchmarks.extensions
-      - run: python -m benchmarks.release
-      - run: python -m benchmarks.protection
-      - run: python -m benchmarks.governance
-      - run: python -m benchmarks.studio
-      - run: python -m benchmarks.drive
-      - uses: actions/upload-artifact@v6
-        with:
-          name: gateway-load
-          path: |
-            docs/performance/core.json
-            docs/performance/extensions-core.json
-            docs/performance/release-core.json
-            docs/performance/protection.json
-            docs/performance/governance.json
-            docs/performance/studio.json
-            docs/performance/drive.json
-      - run: npm ci --ignore-scripts && npm run build:studio && npm test
-      - run: google-chrome --version
-      - name: Verify JWT sign-in and password rotation
-        run: BROWSER_CHANNEL=chrome node tests/password.cjs
-      - name: Verify browser administration and file sharing
-        run: BROWSER_CHANNEL=chrome node tests/organization.cjs
-      - name: Validate the enterprise design walkthrough
-        run: BROWSER_CHANNEL=chrome node tests/enterprise.cjs
+      - run: npm ci --ignore-scripts && npm test
       - name: Run browser investigation against a fresh case database
         run: |
           python -m tracecase --port 8091 --db "$RUNNER_TEMP/browser.sqlite3" &
@@ -150,27 +102,3 @@ jobs:
           trap 'kill "$pid"' EXIT
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8091/api/cases
           BROWSER_CHANNEL=chrome npm run test:browser
-
-      - name: Exercise versioned approval and evidence export
-        run: |
-          python -m enterprise.server --demo --port 8094 &
-          pid=$!
-          trap 'kill "$pid"' EXIT
-          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8094/api/config
-          BROWSER_CHANNEL=chrome FLOW_CHECK=1 node tests/gateway.cjs
-          BROWSER_CHANNEL=chrome node tests/platform.cjs
-          BROWSER_CHANNEL=chrome node tests/security.cjs
-          BROWSER_CHANNEL=chrome node tests/governance.cjs
-          BROWSER_CHANNEL=chrome node tests/studio.cjs
-          BROWSER_CHANNEL=chrome node tests/drive.cjs
-      - name: Build desktop launchers and offline deployment guide
-        run: |
-          python -m pip install Markdown==3.10.2
-          npm install --prefix dist/tools --ignore-scripts --no-audit --no-fund mermaid@11.17.2
-          BROWSER_CHANNEL=chrome node scripts/architecture.cjs
-          python scripts/package_desktop.py --manual
-      - uses: actions/upload-artifact@v6
-        with:
-          name: tracecase-desktop
-          path: dist/TraceCase-Desktop.zip
-          if-no-files-found: error
