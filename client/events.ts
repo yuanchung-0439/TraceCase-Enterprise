@@ -61,6 +61,8 @@ const ACTIONS: Record<string, string> = {
   "hold.place": "建立法務保留",
   "hold.release": "解除保留",
   "person.certificate": "登記個人憑證",
+  "person.propose": "申請變更帳號",
+  "person.decide": "決定帳號變更",
   "person.handover": "安排接手人",
   "policy.decide": "決定分級規則",
   "policy.propose": "提出修改分級規則",

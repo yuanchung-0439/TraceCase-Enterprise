@@ -27,12 +27,15 @@ if (shots) mkdirSync(shots, { recursive: true });
     const hire = (...about) => join(origin, root, people, ...about);
     const { fin, hr, ga } = people;
     await Promise.all([fin, hr, ga].map((p) => enter(origin, p)));
-    const [writer, second, leaver, busy, guard, other] = await Promise.all([
+    // The first with duties. The next one waits for this one to agree.
+    const guard = await hire("guard", "吳建宏", ga.space, [
+      ...["Audit", "Security", "Records"],
+    ]);
+    const [writer, second, leaver, busy, other] = await Promise.all([
       hire("writer", "周雅婷", fin.space),
       hire("second", "林佩君", fin.space),
       hire("leaver", "許文彥", fin.space),
       hire("busy", "王志豪", fin.space),
-      hire("guard", "吳建宏", ga.space, ["Audit", "Security", "Records"]),
       hire("other", "劉芳瑜", ga.space, ["Audit", "Security"]),
     ]);
     for (const person of [writer, second, leaver, busy])
@@ -148,6 +151,44 @@ if (shots) mkdirSync(shots, { recursive: true });
       page.screenshot({ path: `${shots}/g${name}.png`, fullPage: true });
     const button = (at, name) => at.getByRole("button", { name, exact: true });
     const link = (at, name) => at.getByRole("link", { name, exact: true });
+
+    // 0. An administrator cannot give a duty alone.
+    const mine = async () => (await other.call("GET", "/api/me")).duties;
+    assert.deepEqual(await mine(), []);
+    const approver = await visit(guard);
+    await button(approver, /^通知/).click();
+    await approver.getByText(/職責或登入方式變更等待核准/).click();
+    const asked = approver.getByRole("region", { name: /^劉芳瑜.*的變更$/ });
+    await asked.getByText("資安、稽核").waitFor();
+    await shot(approver, "00-account");
+    await button(asked, "核准並立即生效").click();
+    const sure = approver.getByRole("dialog");
+    await sure.getByLabel("說明").fill("已向本人確認");
+    await button(sure, "核准並立即生效").click();
+    await asked.waitFor({ state: "detached" });
+    await approver.getByRole("cell", { name: /核准.*已向本人確認/ }).waitFor();
+    assert.deepEqual(await mine(), ["Security", "Audit"]);
+    // The page of whoever asks.
+    const chief = await visit({ ...admin, name: "admin" });
+    await chief.goto("/admin/people");
+    await chief.getByRole("searchbox", { name: "找人員" }).fill(second.login);
+    await chief.getByRole("searchbox", { name: "找人員" }).press("Enter");
+    await button(chief, `編輯 ${second.name}`).click();
+    const form0 = chief.getByRole("dialog");
+    await form0.getByLabel(/^稽核/).check();
+    await button(form0, "儲存帳號").click();
+    await form0.getByText(/等另一位人員核准後才生效/).waitFor();
+    assert.equal(await form0.getByLabel(/^稽核/).isChecked(), false);
+    await shot(chief, "00-asked");
+    await link(form0, "查看帳號核准").click();
+    const own = chief.getByRole("region", { name: /^林佩君.*的變更$/ });
+    await button(own, "退回").waitFor();
+    assert.equal(await button(own, "核准並立即生效").count(), 0);
+    await button(own, "退回").click();
+    await chief.getByRole("dialog").getByLabel("說明").fill("選錯人");
+    await button(chief.getByRole("dialog"), "退回").click();
+    await own.waitFor({ state: "detached" });
+    console.log("0 a duty given by two people");
     const row = (page, name) => page.getByRole("row").filter({ hasText: name });
     const heading = (page, name) =>
       page.getByRole("heading", { level: 1, name });
@@ -365,7 +406,10 @@ if (shots) mkdirSync(shots, { recursive: true });
       await heading(page, "資安").waitFor();
       await shot(page, "13-cases");
       await row(page, busy.name).getByRole("link").click();
-      await heading(page, new RegExp(`${busy.name}.*短時間大量取得文件`)).waitFor();
+      await heading(
+        page,
+        new RegExp(`${busy.name}.*短時間大量取得文件`),
+      ).waitFor();
       await page.getByText(/60 份/).waitFor();
       await button(page, "接手處理").click();
       await page.getByLabel("處理紀錄").fill("整理搬遷資料，主管已確認。");

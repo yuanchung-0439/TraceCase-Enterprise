@@ -383,7 +383,7 @@ exports.enter = async (origin, person) => {
   return person;
 };
 
-/** One more person in a department made by seed. */
+/** One more person in a department made by seed. Duties wait when somebody could already agree to them. */
 exports.join = async (origin, root, people, login, name, space, duties) => {
   const run = people.fin.space.split(" ")[1];
   const person = { login: `${login}-${run}`, name: `${name} ${run}` };

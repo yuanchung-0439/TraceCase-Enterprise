@@ -69,6 +69,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<SecurityCase> SecurityCases => Set<SecurityCase>();
     public DbSet<CaseNote> CaseNotes => Set<CaseNote>();
     public DbSet<LevelPolicy> LevelPolicies => Set<LevelPolicy>();
+    public DbSet<AccountChange> AccountChanges => Set<AccountChange>();
     public DbSet<Handover> Handovers => Set<Handover>();
     public DbSet<DestructionCertificate> DestructionCertificates => Set<DestructionCertificate>();
 
@@ -88,6 +89,11 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasIndex(x => x.Login).IsUnique();
             e.HasIndex(x => new { x.Issuer, x.Subject }).IsUnique();
             e.HasMany(x => x.Positions).WithOne().HasForeignKey(x => x.PersonId);
+        });
+        model.Entity<AccountChange>(e =>
+        {
+            e.HasIndex(x => x.PersonId).IsUnique().HasFilter($"state = {(int)AccountChangeState.Waiting}");
+            e.HasOne(x => x.Person).WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<Department>(e =>
         {
