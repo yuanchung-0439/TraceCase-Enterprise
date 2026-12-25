@@ -257,7 +257,8 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
     await see(mine, "你已簽出這份文件，");
     await shot(mine, "3-mine");
     await visit(theirs, id);
-    await see(theirs, new RegExp(`^${writer.name}已簽出這份文件，最晚今天`));
+    const lock = `^${writer.name}已簽出這份文件，最晚(今天|明天)`; // In 8 hours.
+    await see(theirs, new RegExp(lock));
     assert.ok(await button(theirs, "線上編輯").isDisabled());
     assert.equal(await theirs.getByLabel("上傳新版").count(), 0);
     await shot(theirs, "3-theirs");

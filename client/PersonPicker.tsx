@@ -30,7 +30,8 @@ export function PersonPicker({
   const query = value ? "" : typed.trim();
   useEffect(() => {
     setAt(-1);
-    if (!query) return setOptions([]);
+    setOptions([]); // Enter must not take somebody found by what was typed before.
+    if (!query) return;
     let live = true;
     const timer = setTimeout(async () => {
       const found = await request<S<"DirectoryView">>("GET", `/api/directory?q=${encodeURIComponent(query)}`).catch(() => null);

@@ -413,7 +413,14 @@ if (shots) mkdirSync(shots, { recursive: true });
       await keys.keyboard.press("ArrowRight");
       await keys.keyboard.press("ArrowRight"); // Past the discussion.
       await focus(keys, "分享給");
+      // Enter never takes somebody found by what was typed before.
+      await keys.keyboard.type(people.ga.name.split(" ")[1]);
+      await keys.getByRole("option", { name: people.hr.name }).waitFor();
+      await keys.keyboard.press("ControlOrMeta+a");
       await keys.keyboard.type(people.ga.name);
+      await keys.keyboard.press("Enter");
+      const sought = await keys.getByLabel("分享給").inputValue();
+      assert.equal(sought, people.ga.name);
       await keys.getByRole("option", { name: people.ga.name }).waitFor();
       await keys.keyboard.press("ArrowDown");
       await keys.keyboard.press("Enter");

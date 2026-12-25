@@ -62,4 +62,4 @@ deploy/up.sh run --rm migrate admin create admin
 scripts/test.sh
 ```
 
-瀏覽器流程與停機測試分別是 `tests/*.cjs` 和 `tests/failover.sh`，每次推送時會在 GitHub 上執行。
+瀏覽器流程與停機測試分別是 `tests/*.cjs` 和 `tests/failover.sh`，PR 更新和合併到 main 時會在 GitHub 上執行。
