@@ -5,7 +5,7 @@ import { DueReviews, Leavers } from "../Governance";
 import { announce, useChanges } from "../live";
 import { inOrder, NewProject } from "../Side";
 import { isLate } from "../Trail";
-import { Dialog, dueOn, Field, FileButton, FileMark, Icon, isOverdue, LevelMark, Link, Loading, navigate, Problem, Rings, SafetyMark, SPACES, longToday, useAction, useData, when } from "../ui";
+import { Dialog, dueOn, elsewhere, Field, FileButton, FileMark, Icon, isOverdue, LevelMark, Link, Loading, navigate, Problem, Rings, SafetyMark, SPACES, longToday, useAction, useData, when } from "../ui";
 import { add, useUploadProgress } from "../uploads";
 
 type Doc = S<"DocumentItem">;
@@ -37,6 +37,7 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
   const files = blocked.length + reviews + held;
   const parts = [cases.length && `${cases.length} 件簽核`, given.length && `${given.length} 件交辦`, files && `${files} 份文件`, reviewing.length && `${reviewing.length} 份複審`, leavers.data?.length && `${leavers.data.length} 件交接`].filter(Boolean);
   const todo = parts.length > 1 ? `${parts.slice(0, -1).join("、")}和 ${parts.at(-1)}` : parts[0];
+  const away = elsewhere();
   const waits = cases.length + reviews + blocked.length > 0;
   return (
     <main className="home">
@@ -48,6 +49,7 @@ export function Home({ me, waiting = [], spaces, reloadSpaces }: { me: S<"MeView
           </h1>
           <p>
             {longToday()}
+            {away && `（${away}）`}
             {todo && `，有 ${todo}等你處理`}
           </p>
         </div>

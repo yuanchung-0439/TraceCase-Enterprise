@@ -329,7 +329,9 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
     await button(one, "交辦").click();
     await one.getByLabel("交辦給").fill(writer.login);
     await one.getByRole("option", { name: writer.name }).click();
-    const today = new Date().toLocaleDateString("sv");
+    const today = new Date().toLocaleDateString("sv", {
+      timeZone: "Asia/Taipei",
+    });
     await one.getByLabel("期限（可不填）").fill(today);
     await shot(one, "6-task");
     await button(one, "交辦並送出").click();

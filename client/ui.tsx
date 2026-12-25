@@ -387,17 +387,30 @@ export const ROLES: Record<S<"SpaceRole">, string> = {
   Manager: "管理",
 };
 
-const clock = new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const date = new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric" });
-const fullDate = new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "long", day: "numeric" });
-export const longToday = (now = new Date()) => date.format(now);
-/** yyyy-mm-dd in local time, as date fields use it. */
-export const today = (later = 0, now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + later).toLocaleDateString("sv");
+// Days and clocks are the organization's, as on the server, wherever the browser is.
+const inZone = (timeZone?: string) => ({
+  clock: new Intl.DateTimeFormat("zh-TW", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+  /** 2026-12-26 08:00:00 */
+  full: new Intl.DateTimeFormat("sv", { timeZone, dateStyle: "short", timeStyle: "medium" }),
+  name: new Intl.DateTimeFormat("zh-TW", { timeZone, timeZoneName: "long" }),
+});
+let here = inZone();
+/** From the server, before anything else is shown. */
+export const keepTime = (timeZone?: string) => void (here = inZone(timeZone));
+/** Whose time the pages show, if this computer shows another. */
+export const elsewhere = (now = new Date()) =>
+  inZone().full.format(now) === here.full.format(now) ? undefined : here.name.formatToParts(now).find((p) => p.type === "timeZoneName")!.value;
+
+// A day has no time zone. UTC only counts it.
+const date = new Intl.DateTimeFormat("zh-TW", { timeZone: "UTC", month: "long", day: "numeric" });
+const fullDate = new Intl.DateTimeFormat("zh-TW", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
+const plus = (day: string, days: number) => new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+const dayOf = (at: Date) => here.full.format(at).slice(0, 10);
+export const longToday = (now = new Date()) => date.format(new Date(dayOf(now)));
+/** yyyy-mm-dd, as date fields use it. */
+export const today = (later = 0, now = new Date()) => plus(dayOf(now), later);
 /** A day without a clock, such as 2027-01-04. */
-export function day(at: string, now = new Date()) {
-  const then = new Date(`${at}T00:00:00`);
-  return (then.getFullYear() === now.getFullYear() ? date : fullDate).format(then);
-}
+export const day = (at: string, now = new Date()) => (at.slice(0, 4) === dayOf(now).slice(0, 4) ? date : fullDate).format(new Date(at));
 /** When something given to a person is due. */
 export function dueOn(at: string | null, now = new Date()) {
   if (!at) return "沒有期限";
@@ -408,10 +421,10 @@ export const isOverdue = (at: string | null) => !!at && at < today();
 /** Yesterday, today and tomorrow by name, other days by date. Brief leaves out the clock on those. */
 export function when(at: string, brief = false, now = new Date()) {
   const then = new Date(at);
-  const is = (daysAgo: number) => then.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).toDateString();
-  const near = is(0) ? "今天" : is(1) ? "昨天" : is(-1) ? "明天" : undefined;
-  const day = near ?? (then.getFullYear() === now.getFullYear() ? date : fullDate).format(then);
-  return brief && !near ? day : `${day} ${clock.format(then)}`;
+  const on = dayOf(then);
+  const near = on === today(0, now) ? "今天" : on === today(-1, now) ? "昨天" : on === today(1, now) ? "明天" : undefined;
+  const said = near ?? day(on, now);
+  return brief && !near ? said : `${said} ${here.clock.format(then)}`;
 }
 export const size = (bytes: number) => {
   let n = bytes;
@@ -420,8 +433,15 @@ export const size = (bytes: number) => {
   return `${unit === "B" ? n : n.toFixed(1)} ${unit}`;
 };
 
-/** The end of the chosen day, where the person is. */
-export const endOfDay = (day: string) => (day ? new Date(`${day}T23:59:59`).toISOString() : null);
+/** The moment a day begins. The second round is for days on which the clocks change. */
+export function startOf(day: string, later = 0) {
+  const wanted = Date.parse(plus(day, later));
+  let at = wanted;
+  for (let i = 0; i < 2; i++) at += wanted - Date.parse(here.full.format(at).replace(" ", "T") + "Z");
+  return new Date(at).toISOString();
+}
+/** The last second of the chosen day. */
+export const endOfDay = (day: string) => (day ? new Date(Date.parse(startOf(day, 1)) - 1000).toISOString() : null);
 
 /** Signed asks for the PDF with the company's signature instead of the uploaded file. */
 export async function download(versionId: string, purpose?: string, signed = false) {

@@ -182,6 +182,39 @@ test("times read the way people say them, without losing which day it was", () =
   assert.equal(say(at(2027, 0, 31, 23, 59), true), "2027年1月31日");
 });
 
+test("dates and clocks are the organization's, wherever the browser is", () => {
+  const before = process.env.TZ;
+  const now = new Date("2026-12-25T18:40:00Z"); // 02:40 on the 26th in Taipei.
+  try {
+    for (const zone of ["America/Los_Angeles", "UTC", "Pacific/Auckland"]) {
+      process.env.TZ = zone;
+      ui.keepTime("Asia/Taipei");
+      assert.equal(ui.today(0, now), "2026-12-26");
+      assert.equal(ui.today(7, now), "2027-01-02");
+      assert.equal(ui.longToday(now), "12月26日");
+      assert.equal(ui.dueOn("2026-12-26", now), "今天到期");
+      assert.equal(ui.dueOn("2026-12-27", now), "明天到期");
+      assert.equal(ui.dueOn("2026-12-31", now), "12月31日前");
+      assert.equal(ui.day("2027-01-04", now), "2027年1月4日");
+      assert.equal(ui.when("2026-12-25T15:59:00Z", false, now), "昨天 23:59");
+      assert.equal(ui.when("2026-12-25T16:00:00Z", false, now), "今天 00:00");
+      assert.equal(ui.startOf("2026-12-26"), "2026-12-25T16:00:00.000Z");
+      assert.equal(ui.endOfDay("2026-12-26"), "2026-12-26T15:59:59.000Z");
+      assert.equal(ui.elsewhere(now), "台北標準時間");
+    }
+    process.env.TZ = "Asia/Taipei";
+    assert.equal(ui.elsewhere(now), undefined);
+    // Clocks change on this day, so it lasts 23 hours.
+    ui.keepTime("America/New_York");
+    assert.equal(ui.startOf("2027-03-14"), "2027-03-14T05:00:00.000Z");
+    assert.equal(ui.endOfDay("2027-03-14"), "2027-03-15T03:59:59.000Z");
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+    ui.keepTime(undefined);
+  }
+});
+
 test("file marks name the format, whatever the case of the ending", () => {
   assert.deepEqual(ui.fileKind("差旅費.DOCX"), ["DOC", "text"]);
   assert.deepEqual(ui.fileKind("平面圖.png"), ["IMG", "drawing"]);

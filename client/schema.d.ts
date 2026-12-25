@@ -5024,6 +5024,7 @@ export interface components {
             external: boolean;
             email: null | string;
             mailMode: components["schemas"]["MailMode"];
+            timeZone: string;
         };
         NamedDepartment: {
             /** Format: uuid */

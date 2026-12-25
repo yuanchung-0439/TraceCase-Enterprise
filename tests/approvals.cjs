@@ -122,6 +122,7 @@ if (shots) mkdirSync(shots, { recursive: true });
       const context = await browser.newContext({
         baseURL: origin,
         locale: "zh-TW",
+        timezoneId: "America/Los_Angeles", // Everything still goes by the day in Taipei.
         viewport: { width: 1360, height: 900 },
         ...options,
       });
@@ -330,8 +331,10 @@ if (shots) mkdirSync(shots, { recursive: true });
       const away = await visit(fin);
       await away.getByRole("link", { name: "個人設定" }).click();
       await pick(away, "代理人", hr);
-      const today = new Date().toLocaleDateString("sv");
-      await away.getByLabel("從").fill(today);
+      const today = new Date().toLocaleDateString("sv", {
+        timeZone: "Asia/Taipei",
+      });
+      assert.equal(await away.getByLabel("從").inputValue(), today);
       await away.getByLabel("到", { exact: true }).fill(today);
       await button(away, "儲存代理人").click();
       await away.getByRole("listitem").filter({ hasText: hr.name }).waitFor();

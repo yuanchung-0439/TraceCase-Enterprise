@@ -16,7 +16,7 @@ import { Login, NewPassword } from "./pages/Login";
 import { Personal } from "./pages/Personal";
 import { AskPage, SearchPage } from "./pages/Search";
 import { type Folder, type Place, Side } from "./Side";
-import { address as addressOf, Dialog, Icon, isQuestion, Link, Loading, Modal, navigate, Rings, text, useAddress, useData } from "./ui";
+import { address as addressOf, Dialog, Icon, isQuestion, keepTime, Link, Loading, Modal, navigate, Rings, text, useAddress, useData } from "./ui";
 import { belongTo, isActive } from "./uploads";
 import { UploadTray } from "./UploadTray";
 
@@ -31,6 +31,7 @@ function App() {
   };
   if (ended || error?.code === "signed_out") return <Login onDone={enter} />;
   if (!me) return <Loading error={error} />;
+  keepTime(me.timeZone);
   if (me.passwordTemporary) return <NewPassword onDone={enter} />;
   return <Shell key={me.id} me={me} reloadMe={reload} />;
 }

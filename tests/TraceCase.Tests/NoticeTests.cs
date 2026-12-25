@@ -344,6 +344,7 @@ public class NoticeTests(Fixture fixture) : ApprovalTest(fixture)
         await Ok(boss.PutAsJsonAsync("/api/me/mail", new { mode = "Daily" }));
         var me = await Get(boss, "/api/me");
         Assert.Equal(("boss@company.test", "Daily"), (me.GetProperty("email").GetString(), me.GetProperty("mailMode").GetString()));
+        Assert.Equal("Asia/Taipei", me.GetProperty("timeZone").GetString());
         await Ok(Set(""));
         Assert.Equal(JsonValueKind.Null, (await Row()).GetProperty("email").ValueKind);
     }
