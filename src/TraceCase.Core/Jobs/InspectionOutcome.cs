@@ -37,7 +37,8 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
 
     public async Task Apply(Guid id, Guid lease, InspectResult result)
     {
-        if (result is not { Verdict: "ok" or "opaque" or "blocked", Antivirus: "off" or "clean" or "infected" }
+        if (result is not { Verdict: "ok" or "opaque" or "blocked", Antivirus: "off" or "clean" or "infected" or "large" }
+            || result is { Antivirus: "large", Verdict: "ok" }
             || result.Verdict == "blocked" != result.Reason is not null)
             throw new Fault("bad_result", "檢測結果的內容不一致。", 422);
         await using var tx = await db.Database.BeginTransactionAsync();

@@ -9,12 +9,13 @@ import subprocess
 import shutil
 
 
-def antivirus(body):
+def antivirus(body, large=False):
+    """A large file gets more time, and is "large" when clamd gave up on part of it."""
     path = os.getenv("TRACECASE_CLAMD_SOCKET")
     if not path:
         return "off"
     with socket.socket(socket.AF_UNIX) as conn:
-        conn.settimeout(12)
+        conn.settimeout(600 if large else 12)
         conn.connect(path)
         conn.sendall(b"zINSTREAM\0")
         chunks = (
@@ -33,6 +34,8 @@ def antivirus(body):
             data += piece
     if data == b"stream: OK\0":
         return "clean"
+    if large and data.startswith(b"stream: Heuristics.Limits.Exceeded"):
+        return "large"
     if data.startswith(b"stream: ") and data.endswith(b" FOUND\0"):
         return "infected"
     raise OSError("無法確認掃描結果")

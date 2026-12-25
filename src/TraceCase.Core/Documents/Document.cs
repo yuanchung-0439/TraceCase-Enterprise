@@ -70,7 +70,8 @@ public sealed class Version
     /// <summary>What the reviewer wrote, shown to the uploader.</summary>
     public string? ReviewNote { get; set; }
     public required Guid UploadedById { get; init; }
-    public Zone Zone => Safety == Safety.Available ? ObjectStore.ZoneOf(Level!.Value) : Zone.Q;
+    public Zone Zone => ZoneOf(Safety, Level);
+    public static Zone ZoneOf(Safety safety, Level? level) => safety == Safety.Available ? ObjectStore.ZoneOf(level!.Value) : Zone.Q;
     public string PageKey(int number) => $"previews/{Id:n}/{number}.json";
     public DateTimeOffset CreatedAt { get; init; }
 }

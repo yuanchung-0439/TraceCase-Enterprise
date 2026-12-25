@@ -117,6 +117,7 @@ services:
       # The owner may change the schema. The servers sign in as tracecase_app, which cannot.
       ConnectionStrings__Main: Host=postgres;GSS Encryption Mode=Disable;Database=tracecase;Username=tracecase_owner;Password=${OWNER_SECRET}
       Storage__CreateBuckets: "true"
+      Audit__LockDays: ${AUDIT_LOCK_DAYS:-2555}
     depends_on:
       postgres: {condition: service_healthy}
       objects: {condition: service_started}
@@ -140,6 +141,7 @@ services:
     <<: *core
     profiles: [backup]
     command: [backup, /backup, --every, "10"]
+    mem_limit: ${BACKUP_MEMORY:-2g}
     environment:
       <<: *settings
       ConnectionStrings__Main: Host=postgres;GSS Encryption Mode=Disable;Database=tracecase;Username=tracecase_owner;Password=${OWNER_SECRET}
@@ -244,13 +246,44 @@ services:
       TRACECASE_API: http://core:8081
       TRACECASE_ENGINE_TOKEN: ${ENGINE_SECRET}
       TRACECASE_PREVIEW_SOCKET: /run/preview/office.sock
+      TRACECASE_CLAMD_SOCKET: ${CLAMD_SOCKET:-}
     depends_on:
       preview: {condition: service_healthy}
     mem_limit: 2g
     pids_limit: 128
     tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777"]
-    volumes: [preview-socket:/run/preview:ro]
+    volumes: ["preview-socket:/run/preview:ro", "antivirus-socket:/run/clamav:ro"]
     networks: [inspection]
+  # Reads every new file before anything else does. Fetches new definitions by itself, four times a day.
+  antivirus:
+    restart: unless-stopped
+    profiles: [antivirus]
+    image: clamav/clamav:stable
+    platform: linux/amd64 # This image has no other.
+    environment: {FRESHCLAM_CHECKS: "4"}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        chown clamav:clamav /run/clamav
+        sed -i -E '/^(TCPSocket|TCPAddr|LocalSocket|LocalSocketMode|StreamMaxLength|MaxFileSize|MaxScanSize|AlertExceedsMax) /d' /etc/clamav/clamd.conf
+        cat >>/etc/clamav/clamd.conf <<'CONF'
+        LocalSocket /run/clamav/clamd.sock
+        LocalSocketMode 666
+        StreamMaxLength 1024M
+        MaxFileSize 512M
+        MaxScanSize 1024M
+        AlertExceedsMax yes
+        CONF
+        exec /init
+    volumes: [antivirus-definitions:/var/lib/clamav, antivirus-socket:/run/clamav]
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping=1"]
+      interval: 10s
+      timeout: 8s
+      start_period: 180s
+      retries: 4
+    networks: [updates]
   preview:
     <<: *locked
     image: tracecase-platform-preview:local
@@ -278,7 +311,10 @@ networks:
   data: {internal: true}
   inspection: {internal: true}
   editing: {internal: true}
+  updates:
 volumes:
+  antivirus-definitions:
+  antivirus-socket:
   database:
   objects:
   backup:

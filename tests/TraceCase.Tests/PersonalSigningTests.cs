@@ -13,6 +13,7 @@ using TraceCase.Core.Documents;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
 using TraceCase.Core.Signing;
+using TraceCase.Core.Storage;
 
 namespace TraceCase.Tests;
 
@@ -181,6 +182,25 @@ public class PersonalSigningTests(Fixture fixture) : SigningTest(fixture)
         await SendSigned("clerk", id);
         await Report("clerk");
         Assert.Equal((ApprovalState.Done, 1, Stage.Effective), await Now(id));
+    }
+
+    [Fact]
+    public async Task The_files_of_an_open_case_are_checked_against_the_backup()
+    {
+        async Task<IReadOnlyList<string>> Missing()
+        {
+            await using var scope = Main.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<Backup>().Check();
+        }
+        var (id, _, version) = await Waiting("clerk");
+        await SendSigned("clerk", id);
+        Assert.Empty(await Missing());
+        await using var db = Db();
+        var zone = (await db.Versions.SingleAsync(v => v.Id == version)).Zone;
+        await Fixture.Objects.Delete(zone, (await db.Approvals.Include(a => a.Signatures).SingleAsync(a => a.Id == id)).Signatures.Single().CheckKey!);
+        Assert.Contains("個人簽署", Assert.Single(await Missing()));
+        await Fixture.Objects.Delete(zone, (await db.Renditions.SingleAsync(r => r.ApprovalId == id)).Key("rendition.pdf"));
+        Assert.Equal(2, (await Missing()).Count);
     }
 
     [Fact]

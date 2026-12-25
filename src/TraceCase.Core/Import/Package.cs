@@ -72,6 +72,7 @@ public sealed partial class Package
     {
         try { return File.ReadAllBytes(Path.Combine(folder, name)); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { throw Bad($"缺少 {name}。匯出可能沒有完成。"); }
+        catch (UnauthorizedAccessException) { throw Bad($"沒有權限讀取 {name}。請把整個匯出資料夾的擁有者改成 1654 再執行。"); }
     }
 
     /// <summary>The same old thing always gets the same new number. That is how a repeated import finds what is there.</summary>

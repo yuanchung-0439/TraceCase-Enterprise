@@ -117,6 +117,28 @@ public class BackupTests(Fixture fixture) : PipelineTest(fixture), IDisposable
     }
 
     [Fact]
+    public async Task A_backup_that_was_cut_short_hides_nothing_from_the_one_before()
+    {
+        var (_, version) = await Publish("計畫.txt", Bytes);
+        await Run();
+        await Here.Delete(Zone.L2, (await Version(version)).ObjectKey!);
+        // The server dies before the report is written, twice.
+        var partial = Path.Combine(folder, "objects", "last.json.partial");
+        System.IO.Directory.CreateDirectory(partial);
+        for (var i = 0; i < 2; i++) await Assert.ThrowsAnyAsync<Exception>(Run);
+        System.IO.Directory.Delete(partial);
+        Assert.Empty((await Restore()).Problems);
+    }
+
+    [Fact]
+    public async Task Work_in_the_online_editor_is_checked_too()
+    {
+        var (document, version) = await Publish("計畫.txt", Bytes);
+        await Sql($"insert into edit_sessions (id, document_id, base_version_id, state, working_key, working_sha256, working_size, saved_at, warned) values (gen_random_uuid(), '{document}', '{version}', 0, 'edits/a/b', 'x', 5, now(), false)");
+        Assert.Contains("線上編輯", Assert.Single(await With(b => b.Check())));
+    }
+
+    [Fact]
     public async Task What_is_missing_or_changed_is_named()
     {
         var (_, missing) = await Publish("不見了.txt", Bytes);
@@ -177,6 +199,21 @@ public class BackupTests(Fixture fixture) : PipelineTest(fixture), IDisposable
         Clock.Offset += TimeSpan.FromMinutes(61);
         await Look();
         await Look();
+        Assert.Equal(1, await Cases());
+    }
+
+    [Fact]
+    public async Task A_server_that_just_started_waits_for_its_first_backup()
+    {
+        async Task<int> Cases()
+        {
+            await using var scope = Main.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<Alerts>().Run();
+            await using var db = Db();
+            return await db.SecurityCases.CountAsync(c => c.Kind == CaseKind.BackupLate);
+        }
+        Assert.Equal(0, await Cases());
+        Clock.Offset += TimeSpan.FromMinutes(61);
         Assert.Equal(1, await Cases());
     }
 

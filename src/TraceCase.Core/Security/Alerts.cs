@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using TraceCase.Core.Directory;
@@ -8,6 +9,7 @@ namespace TraceCase.Core.Security;
 public sealed class Alerts(TraceDb db, SecurityCases cases, LevelPolicies policies, OrganizationCalendar calendar, IConfiguration configuration)
 {
     static readonly TimeSpan Window = TimeSpan.FromHours(1), Day = TimeSpan.FromHours(24);
+    static readonly DateTimeOffset Started = Process.GetCurrentProcess().StartTime;
     static readonly CaseKind[] Watched = [CaseKind.BulkDownloads, CaseKind.NightDownloads, CaseKind.SignInGuessing];
 
     public async Task Run(CancellationToken stop = default)
@@ -30,7 +32,8 @@ public sealed class Alerts(TraceDb db, SecurityCases cases, LevelPolicies polici
                 var count = last?.ClosedAt is { } closed && closed > now - Window ? (await Count(kind, closed, terms, found.Subject, stop)).SingleOrDefault()?.Count ?? 0 : found.Count;
                 if (count > Limit(kind)) await cases.Open(kind, found.Subject, count);
             }
-        if (configuration.GetValue<bool>("Backup:Expected") && !await db.SecurityCases.AnyAsync(c => c.Kind == CaseKind.BackupLate && c.State != CaseState.Closed, stop)
+        // A server that just started, or was off, needs time for its first backup.
+        if (configuration.GetValue<bool>("Backup:Expected") && now - Started > Window && !await db.SecurityCases.AnyAsync(c => c.Kind == CaseKind.BackupLate && c.State != CaseState.Closed, stop)
             && !await db.BackupRuns.AnyAsync(r => r.FinishedAt > now - Window && r.Problem == null, stop))
         {
             var last = await db.BackupRuns.Where(r => r.FinishedAt != null && r.Problem == null).MaxAsync(r => r.FinishedAt, stop);

@@ -47,7 +47,8 @@
           "enum": [
             "off",
             "clean",
-            "infected"
+            "infected",
+            "large"
           ]
         },
         "displayOnly": {

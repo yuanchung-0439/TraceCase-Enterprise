@@ -46,12 +46,22 @@ public class GoLiveTests(Fixture fixture) : SigningTest(fixture)
     [InlineData("Signing:Notice", "測試憑證，不具效力", "測試憑證")]
     [InlineData("Policy:RequireAntivirus", "false", "防毒")]
     [InlineData("Backup:Expected", "false", "備份")]
-    [InlineData("Storage:Zones:L4:AccessKey", "a", "儲存帳號")]
     public async Task Each_unfit_setting_is_named(string key, string value, string word)
     {
         await Staff(("one", Duty.Security | Duty.Audit), ("two", Duty.Security | Duty.Audit));
         settings[key] = value;
         Assert.Contains(word, Assert.Single(await Problems()));
+    }
+
+    /// <summary>The storage that comes with the platform has one account, so this alone must not keep anyone from starting.</summary>
+    [Fact]
+    public async Task One_storage_account_for_everything_is_only_a_remark()
+    {
+        await Staff(("one", Duty.Security | Duty.Audit), ("two", Duty.Security | Duty.Audit));
+        settings["Storage:Zones:L4:AccessKey"] = "a";
+        Assert.Empty(await Problems());
+        await using var scope = Api().Services.CreateAsyncScope();
+        Assert.Contains("儲存帳號", Assert.Single(ActivatorUtilities.CreateInstance<GoLive>(scope.ServiceProvider).Remarks()));
     }
 
     [Fact]

@@ -74,10 +74,10 @@ public class ImportTests(Fixture fixture) : PipelineTest(fixture), IDisposable
         return (folder, Convert.ToHexStringLower(SHA256.HashData(manifest)));
     }
 
-    async Task<ImportResult> Import((string Folder, string Digest) package, bool dryRun = false, bool join = false, string actor = "admin")
+    async Task<ImportResult> Import((string Folder, string Digest) package, bool dryRun = false, string[]? samePeople = null, string[]? sameDepartments = null, string actor = "admin")
     {
         await using var scope = Main.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<Importer>().Run(package.Folder, package.Digest, actor, dryRun, join);
+        return await scope.ServiceProvider.GetRequiredService<Importer>().Run(package.Folder, package.Digest, actor, dryRun, samePeople, sameDepartments);
     }
 
     async Task<CheckResult> Check((string Folder, string Digest) package)
@@ -196,11 +196,53 @@ public class ImportTests(Fixture fixture) : PipelineTest(fixture), IDisposable
         Assert.Contains(stopped.Conflicts, c => c.Contains("member"));
         Assert.Equal(0, stopped.Documents);
         await using (var db = Db()) Assert.False(await db.People.AnyAsync(p => p.Login == "amy"));
-        var joined = await Import(package, join: true);
+        // The name of somebody else, as left over from a rehearsal, is not enough.
+        Assert.Contains((await Import(package, samePeople: ["amy"])).Conflicts, c => c.Contains("member"));
+        var joined = await Import(package, samePeople: ["Member"]);
         Assert.Equal(4, joined.Documents);
         await using var after = Db();
         Assert.Equal(Ids["member"], (await after.Documents.SingleAsync(d => d.Name == "私人.txt")).ResponsibleId);
         Assert.Equal("測試 member", (await after.People.SingleAsync(p => p.Login == "member")).Name);
+    }
+
+    [Fact]
+    public async Task The_same_department_needs_its_name()
+    {
+        await using (var db = Db())
+        {
+            db.Departments.Add(new() { Code = "ENG", Name = "工程部" });
+            await db.SaveChangesAsync();
+        }
+        var package = Pack();
+        Assert.Contains((await Import(package, samePeople: ["eng"])).Conflicts, c => c.Contains("ENG"));
+        Assert.Equal(3, (await Import(package, sameDepartments: ["eng"])).Documents);
+    }
+
+    [Fact]
+    public async Task What_left_people_had_is_handed_over_after_an_interruption_too()
+    {
+        for (var i = 10; i < 120; i++) Document(i, "ben", $"n{i}.txt", ["ben"]);
+        var package = Pack();
+        using var stop = new CancellationTokenSource();
+        await using (var scope = Main.Services.CreateAsyncScope())
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scope.ServiceProvider.GetRequiredService<Importer>().Run(package.Folder, package.Digest, "admin", false, say: _ => stop.Cancel(), stop: stop.Token));
+        Assert.Empty((await Import(package)).Problems);
+        await using var db = Db();
+        var handover = await db.Handovers.SingleAsync();
+        // What a manager has finished stays finished, however often the command runs.
+        await Sql($"update handovers set done_at = now() where id = '{handover.Id}'");
+        await Import(package);
+        Assert.Equal(handover.Id, await db.Handovers.Select(h => h.Id).SingleAsync());
+    }
+
+    [Fact]
+    public async Task A_folder_of_another_account_is_explained()
+    {
+        var package = Pack();
+        if (OperatingSystem.IsWindows()) return;
+        File.SetUnixFileMode(Path.Combine(package.Folder, "people.jsonl"), UnixFileMode.None);
+        var refused = await Assert.ThrowsAsync<Fault>(() => Import(package));
+        Assert.Contains("1654", refused.Message);
     }
 
     [Theory]
@@ -215,7 +257,7 @@ public class ImportTests(Fixture fixture) : PipelineTest(fixture), IDisposable
             db.People.Add(new() { Login = "ben", Name = "別人", Issuer = "https://idp.test", Subject = "u-99" });
             await db.SaveChangesAsync();
         }
-        var stopped = await Import(Pack(), join: true);
+        var stopped = await Import(Pack(), samePeople: ["ben"]);
         Assert.Contains(stopped.Conflicts, c => c.Contains("ben", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(0, stopped.Documents);
     }

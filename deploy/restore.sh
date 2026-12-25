@@ -20,6 +20,7 @@ deploy/up.sh build --quiet
 # Only the platform's own accounts may read the backup, so a container looks.
 point=$(deploy/up.sh run --rm --no-deps -T --entrypoint sed postgres -n 's/.*"point":"\([^"]*\)".*/\1/p' /backup/objects/last.json) || true
 [ -n "$point" ] || { echo "這個資料夾沒有完成過的備份。" >&2; exit 1; }
+trap '[ $? = 0 ] || echo "復原沒有完成。要重新執行時，請先刪除這次建立的 ${project}_database 和 ${project}_objects 資料卷。備份資料夾沒有改變。" >&2' EXIT
 deploy/up.sh run --rm --no-deps --entrypoint sh postgres /srv/restore-database.sh "$point"
 deploy/up.sh up -d --wait postgres objects
 echo "正在重播資料庫紀錄……"
@@ -34,6 +35,7 @@ sound=0
 deploy/up.sh run --rm --no-deps backup check-storage || sound=1
 deploy/up.sh run --rm --no-deps backup verify-audit || sound=1
 unset BACKUP_DIR
+trap - EXIT
 deploy/up.sh
 [ "$sound" = 0 ] || echo "平台已啟動，但核對發現上面列出的問題，請先處理再開放使用。" >&2
 exit "$sound"

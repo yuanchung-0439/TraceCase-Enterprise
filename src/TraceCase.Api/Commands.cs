@@ -60,7 +60,9 @@ static class Commands
             }
         if (args is ["check-config"])
         {
-            var unfit = await ActivatorUtilities.CreateInstance<GoLive>(services).Problems();
+            var golive = ActivatorUtilities.CreateInstance<GoLive>(services);
+            var unfit = await golive.Problems();
+            foreach (var remark in golive.Remarks()) Console.Error.WriteLine("（建議）" + remark);
             foreach (var problem in unfit) Console.Error.WriteLine("- " + problem);
             Console.Error.WriteLine(unfit.Count == 0 ? "設定可以上線。" : $"有 {unfit.Count} 項設定還不適合存放正式文件。");
             return unfit.Count == 0 ? 0 : 1;
@@ -124,13 +126,14 @@ static class Commands
 
     const string Usage = """
         用法：
-          import 資料夾 --digest 清單摘要 --actor 管理員帳號 [--dry-run] [--join-existing]
+          import 資料夾 --digest 清單摘要 --actor 管理員帳號 [--dry-run] [--same-people 帳號,帳號] [--same-departments 代碼,代碼]
           import-check 資料夾 --digest 清單摘要 --report 報告檔
         """;
 
     static async Task<int> Move(string[] args, IServiceProvider services)
     {
         string? Value(string name) => Array.IndexOf(args, name) is > 0 and var at && at + 1 < args.Length ? args[at + 1] : null;
+        string[] Names(string name) => Value(name)?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
         void Say(string text) => Console.Error.WriteLine(text);
         // Reports hold the names of documents, so their number is limited here and the file has them all.
         void List(string title, IReadOnlyCollection<string> lines)
@@ -150,14 +153,16 @@ static class Commands
             if (args[0] == "import")
             {
                 var dry = args.Contains("--dry-run");
-                var done = await services.GetRequiredService<Importer>().Run(args[1], digest, last, dry, args.Contains("--join-existing"), Say);
+                var done = await services.GetRequiredService<Importer>().Run(args[1], digest, last, dry, Names("--same-people"), Names("--same-departments"), Say);
                 List("先處理這些衝突，目前沒有匯入任何東西", done.Conflicts);
                 List("沒有匯入的文件", done.Problems);
                 if (done.Conflicts.Count == 0) Say($"{(dry ? "試跑完成，沒有寫入。將會匯入" : "已匯入")} {done.People} 個帳號、{done.Documents} 份文件、{done.Events} 筆舊紀錄。");
                 return done.Conflicts.Count + done.Problems.Count == 0 ? 0 : 1;
             }
+            // Opened first, because the check can take hours.
+            await using var report = new StreamWriter(last);
             var check = await services.GetRequiredService<ImportCheck>().Run(args[1], digest, Say);
-            await File.WriteAllTextAsync(last, System.Text.Json.JsonSerializer.Serialize(check, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+            await report.WriteAsync(System.Text.Json.JsonSerializer.Serialize(check, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
             { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
             List("內容不符", check.Problems);
             List("比舊平台多看得到的人", [.. check.Wider.Select(w => $"{w.Login}：「{w.Document}」（舊編號 {w.Old}）")]);
@@ -168,6 +173,11 @@ static class Commands
         catch (Fault fault)
         {
             Say(fault.Message);
+            return 1;
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or DirectoryNotFoundException)
+        {
+            Say($"無法寫入 {last}。請確認資料夾存在，並把擁有者改成 1654。");
             return 1;
         }
     }

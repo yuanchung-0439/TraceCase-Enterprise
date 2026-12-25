@@ -36,6 +36,11 @@ if [ "${online:-${trial:+true}}" = true ]; then
   case $EDITING_PUBLIC_URL in https:*) export EDITING_TLS=true ;; esac
   trial="$trial gate"
 fi
+# ClamAV needs about 2 GB of memory, so a trial does without it.
+if [ "${REQUIRE_ANTIVIRUS:-$(setting REQUIRE_ANTIVIRUS)}" = true ]; then
+  export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}antivirus" CLAMD_SOCKET=/run/clamav/clamd.sock
+  trial="$trial antivirus"
+fi
 # Backups go to a folder outside Docker, best on another disk or computer.
 backups=
 BACKUP_DIR=${BACKUP_DIR:-$(setting BACKUP_DIR)}

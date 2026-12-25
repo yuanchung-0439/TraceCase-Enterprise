@@ -23,7 +23,8 @@ public sealed class Importer(TraceDb db, JobQueue jobs, ObjectStore objects, Spa
 {
     const int EventBatch = 5000;
 
-    public async Task<ImportResult> Run(string folder, string digest, string login, bool dryRun, bool join, Action<string>? say = null, CancellationToken stop = default)
+    /// <summary>People and departments that exist on both sides are joined only by name, so a command from the rehearsal cannot join a newcomer.</summary>
+    public async Task<ImportResult> Run(string folder, string digest, string login, bool dryRun, IEnumerable<string>? samePeople = null, IEnumerable<string>? sameDepartments = null, Action<string>? say = null, CancellationToken stop = default)
     {
         login = SignIn.Normalize(login);
         var actor = await db.People.AsNoTracking().SingleOrDefaultAsync(p => p.Login == login && p.Active, stop);
@@ -34,7 +35,7 @@ public sealed class Importer(TraceDb db, JobQueue jobs, ObjectStore objects, Spa
         {
             if (!(await db.Database.SqlQuery<bool>($"""select pg_try_advisory_lock({Locks.Import}) as "Value" """).ToListAsync(stop)).Single())
                 throw new Fault("import_running", "另一個匯入正在進行，請等它結束。");
-            var (matches, conflicts) = await Match(package, join, stop);
+            var (matches, conflicts) = await Match(package, [.. (samePeople ?? []).Select(SignIn.Normalize)], [.. (sameDepartments ?? []).Select(Code)], stop);
             if (conflicts.Count > 0) return new(conflicts, [], 0, 0, 0);
             var known = (await db.Documents.Select(d => d.Id).ToListAsync(stop)).ToHashSet();
             var waiting = package.Documents.Where(d => !known.Contains(package.IdOf("document", d.Id))).ToList();
@@ -76,7 +77,7 @@ public sealed class Importer(TraceDb db, JobQueue jobs, ObjectStore objects, Spa
     sealed record Account(Guid Id, bool New);
 
     /// <summary>Who each old account is here. A wrong answer would show one person's files to another, so doubt stops the import.</summary>
-    async Task<(Dictionary<string, Account> People, List<string> Conflicts)> Match(Package package, bool join, CancellationToken stop)
+    async Task<(Dictionary<string, Account> People, List<string> Conflicts)> Match(Package package, HashSet<string> samePeople, HashSet<string> sameDepartments, CancellationToken stop)
     {
         Dictionary<string, Account> matches = [];
         List<string> conflicts = [];
@@ -93,17 +94,17 @@ public sealed class Importer(TraceDb db, JobQueue jobs, ObjectStore objects, Spa
             var (old, id) = (same.Single(), package.IdOf("person", same.Key));
             if (old.Subject is { } subject && subjects.TryGetValue((subject.Issuer, subject.Sub), out var known)) matches[same.Key] = new(known.Id, false);
             else if (!logins.TryGetValue(same.Key, out var here)) matches[same.Key] = new(id, true);
-            else if (here.Id == id || here.Subject is null && old.Subject is null && join) matches[same.Key] = new(here.Id, false);
+            else if (here.Id == id || here.Subject is null && old.Subject is null && samePeople.Contains(same.Key)) matches[same.Key] = new(here.Id, false);
             else if (here.Subject is not null || old.Subject is not null) conflicts.Add($"帳號 {old.Login} 兩邊都有，但登入身分不同，無法合併。請先改掉其中一個帳號。");
-            else conflicts.Add($"帳號 {old.Login} 兩邊都有：舊平台是「{old.Name}」，這裡是「{here.Name}」。確認是同一人後，加上 --join-existing 再執行。");
+            else conflicts.Add($"帳號 {old.Login} 兩邊都有：舊平台是「{old.Name}」，這裡是「{here.Name}」。確認是同一人後，把 {same.Key} 加進 --same-people 再執行。");
         }
         foreach (var owner in package.Documents.Select(d => d.Owner).Distinct().Where(o => !package.People.Any(p => p.Login == o)))
             conflicts.Add($"文件擁有者 {owner} 不在帳號清單裡。");
         var codes = await db.Departments.AsNoTracking().ToDictionaryAsync(d => d.Code, stop);
         foreach (var same in package.Departments.GroupBy(d => Code(d.Code)))
             if (same.Count() > 1) conflicts.Add($"舊平台有 {same.Count()} 個部門代碼只差大小寫：{string.Join("、", same.Select(d => d.Code))}。");
-            else if (codes.TryGetValue(same.Key, out var here) && here.Id != package.IdOf("department", same.Key) && !join)
-                conflicts.Add($"部門 {same.Key} 兩邊都有：舊平台是「{same.Single().Name}」，這裡是「{here.Name}」。確認是同一部門後，加上 --join-existing 再執行。");
+            else if (codes.TryGetValue(same.Key, out var here) && here.Id != package.IdOf("department", same.Key) && !sameDepartments.Contains(same.Key))
+                conflicts.Add($"部門 {same.Key} 兩邊都有：舊平台是「{same.Single().Name}」，這裡是「{here.Name}」。確認是同一部門後，把 {same.Key} 加進 --same-departments 再執行。");
         return (matches, conflicts);
     }
 
@@ -233,10 +234,12 @@ public sealed class Importer(TraceDb db, JobQueue jobs, ObjectStore objects, Spa
         return parent;
     }
 
+    /// <summary>An earlier run may have ended before this step. What a manager has finished since is not opened again.</summary>
     async Task HandOver(Package package, List<OldDocument> brought, Dictionary<string, Account> matches, CancellationToken stop)
     {
-        var owners = brought.Select(d => matches[SignIn.Normalize(d.Owner)].Id).Distinct().ToArray();
-        foreach (var person in await db.People.Where(p => owners.Contains(p.Id) && !p.Active).Select(p => new { p.Id, Department = p.Positions.Select(x => (Guid?)x.DepartmentId).FirstOrDefault() }).ToListAsync(stop))
+        Guid[] Owners(IEnumerable<OldDocument> documents) => [.. documents.Select(d => matches[SignIn.Normalize(d.Owner)].Id).Distinct()];
+        var (all, fresh) = (Owners(package.Documents), Owners(brought));
+        foreach (var person in await db.People.Where(p => all.Contains(p.Id) && !p.Active && (fresh.Contains(p.Id) || !db.Handovers.Any(h => h.PersonId == p.Id))).Select(p => new { p.Id, Department = p.Positions.Select(x => (Guid?)x.DepartmentId).FirstOrDefault() }).ToListAsync(stop))
         {
             await using var tx = await db.Database.BeginTransactionAsync(stop);
             await handovers.Open(person.Id, HandoverKind.Left, person.Department);

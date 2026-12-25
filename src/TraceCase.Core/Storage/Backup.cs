@@ -1,14 +1,19 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using TraceCase.Core.Approvals;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Governance;
 
 namespace TraceCase.Core.Storage;
 
 using Directory = System.IO.Directory;
+using Version = TraceCase.Core.Documents.Version;
 
 /// <summary>One attempt. The servers read this to notice that backups have stopped.</summary>
 public sealed class BackupRun
@@ -25,7 +30,7 @@ public sealed record BackupReport(string Point, DateTimeOffset StartedAt, DateTi
 /// <summary>
 /// Copies every stored file into a folder, beside the database log that PostgreSQL writes there itself. Files that
 /// are gone here stay in the backup for BackupDays, then they end there too.
-/// shortcut: holds the name of every file in memory, about 1 GB for five million documents. Split by first letter above that.
+/// shortcut: remembers 16 bytes of every name in one place, so its 2 GB container ends at about 20 million files per level. Give it more with BACKUP_MEMORY.
 /// </summary>
 public sealed class Backup(TraceDb db, ObjectStore objects, TimeProvider clock, IConfiguration configuration)
 {
@@ -46,12 +51,14 @@ public sealed class Backup(TraceDb db, ObjectStore objects, TimeProvider clock, 
             var (copied, bytes, gone) = (0, 0L, 0);
             foreach (var place in ObjectStore.Places)
             {
-                HashSet<string> listed = [];
-                List<StoredObject> wanted = [];
-                await foreach (var one in objects.All(place, stop))
-                    // The first of each name counts for evidence, whatever was put on top of it later.
-                    if (listed.Add(one.Key) && Differs(PathOf(folder, "objects", place, one.Key), one, place)) wanted.Add(one);
-                await Parallel.ForEachAsync(wanted, new ParallelOptions { MaxDegreeOfParallelism = Together, CancellationToken = stop }, async (one, token) =>
+                HashSet<UInt128> listed = [];
+                async IAsyncEnumerable<StoredObject> Wanted()
+                {
+                    await foreach (var one in objects.All(place, stop))
+                        // The first of each name counts for evidence, whatever was put on top of it later.
+                        if (listed.Add(Short(one.Key)) && Differs(PathOf(folder, "objects", place, one.Key), one, place)) yield return one;
+                }
+                await Parallel.ForEachAsync(Wanted(), new ParallelOptions { MaxDegreeOfParallelism = Together, CancellationToken = stop }, async (one, token) =>
                 {
                     var target = PathOf(folder, "objects", place, one.Key);
                     if (File.Exists(target)) MoveAway(target, PathOf(folder, "gone", point, place, one.Key));
@@ -62,11 +69,9 @@ public sealed class Backup(TraceDb db, ObjectStore objects, TimeProvider clock, 
                 if (place == ObjectStore.Audit) continue; // Nothing ever leaves it.
                 var root = Path.Combine(folder, "objects", place);
                 if (Directory.Exists(root))
-                    foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).ToList())
+                    foreach (var key in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Select(f => KeyOf(root, f)).Where(k => !listed.Contains(Short(k))).ToList())
                     {
-                        var key = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
-                        if (listed.Contains(key)) continue;
-                        MoveAway(file, PathOf(folder, "gone", point, place, key));
+                        MoveAway(PathOf(root, key), PathOf(folder, "gone", point, place, key));
                         gone++;
                     }
             }
@@ -153,6 +158,10 @@ public sealed class Backup(TraceDb db, ObjectStore objects, TimeProvider clock, 
         return purged;
     }
 
+    static UInt128 Short(string key) => BinaryPrimitives.ReadUInt128BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+
+    static string KeyOf(string root, string file) => Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
+
     static string PathOf(params string[] parts) =>
         parts[^1].Split('/').Any(s => s is "" or "." or "..") ? throw new IOException($"The name {parts[^1]} cannot be kept in a folder.") : Path.Combine(parts);
 
@@ -168,13 +177,15 @@ public sealed class Backup(TraceDb db, ObjectStore objects, TimeProvider clock, 
         var (last, now, restored) = (Last(folder), clock.GetUtcNow(), 0);
         foreach (var place in ObjectStore.Places)
             await foreach (var _ in objects.All(place, stop)) throw new Fault("not_empty", "這個儲存區已經有檔案。復原只能用在全新的伺服器，以免蓋掉現有的內容。");
+        var gone = Path.Combine(folder, "gone");
+        List<string> left = Directory.Exists(gone) ? [.. Directory.GetDirectories(gone).Where(d => string.CompareOrdinal(Path.GetFileName(d), last.Point) >= 0).OrderDescending(StringComparer.Ordinal)] : [];
         foreach (var place in ObjectStore.Places)
         {
-            // What left during this backup is still named in the database.
-            foreach (var root in new[] { Path.Combine(folder, "objects", place), Path.Combine(folder, "gone", last.Point, place) }.Where(Directory.Exists))
+            // What left during this backup, or during later ones that never finished, is still named in the database. The oldest copy is written last.
+            foreach (var root in left.Prepend(Path.Combine(folder, "objects")).Select(f => Path.Combine(f, place)).Where(Directory.Exists))
                 await Parallel.ForEachAsync(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Where(f => !f.EndsWith(".partial")), new ParallelOptions { MaxDegreeOfParallelism = Together, CancellationToken = stop }, async (file, token) =>
                 {
-                    var key = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
+                    var key = KeyOf(root, file);
                     if (place == ObjectStore.Audit)
                     {
                         var made = File.GetLastWriteTimeUtc(file);
@@ -195,18 +206,34 @@ public sealed class Backup(TraceDb db, ObjectStore objects, TimeProvider clock, 
         return restored;
     }
 
+    sealed record Named(string Name, string Text, Zone Zone, string Key, string? Sha256);
+
+    /// <summary>Every file that the database names, read row by row because there can be millions.</summary>
+    async IAsyncEnumerable<Named> Files([EnumeratorCancellation] CancellationToken stop)
+    {
+        var versions = db.Versions.AsNoTracking().Where(v => v.Document.DestroyedAt == null);
+        await foreach (var v in versions.Where(v => v.ObjectKey != null).Select(v => new { v.Document.Name, v.Number, v.Safety, v.Level, v.ObjectKey, v.Sha256 }).AsAsyncEnumerable().WithCancellation(stop))
+            yield return new(v.Name, $"第 {v.Number} 版", Version.ZoneOf(v.Safety, v.Level), v.ObjectKey!, v.Sha256);
+        await foreach (var x in db.Renditions.AsNoTracking().Join(versions, r => r.VersionId, v => v.Id, (r, v) => new { File = r, v.Document.Name, v.Number, v.Safety, v.Level })
+            .Where(x => x.File.SignedKey != null || db.Approvals.Any(a => a.Id == x.File.ApprovalId && (a.State == ApprovalState.Open || a.State == ApprovalState.Signing))).AsAsyncEnumerable().WithCancellation(stop))
+        {
+            var zone = Version.ZoneOf(x.Safety, x.Level);
+            if (x.File.SignedKey is null) yield return new(x.Name, $"第 {x.Number} 版送簽的定稿", zone, x.File.Key("rendition.pdf"), x.File.Sha256);
+            else if (x.File.SignedSha256 is not null) yield return new(x.Name, $"第 {x.Number} 版的簽章檔", zone, x.File.SignedKey, x.File.SignedSha256);
+            if (x.File.LongTermAt is not null) yield return new(x.Name, $"第 {x.Number} 版的長期簽章檔", zone, x.File.ExtendedKey!, x.File.ExtendedSha256);
+        }
+        await foreach (var x in db.Approvals.AsNoTracking().Where(a => a.State == ApprovalState.Signing).Join(versions, a => a.VersionId, v => v.Id, (a, v) => new { a, v })
+            .SelectMany(x => x.a.Signatures.Where(s => s.CheckKey != null || s.Key != null), (x, s) => new { x.v.Document.Name, x.v.Number, x.v.Safety, x.v.Level, Key = s.CheckKey ?? s.Key, s.Sha256 }).AsAsyncEnumerable().WithCancellation(stop))
+            yield return new(x.Name, $"第 {x.Number} 版的個人簽署檔", Version.ZoneOf(x.Safety, x.Level), x.Key!, x.Sha256);
+        await foreach (var x in db.EditSessions.AsNoTracking().Where(e => e.WorkingKey != null).Join(db.Documents.Where(d => d.DestroyedAt == null), e => e.DocumentId, d => d.Id, (e, d) => new { d.Name, e.WorkingKey, e.WorkingSha256 }).AsAsyncEnumerable().WithCancellation(stop))
+            yield return new(x.Name, "還沒成為新版本的線上編輯內容", Zone.Q, x.WorkingKey!, x.WorkingSha256);
+    }
+
     /// <summary>Reads every file that the database names and says which one is missing or different.</summary>
     public async Task<IReadOnlyList<string>> Check(CancellationToken stop = default)
     {
-        var files = await db.Versions.AsNoTracking().Where(v => v.ObjectKey != null && v.Document.DestroyedAt == null)
-            .Select(v => new { Version = v, v.Document.Name }).ToListAsync(stop);
-        var signed = await db.Renditions.AsNoTracking().Where(r => r.SignedKey != null && r.SignedSha256 != null && db.Documents.Any(d => d.DestroyedAt == null && db.Versions.Any(v => v.Id == r.VersionId && v.DocumentId == d.Id)))
-            .Join(db.Versions, r => r.VersionId, v => v.Id, (r, v) => new { File = r, Version = v, v.Document.Name }).ToListAsync(stop);
-        IEnumerable<(string Name, string Text, Zone Zone, string Key, string? Sha256)> all = files.Select(f => (f.Name, Text: $"第 {f.Version.Number} 版", f.Version.Zone, Key: f.Version.ObjectKey!, f.Version.Sha256))
-            .Concat(signed.Select(s => (s.Name, $"第 {s.Version.Number} 版的簽章檔", s.Version.Zone, s.File.SignedKey!, (string?)s.File.SignedSha256)))
-            .Concat(signed.Where(s => s.File.LongTermAt != null).Select(s => (s.Name, $"第 {s.Version.Number} 版的長期簽章檔", s.Version.Zone, s.File.ExtendedKey!, s.File.ExtendedSha256)));
         ConcurrentBag<string> problems = [];
-        await Parallel.ForEachAsync(all, new ParallelOptions { MaxDegreeOfParallelism = Together, CancellationToken = stop }, async (file, token) =>
+        await Parallel.ForEachAsync(Files(stop), new ParallelOptions { MaxDegreeOfParallelism = Together, CancellationToken = stop }, async (file, token) =>
         {
             try
             {

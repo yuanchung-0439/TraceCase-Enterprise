@@ -171,6 +171,32 @@ class Assess(unittest.TestCase):
             self.assertEqual("malware", scan("a.txt", b"x")["reason"])
             parser.assert_not_called()
 
+    def test_what_is_too_large_to_scan_goes_to_a_person(self):
+        sent = []
+
+        def answer(reply):
+            conn = patch("engine.fileguard.socket.socket").start().return_value
+            conn = conn.__enter__.return_value
+            conn.sendall.side_effect = lambda data: sent.append(len(data))
+            conn.recv.side_effect = [reply]
+
+        self.addCleanup(patch.stopall)
+        limits = b"stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND\0"
+        with patch.dict(os.environ, TRACECASE_CLAMD_SOCKET="/run/clamd.sock"):
+            answer(limits)
+            result = scan("備份.zip", b"PK" + bytes(LIMIT))
+            self.assertEqual(
+                ("opaque", "large"), (result["verdict"], result["antivirus"])
+            )
+            # A small file with such an answer is a trap, not a large archive.
+            answer(limits)
+            self.assertEqual("malware", scan("a.zip", b"PK\x03\x04")["reason"])
+            sent.clear()
+            result = assess("映像.iso", io.BytesIO(b""), 600 * 1024**2, POLICY)
+            self.assertEqual(
+                ("opaque", "large", []), (result["verdict"], result["antivirus"], sent)
+            )
+
     def test_outages_are_not_the_files_fault(self):
         with patch("engine.fileguard.antivirus", side_effect=OSError):
             self.assertRaises(Unavailable, scan, "a.txt", b"x")

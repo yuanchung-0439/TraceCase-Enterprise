@@ -20,7 +20,7 @@ tests/migration.sh
 | `PUBLIC_URL` | 員工使用的 `https://` 網址。HTTPS 由前方的代理處理，並轉送到 8096 |
 | `OIDC_AUTHORITY`、`OIDC_CLIENT_ID`、`OIDC_CLIENT_SECRET` | 公司單一登入。在身分服務登記的返回網址是 `PUBLIC_URL` 加上 `/signin-oidc` |
 | `SIGNING_PASSWORD`、`SIGNING_TIMESTAMP_URL` | 公司憑證，見[換成正式憑證](platform.md#換成正式憑證) |
-| `REQUIRE_ANTIVIRUS=true` | 接上 clamd 之後才設定，否則新檔案會停在「檢測中」 |
+| `REQUIRE_ANTIVIRUS=true` | 啟動 ClamAV，每個新檔案都要先掃描。需要約 2 GB 記憶體，並連到網際網路更新病毒碼 |
 | `BACKUP_DIR` | 備份資料夾的完整路徑，放在另一顆磁碟或另一台電腦 |
 | `DATABASE_CACHE` | 資料庫使用的記憶體，例如 `4GB`，約為主機記憶體的四分之一。預設 256 MB。文件很多時[影響明顯](performance/README.md#新平台的容量) |
 | `ONLINE_EDITING=true` | 取得線上編輯的授權後才設定 |
@@ -31,15 +31,19 @@ tests/migration.sh
 deploy/up.sh run --rm --no-deps -T api1 check-config
 ```
 
-看到「設定可以上線」才繼續。
+看到「設定可以上線」才繼續。標成「建議」的項目不影響上線。
 
 ## 2. 停止舊平台的變更
 
-告訴同仁切換時間，再把舊平台改成唯讀。大家仍能登入、閱讀和搜尋，但不能上傳、分享或簽核：
+告訴同仁切換時間，再把舊平台改成唯讀。大家仍能登入、閱讀和搜尋，但不能上傳、分享或簽核。
+
+在舊平台的 `data/stack.env` 加上一行 `TRACECASE_READ_ONLY=1`，再執行：
 
 ```bash
-TRACECASE_READ_ONLY=1 scripts/stack.sh up -d --build gateway
+scripts/stack.sh up -d --build gateway
 ```
+
+這一行會一直有效，之後用 `TraceCase.command` 重新啟動也仍是唯讀。
 
 停掉背景工作，讓排隊中的工作不再改變文件：
 
@@ -52,7 +56,7 @@ scripts/stack.sh stop worker
 準備一個空的資料夾，例如 `/srv/move`，空間要大於舊平台的全部檔案。Linux 上要讓容器的帳號（10001）能寫入這個資料夾。
 
 ```bash
-TRACECASE_READ_ONLY=1 scripts/stack.sh run --rm -T --no-deps -e TRACECASE_READ_ONLY=1 -v /srv/move:/moved --entrypoint python gateway -m enterprise.export /moved/package --key data/gateway/signing.key
+scripts/stack.sh run --rm -T --no-deps -v /srv/move:/moved --entrypoint python gateway -m enterprise.export /moved/package --key data/gateway/signing.key
 ```
 
 - 記下最後一行的**清單摘要**，匯入時要輸入。它確認搬過去的就是這一份。
@@ -62,13 +66,21 @@ TRACECASE_READ_ONLY=1 scripts/stack.sh run --rm -T --no-deps -e TRACECASE_READ_O
 
 ## 4. 試跑與匯入
 
+在 Linux 上，先把資料夾交給新平台的帳號，否則匯入會說沒有權限讀取。之後要再匯出一次時，改回 10001：
+
+```bash
+sudo chown -R 1654:1654 /srv/move
+```
+
 先試跑。它只列出會做什麼和有哪些衝突，不會寫入：
 
 ```bash
 deploy/up.sh run --rm -T -v /srv/move:/moved migrate import /moved/package --digest 清單摘要 --actor 管理員帳號 --dry-run
 ```
 
-兩邊有同名的帳號或部門時會停下來。確認是同一人、同一部門後，加上 `--join-existing`。拿掉 `--dry-run` 就會開始匯入。中途停止可以重跑，已經匯入的不會重複。
+兩邊有同名的帳號或部門時會停下來，並列出兩邊的姓名或名稱。請**逐一確認**，再指名合併，例如 `--same-people li,chen --same-departments ENG`。弄錯會讓一個人看到另一個人的文件，而且核對步驟查不出來。步驟 1 先建立的資安和稽核人員，通常會出現在這裡。
+
+拿掉 `--dry-run` 就會開始匯入。中途停止可以重跑，已經匯入的不會重複。
 
 | 舊平台 | 新平台 |
 | --- | --- |
@@ -101,7 +113,7 @@ deploy/up.sh run --rm -T -v /srv/move:/moved migrate import-check /moved/package
 
 ## 切回舊平台
 
-新平台有問題時，舊平台隨時能恢復使用，因為它的資料沒有動過：
+新平台有問題時，舊平台隨時能恢復使用，因為它的資料沒有動過。從 `data/stack.env` 刪除 `TRACECASE_READ_ONLY=1` 那一行，再執行：
 
 ```bash
 scripts/stack.sh up -d
@@ -123,6 +135,7 @@ scripts/stack.sh up -d
 - 資料庫的每次變更最晚 5 分鐘寫進備份，每天另外保存一份完整副本。
 - 檔案每 10 分鐘備份一次。刪除的檔案和舊的資料庫副本保留 35 天（`BACKUP_DAYS`）。
 - 一小時沒有成功的備份時，資安和平台管理員會收到通知。
+- 備份服務的記憶體上限是 2 GB，約可處理每個分級 2,000 萬個檔案（包含每一版和每一頁預覽）。更多時請調高 `BACKUP_MEMORY`，例如 `4g`。
 
 > [!WARNING]
 > `data/platform.env` 和 `data/signing` **不在備份裡**，因為它們是密碼和公司私鑰。請另外保存在安全的地方。沒有它們就無法復原。備份本身包含文件原文，也沒有加密，請放在加密的磁碟。
@@ -133,7 +146,7 @@ scripts/stack.sh up -d
 deploy/restore.sh /備份資料夾
 ```
 
-它會還原資料庫和檔案，核對每個檔案與稽核紀錄，然後啟動。已經有資料的平台不會被覆蓋。復原後備份是關閉的，確認無誤再執行 `deploy/up.sh`，並改用新的備份資料夾。
+它會還原資料庫和檔案，核對每個檔案與稽核紀錄，然後啟動。已經有資料的平台不會被覆蓋。復原後備份是關閉的，確認無誤再執行 `deploy/up.sh`，並改用新的備份資料夾。復原時間點之後的變更都會消失，**包括銷毀**：那段時間銷毀的文件會回來，要重新申請銷毀。舊的備份資料夾不會再自動清理，裡面可能還有之後依規定銷毀的文件，請在保留天數（`BACKUP_DAYS`）過後自行銷毀。
 
 每季至少演練一次。下面的指令用假資料建立一個平台，刪掉它，再從備份復原，並印出遺失幾秒和花了多久：
 

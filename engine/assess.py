@@ -7,6 +7,8 @@ from .media import MEDIA
 from .screen import SECRETS, instruction, normalize
 
 LIMIT = 8 * 1024**2
+# Below MaxFileSize of clamd in deploy/compose.yaml. A person looks at every file over LIMIT, and is told.
+SCANNED = 500 * 1024**2
 RESTRICTED = {"疑似提示指令", "企業機密詞"}
 
 
@@ -38,7 +40,11 @@ def assess(name, file, size, policy):
 
     body = file.read() if readable(name, size) else None
     try:
-        result["antivirus"] = fileguard.antivirus(file if body is None else body)
+        result["antivirus"] = (
+            fileguard.antivirus(file if body is None else body, large=size > LIMIT)
+            if size <= SCANNED
+            else "large"
+        )
     except OSError:
         raise Unavailable("antivirus") from None
     if result["antivirus"] == "infected":
