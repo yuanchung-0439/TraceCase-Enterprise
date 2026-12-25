@@ -1,2 +1,0 @@
-FROM otel/opentelemetry-collector:0.135.0
-COPY collector.yaml /etc/otelcol/config.yaml
