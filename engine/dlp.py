@@ -22,6 +22,10 @@ EXTRA = {
     "統一編號": r"(?:統一編號|統編)[: ]{0,4}[0-9]{8}(?!\d)",
     "台灣地址": r"(?:地址[: ]?|[臺台北新桃竹中嘉南高基宜苗彰投雲屏花東澎金連][\u4e00-\u9fff]{1,2}[縣市])[\u4e00-\u9fff0-9]{1,30}(?:路|街|巷|大道)[\u4e00-\u9fff0-9-]{1,16}號",
 }
+# Every letterhead shows these, so they alone are L3. The detection service has its own names for them.
+LETTERHEAD = {"統一編號", "台灣地址", "TW_UBN", "TW_ADDRESS", "TW_PHONE", "TW_MOBILE"}
+# More different addresses than this are rather a list of customers or staff.
+ADDRESSES = 5
 CONTEXT = re.compile(
     r"(?:secret|token|密鑰|密碼|金鑰|憑證|password)[ :=]{1,8}([a-zA-Z0-9/+_=-]{20,256})",
     re.I,
@@ -109,6 +113,12 @@ def analyze(raw, policy, *, use_service=True):
     if policy.terms and next(keywords(tuple(policy.terms)).iter(text.lower()), None):
         findings["企業機密詞"] = 1
     masked = list(text)
+    addresses = {
+        m[0].removeprefix("地址").lstrip(": ")
+        for m in re.finditer(EXTRA["台灣地址"], text)
+    }
+    if len(addresses) > ADDRESSES:
+        findings["地址清單"] = 1
     for kind, pattern in EXTRA.items():
         for m in re.finditer(pattern, text, re.I):
             if valid(kind, m[0]):

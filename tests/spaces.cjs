@@ -174,6 +174,22 @@ if (shots) mkdirSync(shots, { recursive: true });
       });
       await row(clerk, "空調配置.dwg").getByText("待查核").waitFor();
 
+      // A manual with an example password is stopped, and its uploader asks for a review.
+      await clerk
+        .getByLabel("上傳檔案")
+        .setInputFiles(txt("操作手冊.txt", "password: example1234"));
+      await row(clerk, "操作手冊.txt").getByText("已攔截").waitFor();
+      await clerk
+        .getByRole("table")
+        .getByRole("link", { name: "操作手冊.txt" })
+        .click();
+      await clerk.getByRole("button", { name: "申請查核" }).click();
+      await clerk.getByLabel("為什麼這是誤擋").fill("手冊裡的範例密碼");
+      await shot(clerk, "9-appeal");
+      await clerk.getByRole("button", { name: "送出申請" }).click();
+      await clerk.getByRole("heading", { name: "等待人工查核" }).waitFor();
+      await side(clerk, "設備圖面").click();
+
       // Security decides without seeing the content. The audit trail names who did what.
       const guard = await open();
       await signIn(guard, staff.guard);
@@ -183,11 +199,19 @@ if (shots) mkdirSync(shots, { recursive: true });
       await shot(guard, "9-review");
       await guard.getByRole("button", { name: /^放行/ }).click();
       await row(guard, "空調配置.dwg").waitFor({ state: "detached" });
+      await guard.getByRole("button", { name: "查核 操作手冊.txt" }).click();
+      await guard.getByText("手冊裡的範例密碼").waitFor();
+      await guard.getByText("可能含有密碼或金鑰，內容找到 憑證格式").waitFor();
+      await guard.getByLabel("查核說明").fill("已向上傳者確認是範例");
+      await shot(guard, "9-review-appeal");
+      await guard.getByRole("button", { name: /^放行/ }).click();
+      await row(guard, "操作手冊.txt").waitFor({ state: "detached" });
       await guard.getByRole("link", { name: "稽核", exact: true }).click();
       await row(guard, "空調配置.dwg").getByText("人工查核").waitFor();
       await shot(guard, "9-audit");
       await clerk.reload();
       await row(clerk, "空調配置.dwg").getByText("可用").waitFor();
+      await row(clerk, "操作手冊.txt").getByText("可用").waitFor();
 
       // Turning off the only manager's account says which spaces need someone new.
       await boss

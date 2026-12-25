@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Governance;
@@ -38,6 +39,21 @@ public class GovernanceFindingTests(Fixture fixture) : GovernanceTest(fixture)
         // Nobody can open it, and the next version can come.
         Assert.False((await (await As("member")).GetAsync($"/api/versions/{version}/pages/1")).IsSuccessStatusCode);
         await Upload("third.docx", Bytes, documentId: document, baseVersion: 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_blocked_file_stays_after_seven_days_only_under_a_hold(bool held)
+    {
+        var (document, version) = await Upload("證物.docx", Bytes);
+        await RunInternal();
+        var engine = Engine(Main);
+        await Done(engine, (await Claim(engine, "inspect"))!, Scan(verdict: "blocked", reason: "secret"));
+        if (held) await Hold(document);
+        Clock.Offset += TimeSpan.FromDays(8);
+        await using (var scope = Main.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<JobRunner>().CleanUp();
+        Assert.Equal(held, (await Version(version)).ObjectKey is not null);
     }
 
     [Fact]

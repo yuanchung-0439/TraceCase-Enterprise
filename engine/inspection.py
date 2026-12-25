@@ -186,7 +186,7 @@ def classify(payload, ext):
         level=level,
         fields=counts,
         method=" + ".join(sorted(methods)),
-        rule="dlp-3",
+        rule="dlp-4",
         _text="\n".join(lines),
     )
 
@@ -244,7 +244,7 @@ def inspect(
         if not extract and not thumbnail and page is None:
             text = data.pop("_text")
             if policy is not None:
-                from .dlp import analyze
+                from .dlp import LETTERHEAD, analyze
 
                 manual = bool(
                     allow_manual
@@ -282,9 +282,8 @@ def inspect(
                 ):
                     data["level"] = "L5"
                 elif fields:
-                    data["level"] = max(
-                        data["level"], "L3" if set(fields) <= {"PERSON"} else "L4"
-                    )
+                    mild = set(fields) <= {"PERSON"} or set(fields) <= LETTERHEAD
+                    data["level"] = max(data["level"], "L3" if mild else "L4")
                 elif (
                     data["level"] == "L2"
                     and not data.get("displayOnly")
@@ -305,7 +304,7 @@ def inspect(
             level="未判定",
             fields={},
             method="檢測失敗",
-            rule="dlp-3",
+            rule="dlp-4",
             mismatch=getattr(error, "returncode", None) == MISMATCH,
         )
 

@@ -69,6 +69,10 @@ public sealed class Version
     public Guid? ClearedById { get; set; }
     /// <summary>What the reviewer wrote, shown to the uploader.</summary>
     public string? ReviewNote { get; set; }
+    /// <summary>Until then a blocked file stays in quarantine and its uploader may ask for a review.</summary>
+    public DateTimeOffset? AppealUntil { get; set; }
+    /// <summary>Why the uploader thinks that the file was blocked by mistake.</summary>
+    public string? Appeal { get; set; }
     public required Guid UploadedById { get; init; }
     public Zone Zone => ZoneOf(Safety, Level);
     public static Zone ZoneOf(Safety safety, Level? level) => safety == Safety.Available ? ObjectStore.ZoneOf(level!.Value) : Zone.Q;

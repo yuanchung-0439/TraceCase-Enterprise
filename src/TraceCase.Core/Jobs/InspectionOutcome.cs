@@ -13,9 +13,11 @@ using Version = TraceCase.Core.Documents.Version;
 namespace TraceCase.Core.Jobs;
 
 /// <summary>The only place that moves a version between safety states. The engine reports facts; this decides.</summary>
-public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, Policy policy, SealOutcome seals, Publishing publishing, EditOutcome edits, AuditLog audit, TimeProvider clock)
+public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, Policy policy, SealOutcome seals, Publishing publishing, EditOutcome edits, AccessPolicy access, CheckOutService checkOuts, AuditLog audit, TimeProvider clock)
 {
     public const string Outage = "dependency_unavailable";
+    /// <summary>What the rules can get wrong about an honest file: an example password, or teaching material about attacks.</summary>
+    static readonly string[] Disputable = ["secret", "restricted"];
 
     public async Task Hashed(Guid id, Guid lease, string sha256)
     {
@@ -108,6 +110,30 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         await tx.CommitAsync();
         await objects.Delete(Zone.Q, quarantined);
     }
+
+    /// <summary>The uploader says a file was blocked by mistake. From here on it is a review like any other.</summary>
+    public async Task Appeal(Guid actor, Guid versionId, string note)
+    {
+        note = Organization.Text(note, "申訴理由", 500, lines: true);
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlAsync($"select 1 from documents where id = (select document_id from versions where id = {versionId}) for update");
+        var version = await db.Versions.Include(v => v.Document).SingleOrDefaultAsync(v => v.Id == versionId && v.UploadedById == actor) ?? throw AccessPolicy.Missing();
+        await access.Demand(actor, version.DocumentId, DocAction.Edit);
+        if (!await Appealable(db, clock.GetUtcNow()).AnyAsync(v => v.Id == versionId))
+            throw new Fault("no_appeal", "這個檔案不能申請查核，可能已經處理過、超過期限，或已有較新的版本。請修正後重新上傳。");
+        await checkOuts.DemandEditable(actor, version.DocumentId);
+        await Lifecycle.DemandInspected(db, version.DocumentId, "申請查核");
+        (version.Appeal, version.AppealUntil) = (note, null);
+        version.Level = LevelRules.Final(version.Chosen, Level.L4, await Previous(version));
+        Ask(version, "appeal");
+        audit.Append(new(actor, "version.appeal", "ok", version.Document.SpaceId, version.DocumentId, version.Id, new { note }));
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
+    /// <summary>An older file must not come back over a newer one.</summary>
+    public static IQueryable<Version> Appealable(TraceDb db, DateTimeOffset now) => db.Versions.Where(v => v.Safety == Safety.Blocked && v.AppealUntil > now
+        && !db.Versions.Any(n => n.DocumentId == v.DocumentId && n.Number > v.Number && n.Safety != Safety.Blocked));
 
     /// <summary>A person decides about a file the engine could not judge.</summary>
     public async Task Reviewed(Guid reviewer, Guid versionId, bool approve, string note)
@@ -208,6 +234,12 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         var unused = await edits.Blocked(version, reason);
         (version.Safety, version.Reason) = (Safety.Blocked, reason);
         Log(version, "version.inspect", "blocked", new { reason });
+        // Work from the online editor is kept by its session instead.
+        if (Disputable.Contains(reason) && !await db.EditSessions.AnyAsync(s => s.VersionId == version.Id))
+        {
+            version.AppealUntil = clock.GetUtcNow() + EditOutcome.Kept;
+            return [];
+        }
         // Under a legal hold the file stays in quarantine, where nobody can open it.
         if (await Governance.Retention.Held(db).ContainsAsync(version.DocumentId)) return [.. unused.Where(k => k != version.ObjectKey)];
         version.ObjectKey = null;

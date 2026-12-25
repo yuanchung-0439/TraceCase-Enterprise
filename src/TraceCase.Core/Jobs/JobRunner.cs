@@ -97,7 +97,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
         }
     }
 
-    /// <summary>Removes uploads nobody finished within a day, and expired sign-in records. One node at a time.</summary>
+    /// <summary>Removes uploads nobody finished within a day, blocked files nobody appealed for, and expired sign-in records. One node at a time.</summary>
     public async Task CleanUp()
     {
         var day = clock.GetUtcNow().AddDays(-1);
@@ -109,6 +109,13 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
             await objects.Abort(Zone.Q, upload.Key, upload.StorageId);
             await objects.Delete(Zone.Q, upload.Key);
             db.Uploads.Remove(upload);
+        }
+        // An hour late, so that an appeal at the last second never loses its file. A legal hold keeps it.
+        var over = clock.GetUtcNow().AddHours(-1);
+        foreach (var version in await db.Versions.Where(v => v.Safety == Safety.Blocked && v.AppealUntil < over && !Governance.Retention.Held(db).Contains(v.DocumentId)).Take(500).ToListAsync())
+        {
+            if (version.ObjectKey is { } key) await objects.Delete(Zone.Q, key);
+            (version.ObjectKey, version.AppealUntil) = (null, null);
         }
         await db.SaveChangesAsync();
         await db.Sessions.Where(s => s.CreatedAt < day).ExecuteDeleteAsync();

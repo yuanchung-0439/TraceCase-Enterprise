@@ -121,6 +121,36 @@ class Assess(unittest.TestCase):
         self.assertEqual(("ok", "L4"), (result["verdict"], result["level"]))
         self.assertIn("薪資欄位", result["fields"])
 
+    def test_what_every_letterhead_shows_is_L3(self):
+        head = "統一編號 04595257\n地址：台北市信義區市府路45號\n電話 0912-345-678\n"
+        result = scan("報價單.txt", head.encode())
+        self.assertEqual(("ok", "L3"), (result["verdict"], result["level"]))
+        self.assertEqual({"統一編號", "台灣地址", "行動電話"}, result["fields"].keys())
+        self.assertEqual("L3", scan("合約.txt", (head * 20).encode())["level"])
+        for more in ("A123456789", "薪資 83210", "MR12345678", "健保卡 123456789012"):
+            with self.subTest(more):
+                self.assertEqual("L4", scan("a.txt", (head + more).encode())["level"])
+
+    def test_the_detection_service_agrees_about_letterheads(self):
+        def level(*kinds):
+            report = dict(
+                spans=[[0, 2, kind] for kind in kinds], scores={}, block=False, reviewed=False
+            )
+            with (
+                patch.dict(os.environ, TRACECASE_GUARD_SOCKET="/run/guard.sock"),
+                patch("engine.dlp.service", return_value=report),
+            ):
+                return scan("報價單.txt", "統一編號 04595257".encode())["level"]
+
+        self.assertEqual("L3", level("TW_UBN", "TW_ADDRESS", "TW_PHONE", "TW_MOBILE"))
+        for kind in ("PERSON", "TW_ID_NUMBER", "BANK_ACCOUNT"):
+            self.assertEqual("L4", level("TW_ADDRESS", kind), kind)
+
+    def test_many_addresses_are_a_list_of_people(self):
+        rows = [f"台北市信義區市府路{n}號" for n in range(1, 7)]
+        self.assertEqual("L3", scan("據點.txt", "\n".join(rows[:5]).encode())["level"])
+        self.assertEqual("L4", scan("名冊.txt", "\n".join(rows).encode())["level"])
+
     def test_credentials_are_blocked(self):
         for name, body in [
             ("a.txt", b"-----BEGIN RSA PRIVATE KEY-----"),

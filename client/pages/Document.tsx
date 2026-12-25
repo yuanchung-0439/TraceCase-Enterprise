@@ -5,7 +5,7 @@ import { Discussion } from "../Discussion";
 import { CheckOutDialog, EditStrip, situation } from "../Editing";
 import { actionName, facts, resultName } from "../events";
 import { archivable, KeepDialog, KeepStrip } from "../Governance";
-import { useChanges } from "../live";
+import { announce, useChanges } from "../live";
 import { Members } from "../Members";
 import { PersonPicker, type Principal } from "../PersonPicker";
 import type { Place } from "../Side";
@@ -91,7 +91,7 @@ export function DocumentPage({ id, me, spaces, onPlace, open, refusal, onSettled
   return <Opened doc={doc} me={me} open={open} refusal={refusal} reload={reload} inSpace={spaces?.some((s) => s.id === doc.spaceId) ?? false} />;
 }
 
-type Dialogs = "archive" | "unarchive" | "destroy" | "review" | "edit" | "checkOut" | "delete" | "retire" | "withdraw" | Exclude<S<"ApprovalKind">, "Destroy">;
+type Dialogs = "appeal" | "archive" | "unarchive" | "destroy" | "review" | "edit" | "checkOut" | "delete" | "retire" | "withdraw" | Exclude<S<"ApprovalKind">, "Destroy">;
 
 function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"MeView">; open: URLSearchParams; refusal?: Refusal; reload: () => void; inSpace: boolean }) {
   const can = (action: string) => doc.actions.includes(action);
@@ -272,6 +272,7 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
         <p className="notice">
           v{newest.number} <SafetyMark safety={newest.safety} /> {newest.safety !== "Checking" && reasonText(newest.reason)}
           {newest.reviewNote && ` 查核說明：${newest.reviewNote}`}
+          <Appeal version={newest} open={() => setDialog("appeal")} />
         </p>
       )}
       <div className="open">
@@ -281,12 +282,14 @@ function Opened({ doc, me, open, refusal, reload, inSpace }: { doc: Doc; me: S<"
             <span>{doc.type ? `v${version.number}` : doc.spaceName}</span>
           </header>
           <Preview key={version.id + version.preview + version.safety} version={version} start={String(version.number) === open.get("v") ? Number(open.get("page")) : 1}>
+            {version === newest && <Appeal version={version} open={() => setDialog("appeal")} />}
             {stopped && upload(false)}
           </Preview>
         </section>
         <Side doc={doc} version={version} about={about} choose={setChosen} save={can("download") && doc.downloadRule !== "Approval" ? save : undefined} mine={me.id === doc.responsible.id} talk={open.has("talk")} />
       </div>
       {dialog === "edit" && <EditDialog doc={doc} onClose={close} reload={reload} />}
+      {dialog === "appeal" && <AppealDialog version={newest} onClose={close} />}
       {dialog === "checkOut" && (
         <CheckOutDialog
           doc={doc}
@@ -541,6 +544,49 @@ function EditDialog({ doc, onClose, reload }: { doc: Doc; onClose: () => void; r
         <Problem error={error} />
         <button className="primary" disabled={busy || !responsible}>
           儲存
+        </button>
+      </form>
+    </Dialog>
+  );
+}
+
+/** For the uploader of a file that the rules may have blocked by mistake. */
+const Appeal = ({ version, open }: { version: Version; open: () => void }) =>
+  version.appealUntil && (
+    <span>
+      {" "}
+      這是誤擋嗎？檔案保留到 {when(version.appealUntil)}。{" "}
+      <button type="button" onClick={open}>
+        <Icon of={ShieldCheck} />
+        申請查核
+      </button>
+    </span>
+  );
+
+function AppealDialog({ version, onClose }: { version: Version; onClose: () => void }) {
+  const { busy, error, run } = useAction();
+  return (
+    <Dialog title="申請查核" onClose={onClose}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const note = text(new FormData(e.currentTarget), "note");
+          void run(async () => {
+            await request("POST", `/api/versions/${version.id}/appeal`, { note });
+            announce();
+            onClose();
+          });
+        }}
+      >
+        <p>資安人員看不到檔案內容，會依你的說明決定。放行後分級為 L4 機密，沒有線上預覽。每個檔案只能申請一次。</p>
+        {version.reason === "secret" && <p className="notice">如果檔案裡是真的密碼或金鑰，請不要申請。請先更換憑證，移除後再上傳新版。</p>}
+        <Field label="為什麼這是誤擋" hint="例如：手冊裡的範例密碼，不能登入任何系統。請不要在這裡寫出密碼。">
+          <textarea name="note" required maxLength={500} rows={3} />
+        </Field>
+        <Problem error={error} />
+        <button className="primary" disabled={busy}>
+          送出申請
         </button>
       </form>
     </Dialog>
