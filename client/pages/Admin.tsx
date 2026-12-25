@@ -8,7 +8,7 @@ import { Records } from "./Retention";
 import { ChainStrip, Security } from "./Security";
 import { PersonPicker, type Principal } from "../PersonPicker";
 import { announce, useChanges } from "../live";
-import { Avatar, Dialog, Field, FileButton, Icon, Link, Loading, Problem, Rings, SPACES, text, today, useAction, useData, when } from "../ui";
+import { Avatar, Dialog, Field, FileButton, Icon, Link, Loading, Problem, Rings, SPACES, startOf, text, today, useAction, useData, when } from "../ui";
 import { type ReviewQueue, Reviews } from "./Reviews";
 import { Routes, Stuck, type StuckCases, Types } from "./Routes";
 
@@ -654,8 +654,8 @@ function Audit() {
           const params = new URLSearchParams();
           const from = text(form, "from");
           const to = text(form, "to");
-          if (from) params.set("from", new Date(`${from}T00:00:00`).toISOString());
-          if (to) params.set("to", new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000).toISOString());
+          if (from) params.set("from", startOf(from));
+          if (to) params.set("to", startOf(to, 1));
           if (who) params.set("actor", who.id);
           setFilter(params.toString());
         }}

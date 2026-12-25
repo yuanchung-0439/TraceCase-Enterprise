@@ -6181,7 +6181,8 @@
           "positions",
           "external",
           "email",
-          "mailMode"
+          "mailMode",
+          "timeZone"
         ],
         "type": "object",
         "properties": {
@@ -6221,6 +6222,9 @@
           },
           "mailMode": {
             "$ref": "#/components/schemas/MailMode"
+          },
+          "timeZone": {
+            "type": "string"
           }
         }
       },

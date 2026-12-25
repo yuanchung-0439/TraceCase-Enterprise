@@ -11,7 +11,7 @@ public sealed record PasswordInput(string Current, string Next);
 public sealed record ConfirmInput(string Password);
 public sealed record SignInOptions(bool External);
 public sealed record PositionView(Guid DepartmentId, string DepartmentName, PositionKind Kind, bool IsManager, DateOnly From, DateOnly? To);
-public sealed record MeView(Guid Id, string Login, string Name, IReadOnlyList<Duty> Duties, bool PasswordTemporary, IReadOnlyList<PositionView> Positions, bool External, string? Email, MailMode MailMode);
+public sealed record MeView(Guid Id, string Login, string Name, IReadOnlyList<Duty> Duties, bool PasswordTemporary, IReadOnlyList<PositionView> Positions, bool External, string? Email, MailMode MailMode, string TimeZone);
 
 static class AuthEndpoints
 {
@@ -20,11 +20,11 @@ static class AuthEndpoints
     public static void MapAuth(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/auth/options", (IConfiguration config) => new SignInOptions(!string.IsNullOrEmpty(config["Oidc:Authority"]))).AllowAnonymous();
-        app.MapPost("/api/auth/login", async (LoginInput input, SignIn signIn, TraceDb db, HttpContext http) =>
+        app.MapPost("/api/auth/login", async (LoginInput input, SignIn signIn, TraceDb db, OrganizationCalendar calendar, HttpContext http) =>
         {
             var session = await signIn.Password(input.Login, input.Password);
             await Access.SignIn(http, session);
-            return await Me(db, session.PersonId);
+            return await Me(db, calendar, session.PersonId);
         }).AllowAnonymous();
         app.MapGet("/api/auth/external", (IConfiguration config) => string.IsNullOrEmpty(config["Oidc:Authority"])
             ? throw new Fault("not_found", "尚未設定公司單一登入。", 404)
@@ -52,13 +52,13 @@ static class AuthEndpoints
             await signIn.ChangePassword(http.Actor(), input.Current, input.Next);
             return Results.NoContent();
         });
-        app.MapGet(MePath, (TraceDb db, HttpContext http) => Me(db, http.PersonId()));
+        app.MapGet(MePath, (TraceDb db, OrganizationCalendar calendar, HttpContext http) => Me(db, calendar, http.PersonId()));
     }
 
-    static async Task<MeView> Me(TraceDb db, Guid id)
+    static async Task<MeView> Me(TraceDb db, OrganizationCalendar calendar, Guid id)
     {
         var person = await db.People.AsNoTracking().Include(p => p.Positions).ThenInclude(p => p.Department).SingleAsync(p => p.Id == id);
-        return new(person.Id, person.Login, person.Name, Split(person.Duties), person.PasswordTemporary, Positions(person), person.PasswordHash is null, person.Email, person.MailMode);
+        return new(person.Id, person.Login, person.Name, Split(person.Duties), person.PasswordTemporary, Positions(person), person.PasswordHash is null, person.Email, person.MailMode, calendar.Zone);
     }
 
     public static IReadOnlyList<Duty> Split(Duty duties) =>
