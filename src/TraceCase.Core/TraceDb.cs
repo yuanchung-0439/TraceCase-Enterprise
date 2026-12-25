@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using TraceCase.Core.Storage;
 using Microsoft.EntityFrameworkCore.Design;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -53,6 +54,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Decision> Decisions => Set<Decision>();
     public DbSet<ExternalLink> ExternalLinks => Set<ExternalLink>();
     public DbSet<DownloadPass> DownloadPasses => Set<DownloadPass>();
+    public DbSet<BackupRun> BackupRuns => Set<BackupRun>();
     public DbSet<Rendition> Renditions => Set<Rendition>();
     public DbSet<PersonCertificate> PersonCertificates => Set<PersonCertificate>();
     public DbSet<PersonalSignature> PersonalSignatures => Set<PersonalSignature>();
@@ -254,6 +256,8 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         model.Entity<Job>(e =>
         {
             e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });
+            // Waiting or running. Finds the next job of a kind at once, however many wait.
+            e.HasIndex(x => new { x.Kind, x.Bulk, x.AvailableAt }).HasFilter("state in (0, 1)");
             e.HasIndex(x => x.VersionId);
             e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);

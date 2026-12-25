@@ -93,7 +93,7 @@ public sealed class Destruction(TraceDb db, JobQueue jobs, ObjectStore objects, 
     {
         if (!await Decide(id, lease)) return;
         var document = (await jobs.Check(id, lease)).Version.DocumentId;
-        await Erase(document, stop);
+        await Erase(db, objects, document, stop);
         await Finish(id, lease);
     }
 
@@ -122,7 +122,7 @@ public sealed class Destruction(TraceDb db, JobQueue jobs, ObjectStore objects, 
     }
 
     /// <summary>Looks in every zone, because an interrupted move may have left a copy where nothing points to.</summary>
-    async Task Erase(Guid document, CancellationToken stop)
+    public static async Task Erase(TraceDb db, ObjectStore objects, Guid document, CancellationToken stop)
     {
         var versions = await db.Versions.Where(v => v.DocumentId == document).Select(v => new { v.Id, v.ObjectKey }).ToListAsync(stop);
         var ids = versions.Select(v => v.Id).ToList();

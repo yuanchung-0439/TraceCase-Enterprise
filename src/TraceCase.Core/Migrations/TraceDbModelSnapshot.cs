@@ -1679,6 +1679,10 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("available_at");
 
+                    b.Property<bool>("Bulk")
+                        .HasColumnType("boolean")
+                        .HasColumnName("bulk");
+
                     b.Property<string>("Error")
                         .HasColumnType("text")
                         .HasColumnName("error");
@@ -1719,6 +1723,10 @@ namespace TraceCase.Core.Migrations
 
                     b.HasIndex("VersionId")
                         .HasDatabaseName("ix_jobs_version_id");
+
+                    b.HasIndex("Kind", "Bulk", "AvailableAt")
+                        .HasDatabaseName("ix_jobs_kind_bulk_available_at")
+                        .HasFilter("state in (0, 1)");
 
                     b.HasIndex("State", "Kind", "AvailableAt")
                         .HasDatabaseName("ix_jobs_state_kind_available_at");
@@ -2348,6 +2356,33 @@ namespace TraceCase.Core.Migrations
                         .HasDatabaseName("ix_spaces_owner_id");
 
                     b.ToTable("spaces", (string)null);
+                });
+
+            modelBuilder.Entity("TraceCase.Core.Storage.BackupRun", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("Problem")
+                        .HasColumnType("text")
+                        .HasColumnName("problem");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_backup_runs");
+
+                    b.ToTable("backup_runs", (string)null);
                 });
 
             modelBuilder.Entity("TraceCase.Core.Access.Grant", b =>

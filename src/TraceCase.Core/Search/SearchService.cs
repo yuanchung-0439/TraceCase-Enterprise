@@ -97,7 +97,7 @@ public sealed class SearchService(TraceDb db, AccessPolicy access, OrganizationC
                 && !db.Passages.Any(p => p.VersionId == v.Id)
                 && !db.Jobs.Any(j => j.VersionId == v.Id && j.Kind == JobKind.Preview && (j.State == JobState.Waiting || j.State == JobState.Running)))
             .Select(v => v.Id).ToListAsync();
-        foreach (var id in missing) jobs.Add(JobKind.Preview, id);
+        foreach (var id in missing) jobs.Add(JobKind.Preview, id, bulk: true);
         await db.SaveChangesAsync();
         return missing.Count;
     }

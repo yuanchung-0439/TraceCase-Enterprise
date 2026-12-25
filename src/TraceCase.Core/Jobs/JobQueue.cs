@@ -12,8 +12,8 @@ public sealed class JobQueue(TraceDb db, Policy policy, TimeProvider clock)
     public const int MaxAttempts = 3;
 
     /// <summary>Joins the caller's unit of work, so a version never exists without its next step.</summary>
-    public void Add(JobKind kind, Guid versionId, Guid? approvalId = null) =>
-        db.Jobs.Add(new() { Kind = kind, VersionId = versionId, ApprovalId = approvalId, AvailableAt = clock.GetUtcNow() });
+    public void Add(JobKind kind, Guid versionId, Guid? approvalId = null, bool bulk = false) =>
+        db.Jobs.Add(new() { Kind = kind, VersionId = versionId, ApprovalId = approvalId, AvailableAt = clock.GetUtcNow(), Bulk = bulk });
 
     /// <summary>Null when nothing became ready within <paramref name="wait"/>.</summary>
     public async Task<Job?> Claim(JobKind[] kinds, TimeSpan wait, CancellationToken stop = default)
@@ -23,14 +23,17 @@ public sealed class JobQueue(TraceDb db, Policy policy, TimeProvider clock)
         while (true)
         {
             var (now, lease) = (clock.GetUtcNow(), Guid.NewGuid());
+            // The first of each kind, then the first of those. After an import millions wait, too many to sort for every question.
             var job = (await db.Jobs.FromSql($"""
                 update jobs set state = {(int)JobState.Running}, attempt = attempt + 1, lease = {lease},
                     lease_until = {now + LeaseTime}, policy_revision = {policy.Revision}
                 where id = (
-                    select id from jobs
-                    where kind = any({wanted}) and attempt < {MaxAttempts}
-                        and (state = {(int)JobState.Waiting} and available_at <= {now} or state = {(int)JobState.Running} and lease_until <= {now})
-                    order by kind = {(int)JobKind.Preview}, available_at limit 1 for update skip locked)
+                    select first.id from unnest({wanted}) as k(kind), (values (false), (true)) as b(bulk), lateral (
+                        select id, kind, bulk, available_at from jobs j
+                        where j.kind = k.kind and j.bulk = b.bulk and j.state in (0, 1) and attempt < {MaxAttempts}
+                            and (state = {(int)JobState.Waiting} and available_at <= {now} or state = {(int)JobState.Running} and lease_until <= {now})
+                        order by available_at limit 1 for update skip locked) as first
+                    order by first.bulk, first.kind = {(int)JobKind.Preview}, first.available_at limit 1)
                 returning *
                 """).AsNoTracking().ToListAsync(stop)).SingleOrDefault();
             if (job is not null || Environment.TickCount64 >= deadline) return job;

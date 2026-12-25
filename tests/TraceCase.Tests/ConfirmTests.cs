@@ -58,6 +58,7 @@ public class ConfirmTests(Fixture fixture) : ApprovalTest(fixture)
 
     protected override void Configure(IWebHostBuilder builder)
     {
+        builder.UseSetting("PublicUrl", "https://docs.company.test");
         foreach (var (key, value) in new[] { ("Authority", "https://idp.test"), ("ClientId", "tracecase"), ("ClientSecret", "secret-for-tests") }) builder.UseSetting("Oidc:" + key, value);
         builder.ConfigureTestServices(s => s.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, o =>
         {
@@ -74,6 +75,8 @@ public class ConfirmTests(Fixture fixture) : ApprovalTest(fixture)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
         {
+            // The provider compares this with the address from the first step.
+            Assert.Contains("redirect_uri=https%3A%2F%2Fdocs.company.test%2Fsignin-oidc", request.Content!.ReadAsStringAsync(stop).Result);
             var now = DateTimeOffset.UtcNow;
             List<Claim> claims = [new("sub", test.subject), new("nonce", test.nonce)];
             if (test.sendsAuthTime) claims.Add(new("auth_time", (now - test.age).ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64));
@@ -82,6 +85,18 @@ public class ConfirmTests(Fixture fixture) : ApprovalTest(fixture)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new StringContent($$"""{"access_token":"x","token_type":"Bearer","id_token":"{{token}}"}""", Encoding.UTF8, "application/json") });
         }
+    }
+
+    [Theory]
+    [InlineData("/api/auth/external")]
+    [InlineData("/api/auth/external/confirm?to=/approvals")]
+    public async Task The_provider_sends_people_back_to_the_public_address(string start)
+    {
+        // Behind an HTTPS entrance the request itself arrives as http, and anybody can write any Host.
+        var client = await As("boss");
+        using var request = new HttpRequestMessage(HttpMethod.Get, start) { Headers = { Host = "evil.test" } };
+        var away = HttpUtility.ParseQueryString((await client.SendAsync(request)).Headers.Location!.Query);
+        Assert.Equal("https://docs.company.test/signin-oidc", away["redirect_uri"]);
     }
 
     /// <summary>Follows the browser to the provider and back. Returns where the platform sends it in the end.</summary>

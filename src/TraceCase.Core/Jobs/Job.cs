@@ -18,6 +18,8 @@ public sealed class Job
     public Guid? Lease { get; set; }
     public DateTimeOffset? LeaseUntil { get; set; }
     public DateTimeOffset AvailableAt { get; set; }
+    /// <summary>One of very many. It waits while anybody waits for something of their own.</summary>
+    public bool Bulk { get; init; }
     /// <summary>Pauses caused by an outage. These do not count as attempts.</summary>
     public int Waits { get; set; }
     /// <summary>The policy the current worker was given.</summary>

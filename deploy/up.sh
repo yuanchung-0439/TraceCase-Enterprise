@@ -36,6 +36,18 @@ if [ "${online:-${trial:+true}}" = true ]; then
   case $EDITING_PUBLIC_URL in https:*) export EDITING_TLS=true ;; esac
   trial="$trial gate"
 fi
+# Backups go to a folder outside Docker, best on another disk or computer.
+backups=
+BACKUP_DIR=${BACKUP_DIR:-$(setting BACKUP_DIR)}
+if [ -n "$BACKUP_DIR" ]; then
+  case $BACKUP_DIR in /*) ;; *) echo "BACKUP_DIR 要寫完整路徑：$BACKUP_DIR" >&2; exit 1 ;; esac
+  mkdir -p "$BACKUP_DIR"
+  export BACKUP_DIR COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}backup" BACKUPS="${BACKUPS:-on}"
+  if [ "$BACKUPS" = on ]; then
+    export BACKUPS_EXPECTED=true
+    backups="base backup"
+  fi
+fi
 # The servers read the certificate through the group of its file.
 SIGNING_GROUP=$(ls -n "$SIGNING_DIR/company.p12" | awk '{print $4}')
 export SIGNING_GROUP
@@ -53,5 +65,5 @@ if [ $# -gt 0 ]; then
   exit
 fi
 compose build --quiet
-compose up -d --wait api1 api2 proxy engine preview $trial
+compose up -d --wait api1 api2 proxy engine preview $trial $backups
 echo "TraceCase 已啟動：http://127.0.0.1:${PLATFORM_PORT:-8096}"

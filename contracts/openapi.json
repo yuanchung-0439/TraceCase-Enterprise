@@ -3902,7 +3902,8 @@
           "BulkDownloads",
           "NightDownloads",
           "SignInGuessing",
-          "AuditChain"
+          "AuditChain",
+          "BackupLate"
         ]
       },
       "CaseNoteView": {

@@ -10,4 +10,5 @@ public static class Locks
     public const long AuditChain = 5;
     public const long AuditSeal = 6;
     public const long AuditExport = 7;
+    public const long Import = 8;
 }

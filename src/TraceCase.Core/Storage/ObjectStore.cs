@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Amazon.Runtime;
 using Amazon.S3;
@@ -11,6 +12,9 @@ namespace TraceCase.Core.Storage;
 
 /// <summary>Q holds files nobody has checked. The others hold released files of one level each.</summary>
 public enum Zone { Q, L1, L2, L3, L4, L5 }
+
+/// <summary>VersionId is set only where a name can have several versions.</summary>
+public sealed record StoredObject(string Key, long Size, DateTimeOffset ModifiedAt, string? VersionId);
 
 public sealed class ObjectMissing(string key) : Exception($"Object {key} is not in this zone.");
 
@@ -24,6 +28,10 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
     readonly Dictionary<Zone, Place> places = Enum.GetValues<Zone>().ToDictionary(z => z, z => new Place($"Zones:{z}", z.ToString(), configuration.GetSection("Storage")));
     /// <summary>Daily audit summaries. Its bucket refuses to delete them, also for an administrator.</summary>
     readonly Place audit = new("Audit", "audit", configuration.GetSection("Storage"));
+
+    public const string Audit = "audit";
+    /// <summary>Every place that holds something, by name.</summary>
+    public static IReadOnlyList<string> Places { get; } = [.. Enum.GetNames<Zone>(), Audit];
 
     sealed class Place
     {
@@ -101,16 +109,24 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(PartSize);
-        var upload = await Begin(zone, key);
+        string? upload = null;
         try
         {
-            List<(int, string)> parts = [];
-            long size = 0;
-            int read;
-            while ((read = await content.ReadAtLeastAsync(buffer.AsMemory(0, PartSize), PartSize, throwOnEndOfStream: false, stop)) > 0)
+            Task<int> Read() => content.ReadAtLeastAsync(buffer.AsMemory(0, PartSize), PartSize, throwOnEndOfStream: false, stop).AsTask();
+            var read = await Read();
+            hash.AppendData(buffer, 0, read);
+            long size = read;
+            if (read < PartSize)
             {
-                hash.AppendData(buffer, 0, read);
-                size += read;
+                // Most files are small. One request does what would take three.
+                await places[zone].Client.PutObjectAsync(new() { BucketName = places[zone].Bucket, Key = key, InputStream = new MemoryStream(buffer, 0, read) }, stop);
+                return (Convert.ToHexStringLower(hash.GetHashAndReset()), size);
+            }
+            upload = await Begin(zone, key);
+            List<(int, string)> parts = [];
+            for (; read > 0; size += read = await Read())
+            {
+                if (parts.Count > 0) hash.AppendData(buffer, 0, read);
                 parts.Add((parts.Count + 1, await PutPart(zone, key, upload, parts.Count + 1, new MemoryStream(buffer, 0, read))));
             }
             await Complete(zone, key, upload, size, parts);
@@ -118,10 +134,33 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
         }
         catch
         {
-            await Abort(zone, key, upload);
+            if (upload is not null) await Abort(zone, key, upload);
             throw;
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
+    /// <summary>Everything in one place, in order of name. In the audit bucket the oldest version of each name comes first.</summary>
+    public async IAsyncEnumerable<StoredObject> All(string name, [EnumeratorCancellation] CancellationToken stop = default)
+    {
+        if (name != Audit)
+        {
+            var (place, next) = (places[Enum.Parse<Zone>(name)], (string?)null);
+            do
+            {
+                var page = await place.Client.ListObjectsV2Async(new() { BucketName = place.Bucket, ContinuationToken = next }, stop);
+                foreach (var o in page.S3Objects ?? []) yield return new(o.Key, o.Size ?? 0, o.LastModified!.Value.ToUniversalTime(), null);
+                next = page.NextContinuationToken;
+            } while (next is not null);
+            yield break;
+        }
+        foreach (var first in await Firsts("", stop)) yield return new(first.Key, first.Size ?? 0, first.LastModified!.Value.ToUniversalTime(), first.VersionId);
+    }
+
+    public async Task<Stream> Open(string name, StoredObject one, CancellationToken stop = default)
+    {
+        var place = name == Audit ? audit : places[Enum.Parse<Zone>(name)];
+        return (await Guard(one.Key, () => place.Client.GetObjectAsync(new GetObjectRequest { BucketName = place.Bucket, Key = one.Key, VersionId = one.VersionId }, stop))).ResponseStream;
     }
 
     public async Task<IReadOnlyList<string>> List(Zone zone, string prefix)
@@ -149,6 +188,19 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
     /// <summary>The first version of each name, whatever was put on top of it later.</summary>
     public async Task<IReadOnlyList<(string Key, byte[] Content)>> Locked(string prefix, CancellationToken stop = default)
     {
+        List<(string, byte[])> all = [];
+        foreach (var first in await Firsts(prefix, stop))
+        {
+            using var found = await audit.Client.GetObjectAsync(audit.Bucket, first.Key, first.VersionId, stop);
+            var content = new MemoryStream();
+            await found.ResponseStream.CopyToAsync(content, stop);
+            all.Add((first.Key, content.ToArray()));
+        }
+        return all;
+    }
+
+    async Task<IEnumerable<S3ObjectVersion>> Firsts(string prefix, CancellationToken stop)
+    {
         List<S3ObjectVersion> versions = [];
         var request = new ListVersionsRequest { BucketName = audit.Bucket, Prefix = prefix };
         ListVersionsResponse page;
@@ -158,16 +210,8 @@ public sealed class ObjectStore(IConfiguration configuration) : IDisposable
             versions.AddRange((page.Versions ?? []).Where(v => v.IsDeleteMarker != true));
             (request.KeyMarker, request.VersionIdMarker) = (page.NextKeyMarker, page.NextVersionIdMarker);
         } while (page.IsTruncated == true);
-        List<(string, byte[])> all = [];
         // Listed newest first within a name, and the time alone may be equal.
-        foreach (var first in versions.GroupBy(v => v.Key).Select(g => g.Last()))
-        {
-            using var found = await audit.Client.GetObjectAsync(audit.Bucket, first.Key, first.VersionId, stop);
-            var content = new MemoryStream();
-            await found.ResponseStream.CopyToAsync(content, stop);
-            all.Add((first.Key, content.ToArray()));
-        }
-        return all;
+        return versions.GroupBy(v => v.Key).Select(g => g.Last());
     }
 
     static async Task<T> Guard<T>(string key, Func<Task<T>> call)

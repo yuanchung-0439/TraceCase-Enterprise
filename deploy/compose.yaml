@@ -37,6 +37,10 @@ x-server: &server
   environment:
     <<: *settings
     PublicUrl: ${PUBLIC_URL:-http://127.0.0.1:${PLATFORM_PORT:-8096}}
+    Oidc__Authority: ${OIDC_AUTHORITY:-}
+    Oidc__ClientId: ${OIDC_CLIENT_ID:-}
+    Oidc__ClientSecret: ${OIDC_CLIENT_SECRET:-}
+    Policy__RequireAntivirus: "${REQUIRE_ANTIVIRUS:-false}"
     Signing__Pkcs12Path: /run/secrets/company.p12
     Signing__Pkcs12Password: ${SIGNING_PASSWORD:-}
     Signing__RootsPath: /run/secrets/root.pem
@@ -53,6 +57,7 @@ x-server: &server
     Model__Url: ${MODEL_URL:-}
     Model__Name: ${MODEL_NAME:-}
     Governance__BackupDays: ${BACKUP_DAYS:-35}
+    Backup__Expected: "${BACKUPS_EXPECTED:-false}"
     Audit__LockDays: ${AUDIT_LOCK_DAYS:-2555}
     Siem__Url: ${SIEM_URL:-}
     Siem__Token: ${SIEM_TOKEN:-}
@@ -75,11 +80,16 @@ services:
         FROM postgres:16-alpine
         COPY deploy/init.sql /srv/init.sql
         COPY --chmod=0755 deploy/init.sh /docker-entrypoint-initdb.d/init.sh
+        COPY --chmod=0755 deploy/archive.sh deploy/base.sh deploy/postgres.sh deploy/restore-database.sh /srv/
+        ENTRYPOINT ["/srv/postgres.sh"]
+        CMD ["postgres"]
+    # Every five minutes at the latest, what changed is in the backup.
+    command: ["postgres", "-c", "archive_mode=${BACKUPS:-off}", "-c", "archive_timeout=300", "-c", "archive_command=/srv/archive.sh %p %f"]
     environment:
       POSTGRES_PASSWORD: ${ROOT_SECRET:?Start the platform with deploy/up.sh}
       OWNER_SECRET: ${OWNER_SECRET}
       APP_SECRET: ${APP_SECRET}
-    volumes: [database:/var/lib/postgresql/data]
+    volumes: ["database:/var/lib/postgresql/data", "${BACKUP_DIR:-backup}:/backup"]
     healthcheck:
       # The first start runs init.sh with the network closed, so ask over TCP.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
@@ -110,6 +120,32 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       objects: {condition: service_started}
+    healthcheck: {disable: true}
+    networks: !override [data]
+  # Copies the whole database once a day. PostgreSQL itself writes every change since then beside it.
+  base:
+    <<: *locked
+    profiles: [backup]
+    image: tracecase-platform-postgres:local
+    user: "70:70"
+    entrypoint: ["/srv/base.sh"]
+    environment: {PGPASSWORD: "${ROOT_SECRET}", BACKUP_DAYS: "${BACKUP_DAYS:-35}"}
+    volumes: ["${BACKUP_DIR:-backup}:/backup"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    mem_limit: 512m
+    networks: [data]
+  # Copies the files every ten minutes.
+  backup:
+    <<: *core
+    profiles: [backup]
+    command: [backup, /backup, --every, "10"]
+    environment:
+      <<: *settings
+      ConnectionStrings__Main: Host=postgres;GSS Encryption Mode=Disable;Database=tracecase;Username=tracecase_owner;Password=${OWNER_SECRET}
+      Governance__BackupDays: ${BACKUP_DAYS:-35}
+      Audit__LockDays: ${AUDIT_LOCK_DAYS:-2555}
+    volumes: ["${BACKUP_DIR:-backup}:/backup"]
     healthcheck: {disable: true}
     networks: !override [data]
   api1: *server
@@ -245,4 +281,5 @@ networks:
 volumes:
   database:
   objects:
+  backup:
   preview-socket:

@@ -60,6 +60,10 @@ const ACTIONS: Record<string, string> = {
   "hold.add": "列入法務保留",
   "hold.place": "建立法務保留",
   "hold.release": "解除保留",
+  "import.person": "匯入帳號",
+  "import.document": "從舊平台匯入",
+  "import.event": "舊平台紀錄",
+  "import.finish": "完成匯入",
   "person.certificate": "登記個人憑證",
   "person.handover": "安排接手人",
   "policy.decide": "決定分級規則",
@@ -108,6 +112,8 @@ export const resultName = (result: string) => RESULTS[result] ?? result;
 export function facts(e: S<"EventView">) {
   const d = (e.detail ?? {}) as Record<string, unknown>;
   return [
+    // An old event keeps its own words, because this platform did not see it happen.
+    e.action === "import.event" && `${String(d.at).slice(0, 16).replace("T", " ")} ${String(d.actor ?? "")} ${String(d.kind ?? d.action ?? "")}`,
     typeof d.page === "number" && `第 ${d.page} 頁`,
     typeof d.purpose === "string" && `用途：${d.purpose}`,
     typeof d.note === "string" && `說明：${d.note}`,

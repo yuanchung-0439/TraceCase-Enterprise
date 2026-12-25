@@ -4327,7 +4327,7 @@ export interface components {
             canReview: boolean;
         };
         /** @enum {unknown} */
-        CaseKind: "BulkDownloads" | "NightDownloads" | "SignInGuessing" | "AuditChain";
+        CaseKind: "BulkDownloads" | "NightDownloads" | "SignInGuessing" | "AuditChain" | "BackupLate";
         CaseNoteView: {
             person: string;
             step: components["schemas"]["CaseStep"];

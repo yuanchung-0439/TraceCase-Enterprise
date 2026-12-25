@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Download, Hand, KeyRound, Link2, type LucideIcon, Moon, Pencil, Plus, Send, ShieldAlert, TriangleAlert, Undo2, UserCheck } from "lucide-react";
+import { Check, DatabaseBackup, Download, Hand, KeyRound, Link2, type LucideIcon, Moon, Pencil, Plus, Send, ShieldAlert, TriangleAlert, Undo2, UserCheck } from "lucide-react";
 import { request, type S } from "../api";
 import { actionName, resultName } from "../events";
 import { useChanges } from "../live";
@@ -32,6 +32,7 @@ const KINDS: Record<S<"CaseKind">, { name: string; icon: LucideIcon; count: stri
   NightDownloads: { name: "深夜下載機密文件", icon: Moon, count: "份" },
   SignInGuessing: { name: "反覆猜測密碼", icon: KeyRound, count: "次" },
   AuditChain: { name: "稽核紀錄和校驗鏈不符", icon: Link2, count: "處" },
+  BackupLate: { name: "超過一小時沒有成功備份", icon: DatabaseBackup, count: "次" },
 };
 const STATES: Record<S<"CaseState">, { name: string; icon: LucideIcon; tone: string }> = {
   Open: { name: "開啟", icon: ShieldAlert, tone: "red" },
@@ -160,15 +161,15 @@ function OneCase({ id, me }: { id: string; me: S<"MeView"> }) {
       </header>
       <div className="open">
         <section className="related">
-          {c.kind === "AuditChain" ? (
+          {c.kind === "AuditChain" || c.kind === "BackupLate" ? (
             <>
-              <h2>核對時發現的問題</h2>
+              <h2>{c.kind === "AuditChain" ? "核對時發現的問題" : "備份狀況"}</h2>
               <ul className="panel found">
                 {c.detail?.split("\n").map((line) => (
                   <li key={line}>{line}</li>
                 ))}
               </ul>
-              {c.count > (c.detail?.split("\n").length ?? 0) && <p className="quiet">這裡只列出其中一部分。伺服器的 verify-audit 指令會列出全部。</p>}
+              {c.kind === "AuditChain" && c.count > (c.detail?.split("\n").length ?? 0) && <p className="quiet">這裡只列出其中一部分。伺服器的 verify-audit 指令會列出全部。</p>}
             </>
           ) : (
             <>

@@ -15,6 +15,7 @@ using TraceCase.Core.Discussion;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Editing;
 using TraceCase.Core.Governance;
+using TraceCase.Core.Import;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
 using TraceCase.Core.Search;
@@ -96,6 +97,9 @@ builder.Services.AddScoped<Archiving>();
 builder.Services.AddScoped<Overdue>();
 builder.Services.AddScoped<Inbox>();
 builder.Services.AddScoped<Notifier>();
+builder.Services.AddScoped<Importer>();
+builder.Services.AddScoped<ImportCheck>();
+builder.Services.AddScoped<Backup>();
 builder.Services.AddSingleton(services => new NoticeFeed(Database(services), services.GetRequiredService<ILogger<NoticeFeed>>()));
 builder.Services.AddSingleton(services => services.GetRequiredService<IConfiguration>().GetSection("Mail").Get<MailSettings>() ?? new());
 builder.Services.AddSingleton(services => new PublicAddress((services.GetRequiredService<IConfiguration>()["PublicUrl"] ?? "https://localhost:8096").TrimEnd('/')));
@@ -124,7 +128,7 @@ builder.AddOutside();
 if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
 
 var app = builder.Build();
-if (args is ["migrate"] or ["reindex"] or ["verify-audit"] or ["admin", "create", _])
+if (Commands.Knows(args))
 {
     await using var scope = app.Services.CreateAsyncScope();
     return await Commands.Run(args, scope.ServiceProvider);

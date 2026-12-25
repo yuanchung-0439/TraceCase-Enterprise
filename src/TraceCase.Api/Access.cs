@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 using TraceCase.Core;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Notices;
 
 namespace TraceCase.Api;
 
@@ -70,6 +71,14 @@ static class Access
         signIn.AddOpenIdConnect(o =>
         {
             o.Authority = oidc["Authority"];
+            // Nobody can listen in on this computer itself, and a test provider there has no certificate.
+            o.RequireHttpsMetadata = !new Uri(oidc["Authority"]!).IsLoopback;
+            // Behind the entrance the request does not show the address that people use.
+            o.Events.OnRedirectToIdentityProvider = context =>
+            {
+                context.ProtocolMessage.RedirectUri = context.HttpContext.RequestServices.GetRequiredService<PublicAddress>().Url + context.Options.CallbackPath;
+                return Task.CompletedTask;
+            };
             o.ClientId = oidc["ClientId"];
             o.ClientSecret = oidc["ClientSecret"];
             o.ResponseType = "code";

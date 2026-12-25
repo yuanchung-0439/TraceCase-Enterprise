@@ -48,7 +48,8 @@ exports.close = (browser) =>
   Promise.race([browser?.close(), new Promise((r) => setTimeout(r, 5000))]);
 exports.OPENSSL = OPENSSL;
 
-exports.start = async () => {
+/** extra(origin) gives more settings for the service. */
+exports.start = async (extra = () => ({})) => {
   const name = "tc-ui-" + randomBytes(4).toString("hex");
   const [db, store] = [name + "-db", name + "-store"];
   const [databasePassword, storePassword, token] = [
@@ -138,6 +139,8 @@ exports.start = async () => {
       External__BaseUrl: "https://files.example.test",
       ASPNETCORE_URLS: `http://127.0.0.1:${web};http://127.0.0.1:${engine}`,
       Logging__LogLevel__Default: "Warning",
+      PublicUrl: `http://127.0.0.1:${web}`,
+      ...extra(`http://127.0.0.1:${web}`),
     };
     const project = path.join(ROOT, "src/TraceCase.Api");
     const dll = path.join(project, "bin/Debug/net10.0/TraceCase.Api.dll");

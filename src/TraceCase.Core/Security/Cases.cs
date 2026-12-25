@@ -6,7 +6,7 @@ using TraceCase.Core.Notices;
 
 namespace TraceCase.Core.Security;
 
-public enum CaseKind { BulkDownloads, NightDownloads, SignInGuessing, AuditChain }
+public enum CaseKind { BulkDownloads, NightDownloads, SignInGuessing, AuditChain, BackupLate }
 public enum CaseState { Open, Review, Closed }
 public enum CaseStep { Note, Taken, Concluded, Returned, Closed }
 
@@ -52,7 +52,7 @@ public sealed class SecurityCases(TraceDb db, Notifier notices, AuditLog audit, 
         var made = new SecurityCase { Kind = kind, SubjectId = subject, Count = count, Detail = detail, OpenedAt = calendar.Now, LastAt = calendar.Now };
         db.SecurityCases.Add(made);
         audit.Append(new(null, "case.open", "ok", Detail: new { @case = made.Id, kind = kind.ToString(), subject, count, detail }));
-        var people = await notices.With(kind == CaseKind.AuditChain ? Duty.Security | Duty.Audit : Duty.Security);
+        var people = await notices.With(kind switch { CaseKind.AuditChain => Duty.Security | Duty.Audit, CaseKind.BackupLate => Duty.Security | Duty.PlatformAdmin, _ => Duty.Security });
         if (!people.Any(p => p != subject)) people = await notices.With(Duty.Audit);
         foreach (var person in people.Where(p => p != subject)) notices.Tell(person, NoticeKind.CaseOpened);
         return made;
