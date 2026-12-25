@@ -21,11 +21,6 @@ x-core: &core
     Logging__LogLevel__Default: Warning
   depends_on:
     migrate: {condition: service_completed_successfully}
-  healthcheck:
-    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
-    interval: 3s
-    timeout: 3s
-    retries: 20
   networks:
     data: {}
     entrance: {}
@@ -34,6 +29,11 @@ x-core: &core
 # Only the servers can use the company's key. The engine and the setup step never see it.
 x-server: &server
   <<: *core
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
   environment:
     <<: *settings
     PublicUrl: ${PUBLIC_URL:-http://127.0.0.1:${PLATFORM_PORT:-8096}}
@@ -121,7 +121,6 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       objects: {condition: service_started}
-    healthcheck: {disable: true}
     networks: !override [data]
   # Copies the whole database once a day. PostgreSQL itself writes every change since then beside it.
   base:
@@ -148,7 +147,6 @@ services:
       Governance__BackupDays: ${BACKUP_DAYS:-35}
       Audit__LockDays: ${AUDIT_LOCK_DAYS:-2555}
     volumes: ["${BACKUP_DIR:-backup}:/backup"]
-    healthcheck: {disable: true}
     networks: !override [data]
   api1: *server
   api2: *server
