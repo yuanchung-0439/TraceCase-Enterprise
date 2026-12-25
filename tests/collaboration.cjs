@@ -47,7 +47,8 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
     });
     const page = await context.newPage();
     pages.push(page);
-    page.setDefaultTimeout(30_000);
+    // Eight journeys share one small machine, and the editor alone may need more than half a minute to open there.
+    page.setDefaultTimeout(90_000);
     page.on("pageerror", (e) => errors.push(`${person.name}: ${e}`));
     page.on("console", (m) => {
       // Refused requests are expected below. What the editor itself says is not ours.
