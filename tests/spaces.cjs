@@ -375,6 +375,8 @@ if (shots) mkdirSync(shots, { recursive: true });
       await keys.getByRole("link", { name: "文件", exact: true }).waitFor();
       await focus(keys, "文件", "a");
       await keys.keyboard.press("Enter");
+      await keys.waitForURL("**/files");
+      await side(keys, people.fin.space).waitFor(); // Tab only finds what has arrived.
       await focus(keys, people.fin.space, "a");
       await keys.keyboard.press("Enter");
       await row(keys, "週報.csv").waitFor();
