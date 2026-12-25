@@ -51,7 +51,7 @@ public sealed class HoldService(TraceDb db, AuditLog audit, TimeProvider clock)
         foreach (var document in found.Where(d => !already.Contains(d.Id)))
         {
             db.HeldDocuments.Add(new() { HoldId = id, DocumentId = document.Id });
-            audit.Append(new(actor, "hold.add", "ok", document.SpaceId, document.Id, Detail: new { hold = hold.Id, hold.Name }));
+            audit.Append(new(actor, "hold.add", "ok", document.SpaceId, document.Id, Detail: new { hold = hold.Id }));
         }
         await db.SaveChangesAsync();
         await tx.CommitAsync();

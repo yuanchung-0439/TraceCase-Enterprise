@@ -44,13 +44,17 @@ public sealed class Handovers(TraceDb db, AccessPolicy access, RouteResolver rou
     public Task Cancel(Guid person, HandoverKind kind, Guid? department = null) =>
         db.Handovers.Where(h => h.PersonId == person && h.DoneAt == null && h.Kind == kind && (department == null || h.DepartmentId == department)).ExecuteDeleteAsync();
 
+    /// <summary>Their own space, and those they took over from someone who is still gone.</summary>
+    IQueryable<Space> Personal(Guid person) => db.Spaces.Where(s => s.OwnerId == person || s.OwnerId != null && db.People.Any(p => p.Id == s.OwnerId && !p.Active)
+        && db.Grants.Any(g => g.SpaceId == s.Id && g.FolderId == null && g.DocumentId == null && g.Kind == PrincipalKind.Person && g.PrincipalId == person && g.Role == SpaceRole.Manager));
+
     /// <summary>What they answer for, and for someone who left also everything in their own space.</summary>
     public IQueryable<Document> Documents(Handover handover)
     {
         var (person, department) = (handover.PersonId, handover.DepartmentId);
         var documents = db.Documents.Where(d => d.DestroyedAt == null);
         return handover.Kind == HandoverKind.Left
-            ? documents.Where(d => d.ResponsibleId == person || db.Spaces.Any(s => s.Id == d.SpaceId && s.OwnerId == person))
+            ? documents.Where(d => d.ResponsibleId == person || Personal(person).Any(s => s.Id == d.SpaceId))
             : documents.Where(d => d.ResponsibleId == person && db.Spaces.Any(s => s.Id == d.SpaceId && s.DepartmentId == department));
     }
 
@@ -77,8 +81,13 @@ public sealed class Handovers(TraceDb db, AccessPolicy access, RouteResolver rou
         var left = handover.PersonId;
         if (successor == left || !await db.People.AnyAsync(p => p.Id == successor && p.Active)) throw new Fault("bad_successor", "請選擇另一位使用中的同仁接手。", 422);
 
-        var own = await db.Spaces.Where(s => handover.Kind == HandoverKind.Left && s.OwnerId == left).Select(s => (Guid?)s.Id).SingleOrDefaultAsync();
-        var places = await Documents(handover).Where(d => d.SpaceId != own).Select(d => new { d.SpaceId, d.FolderId, Space = db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).First() }).Distinct().ToListAsync();
+        // In the space of someone who came back, their documents are theirs again.
+        await db.Database.ExecuteSqlAsync($"""
+            update documents d set responsible_id = s.owner_id from spaces s join people p on p.id = s.owner_id
+            where s.id = d.space_id and d.responsible_id = {left} and s.owner_id <> {left} and p.active
+            """);
+        List<Guid> own = handover.Kind == HandoverKind.Left ? await Personal(left).Select(s => s.Id).ToListAsync() : [];
+        var places = await Documents(handover).Where(d => !own.Contains(d.SpaceId)).Select(d => new { d.SpaceId, d.FolderId, Space = db.Spaces.Where(s => s.Id == d.SpaceId).Select(s => s.Name).First() }).Distinct().ToListAsync();
         var closed = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var place in places)
             if (!(await access.RoleIn(successor, place.SpaceId, place.FolderId) >= SpaceRole.Editor)) closed.Add(place.Space);
@@ -86,7 +95,7 @@ public sealed class Handovers(TraceDb db, AccessPolicy access, RouteResolver rou
 
         var documents = await Documents(handover).Select(d => d.Id).ToListAsync();
         await db.Documents.Where(d => documents.Contains(d.Id)).ExecuteUpdateAsync(d => d.SetProperty(x => x.ResponsibleId, successor));
-        if (own is { } space)
+        foreach (var space in own)
         {
             var grant = await db.Grants.SingleOrDefaultAsync(g => g.SpaceId == space && g.FolderId == null && g.DocumentId == null && g.Kind == PrincipalKind.Person && g.PrincipalId == successor);
             if (grant is null) db.Grants.Add(grant = new() { SpaceId = space, Kind = PrincipalKind.Person, PrincipalId = successor, Role = SpaceRole.Manager });
@@ -102,7 +111,7 @@ public sealed class Handovers(TraceDb db, AccessPolicy access, RouteResolver rou
 
         (handover.DoneAt, handover.DoneById, handover.SuccessorId) = (calendar.Now, actor, successor);
         if (successor != actor) notices.Tell(successor, NoticeKind.HandedOver);
-        audit.Append(new(actor, "person.handover", "ok", Detail: new { person = left, successor, kind = handover.Kind.ToString(), documents = documents.Count, tasks = tasks.Count, personalSpace = own }));
+        audit.Append(new(actor, "person.handover", "ok", Detail: new { person = left, successor, kind = handover.Kind.ToString(), documents = documents.Count, tasks = tasks.Count, personalSpaces = own }));
         foreach (var document in await db.Documents.Where(d => documents.Contains(d.Id)).Select(d => new { d.Id, d.SpaceId }).ToListAsync())
             audit.Append(new(actor, "document.handover", "ok", document.SpaceId, document.Id, Detail: new { from = left, to = successor }));
         await db.SaveChangesAsync();

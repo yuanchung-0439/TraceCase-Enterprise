@@ -37,7 +37,7 @@ public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string Spa
     IReadOnlyList<string> Actions, IReadOnlyList<VersionView> Versions, TypeRef? Type, int? EffectiveVersion, string? PrimaryAction, CheckOutView? CheckOut, EditingView? Editing,
     /// <summary>A newer version waits for inspection, also when this editor may not see it yet.</summary>
     bool Pending,
-    DateTimeOffset? ArchivedAt, DateOnly? NextReviewOn, DateOnly? RetainUntil, bool Held);
+    DateTimeOffset? ArchivedAt, DateOnly? NextReviewOn, DateOnly? RetainUntil, Keeping? Keeping, bool Held);
 /// <summary>What the engine wrote for one page. Search went to the index and is never sent to a browser.</summary>
 public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, string Search = "");
 public sealed record PageView(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, int Pages, string Watermark);
@@ -212,6 +212,8 @@ static class DocumentEndpoints
                 db.VersionEditors.Where(e => e.VersionId == v.Id).Join(db.People, e => e.PersonId, p => p.Id, (e, p) => p.Name).ToList(),
                 db.Renditions.Any(r => r.VersionId == v.Id && r.LongTermAt != null))).ToListAsync();
         var type = await db.DocumentTypes.Where(t => t.Id == d.TypeId).Select(t => new TypeRef(t.Id, t.Name, t.Signature)).SingleOrDefaultAsync();
+        var rule = role >= SpaceRole.Editor ? await db.DocumentTypes.AsNoTracking().SingleOrDefaultAsync(t => t.Id == d.TypeId) : null;
+        var all = role >= SpaceRole.Editor ? await db.Versions.AsNoTracking().Where(v => v.DocumentId == id).ToListAsync() : [];
         var effective = type is null ? null : await access.InForce(id).MaxAsync(v => (int?)v.Number);
         var opens = await access.Shown(me).Where(s => s.DocumentId == id).Select(s => (Guid?)s.VersionId).SingleOrDefaultAsync();
         var current = versions.FirstOrDefault(v => v.Id == opens)?.Number ?? d.CurrentVersion;
@@ -225,7 +227,7 @@ static class DocumentEndpoints
             role >= SpaceRole.Editor && await checkOuts.Current(id) is { } held
                 ? new(await db.People.Where(p => p.Id == held.PersonId).Select(p => new PersonRef(p.Id, p.Name)).SingleAsync(), held.Until, held.PersonId == me) : null,
             work, role >= SpaceRole.Editor && await db.Versions.Where(v => v.DocumentId == id).AnyAsync(Lifecycle.Uninspected),
-            d.ArchivedAt, d.NextReviewOn, role >= SpaceRole.Editor ? Retention.Until(await db.DocumentTypes.AsNoTracking().SingleOrDefaultAsync(t => t.Id == d.TypeId), await db.Versions.AsNoTracking().Where(v => v.DocumentId == id).ToListAsync()) : null,
+            d.ArchivedAt, d.NextReviewOn, Retention.Until(rule, all), role >= SpaceRole.Editor ? Retention.Why(rule, all) : null,
             role >= SpaceRole.Editor && await Retention.Held(db).ContainsAsync(id));
 
         async Task<string?> Primary()

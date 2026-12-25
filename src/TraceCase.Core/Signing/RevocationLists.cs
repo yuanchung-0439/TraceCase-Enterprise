@@ -80,7 +80,7 @@ public sealed class RevocationLists(HttpClient http)
     }
 
     /// <summary>Every certificate that the signatures and time stamps in the file carry.</summary>
-    static List<X509Certificate2> Embedded(byte[] pdf)
+    internal static List<X509Certificate2> Embedded(byte[] pdf)
     {
         List<X509Certificate2> found = [];
         foreach (var (before, after) in CompanySigner.Gaps(pdf))
@@ -90,21 +90,23 @@ public sealed class RevocationLists(HttpClient http)
                 // The space behind the signature is filled with zeros.
                 var padded = Convert.FromHexString(Encoding.ASCII.GetString(pdf, before + 1, after - before - 2));
                 AsnDecoder.ReadEncodedValue(padded, AsnEncodingRules.BER, out _, out _, out var length);
-                Collect(padded[..length], found);
+                Collect(padded[..length], found, 0);
             }
             catch (Exception e) when (e is FormatException or AsnContentException or CryptographicException) { }
         }
         return found;
     }
 
-    static void Collect(byte[] encoded, List<X509Certificate2> found)
+    /// <summary>A signature, its time stamp and nothing deeper. A made-up file could nest them without end.</summary>
+    static void Collect(byte[] encoded, List<X509Certificate2> found, int depth)
     {
+        if (depth > 1) return;
         var cms = new SignedCms();
         cms.Decode(encoded);
         found.AddRange(cms.Certificates);
         foreach (var signer in cms.SignerInfos)
             foreach (var attribute in signer.UnsignedAttributes)
                 if (attribute.Oid.Value == "1.2.840.113549.1.9.16.2.14")
-                    foreach (var token in attribute.Values) Collect(token.RawData, found);
+                    foreach (var token in attribute.Values) Collect(token.RawData, found, depth + 1);
     }
 }

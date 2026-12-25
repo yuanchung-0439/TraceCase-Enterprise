@@ -36,7 +36,8 @@ export function KeepStrip({ doc, me, asked, onAct }: { doc: Doc; me: S<"MeView">
             icon={Archive}
             action={
               doc.actions.includes("manage") &&
-              !doc.held && (
+              !doc.held &&
+              (doc.keeping !== "NoRule" || !doc.type) && (
                 <button type="button" className="danger" onClick={() => onAct("destroy")}>
                   <Icon of={FileX2} />
                   申請銷毀
@@ -45,6 +46,8 @@ export function KeepStrip({ doc, me, asked, onAct }: { doc: Doc; me: S<"MeView">
             }
           >
             <strong>已封存，只能閱讀。</strong>
+            {doc.keeping === "NoRule" && doc.type && "這個類型還沒有設定保存期限，要請文管人員設定後才能申請銷毀。"}
+            {doc.keeping === "NeverInForce" && "它沒有生效過，沒有保存期限。"}
             {doc.retainUntil && (doc.retainUntil <= today() ? `保存期限在 ${day(doc.retainUntil)} 屆滿，可以申請銷毀。` : `要保存到 ${day(doc.retainUntil)}，在那之前不能銷毀。`)}
           </Strip>
         ))}

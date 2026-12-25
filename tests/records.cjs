@@ -222,20 +222,9 @@ if (shots) mkdirSync(shots, { recursive: true });
       await button(boss, "封存").click();
       await button(boss.getByRole("dialog"), "封存").click();
       await boss.getByText("已封存，只能閱讀。").waitFor();
-      await button(boss, "申請銷毀").click();
-      const ask = boss.getByRole("dialog");
-      await ask.getByLabel("原因").fill("保存期滿，沒有其他用途。");
-      await ask
-        .getByRole("list", { name: "會經過的關卡" })
-        .getByText(guard.name)
-        .waitFor();
-      await shot(boss, "05-ask-destroy");
       // The type has no period yet, so nobody can say that its time is over.
-      await button(ask, "送出申請").click();
-      await ask
-        .getByRole("alert")
-        .filter({ hasText: "還沒有設定保存期限" })
-        .waitFor();
+      await boss.getByText("還沒有設定保存期限").waitFor();
+      assert.equal(await button(boss, "申請銷毀").count(), 0);
 
       const keeper = await visit(guard);
       await keeper.goto("/admin/types");
@@ -254,6 +243,15 @@ if (shots) mkdirSync(shots, { recursive: true });
       await row(keeper, "內部表單").getByText("失效後 5 年").waitFor();
       await row(keeper, "內部表單").getByText("每 12 個月複審").waitFor();
 
+      await boss.reload();
+      await button(boss, "申請銷毀").click();
+      const ask = boss.getByRole("dialog");
+      await ask.getByLabel("原因").fill("保存期滿，沒有其他用途。");
+      await ask
+        .getByRole("list", { name: "會經過的關卡" })
+        .getByText(guard.name)
+        .waitFor();
+      await shot(boss, "05-ask-destroy");
       await button(ask, "送出申請").click();
       await boss.getByText(/銷毀申請已送出/).waitFor();
       await shot(boss, "07-asked");

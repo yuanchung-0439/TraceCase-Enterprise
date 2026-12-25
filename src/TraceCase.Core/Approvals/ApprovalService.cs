@@ -148,6 +148,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         var (approval, version) = await Load(actor, id);
         var why = Organization.Text(note, "結束原因", 1000, lines: true);
         if (approval.State != ApprovalState.Failed) throw Closed();
+        DemandUndone(version);
         await Close(approval, version, ApprovalState.Returned);
         Log(actor, "close", approval, version, new { approval.Problem, note = why });
         await db.SaveChangesAsync();
@@ -180,11 +181,18 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         await using var tx = await db.Database.BeginTransactionAsync();
         var (approval, version) = await Load(actor, id);
         if (approval.RequesterId != actor) throw new Fault("requester_only", "只有申請人可以撤回。", 403);
+        DemandUndone(version);
         if (!CanWithdraw(approval)) throw Closed();
         await Close(approval, version, ApprovalState.Withdrawn);
         Log(actor, "withdraw", approval, version);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
+    }
+
+    /// <summary>Once a document is being destroyed, stopping would leave files behind and no certificate.</summary>
+    static void DemandUndone(Version version)
+    {
+        if (version.Document.DestroyedAt is not null) throw new Fault("destruction_started", "銷毀已經開始，不能撤回或結束，只能由平台管理員重試到完成。");
     }
 
     /// <summary>While the platform itself works there is nothing to stop. Waiting for a person is different.</summary>
@@ -235,9 +243,10 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     public async Task<IReadOnlyList<string>> Actions(Actor actor, Approval approval)
     {
         List<string> actions = [];
-        if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.AddRange(["retry", "close"]);
+        var begun = approval.Kind == ApprovalKind.Destroy && await db.Documents.AnyAsync(d => d.Id == approval.DocumentId && d.DestroyedAt != null);
+        if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.AddRange(begun ? ["retry"] : ["retry", "close"]);
         if (approval.State == ApprovalState.Signing && approval.NextSigner is { CheckKey: null } next && next.PersonId == actor.Id) actions.AddRange(["sign", "decline"]);
-        if (approval.RequesterId == actor.Id) return CanWithdraw(approval) ? ["withdraw", .. actions] : await HasLink(approval) ? ["link", .. actions] : actions;
+        if (approval.RequesterId == actor.Id) return CanWithdraw(approval) && !begun ? ["withdraw", .. actions] : await HasLink(approval) ? ["link", .. actions] : actions;
         if (approval.State == ApprovalState.Open && await Waiting(actor.Id, approval) is not null) actions.AddRange(["approve", "return", "transfer", "add"]);
         if (actor.Duties.HasFlag(Duty.Records) && approval.Steps.Any(s => s.Seats.Any(x => CanReassign(approval, s, x)))) actions.Add("reassign");
         return actions;

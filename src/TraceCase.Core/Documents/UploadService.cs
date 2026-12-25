@@ -63,7 +63,7 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
 
     /// <summary>Nothing in it was ever released or still can be, so it must not keep a name colleagues cannot see.</summary>
     IQueryable<Document> Dead() => db.Documents.Where(d => d.DeletedAt == null && d.CurrentVersion == null
-        && !db.Versions.Any(v => v.DocumentId == d.Id && v.Safety != Safety.Blocked));
+        && !db.Versions.Any(v => v.DocumentId == d.Id && v.Safety != Safety.Blocked) && !Governance.Retention.Held(db).Contains(d.Id));
 
     public async Task<Upload> Find(Guid actor, Guid id) =>
         await db.Uploads.AsNoTracking().Include(u => u.Parts).SingleOrDefaultAsync(u => u.Id == id && u.OwnerId == actor) ?? throw AccessPolicy.Missing();

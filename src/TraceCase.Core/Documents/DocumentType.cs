@@ -37,6 +37,13 @@ public sealed class DocumentTypes(TraceDb db, AuditLog audit)
             throw new Fault("bad_rule", "保存期限需為 1 到 100 年，複審週期需為 1 到 120 個月。", 422);
         var type = id is null ? null : await db.DocumentTypes.SingleOrDefaultAsync(t => t.Id == id) ?? throw Missing();
         if (type is null) db.DocumentTypes.Add(type = new() { Name = name, Signature = input.Signature });
+        if (Governance.Retention.Shorter(type.RetentionYears, type.RetentionFrom, input.RetentionYears, input.RetentionFrom))
+        {
+            // Whoever adds a hold locks its documents, so none can slip in between.
+            await db.Database.ExecuteSqlAsync($"select 1 from documents where type_id = {type.Id} for share");
+            if (await Governance.Retention.Held(db).AnyAsync(h => db.Documents.Any(d => d.Id == h && d.TypeId == type.Id)))
+                throw new Fault("legal_hold", "這個類型有文件在法務保留中，保存期限只能延長，不能縮短。");
+        }
         var before = new { type.RetentionYears, type.RetentionFrom, type.ReviewMonths };
         (type.Name, type.Signature, type.Active) = (name, input.Signature, input.Active);
         (type.RetentionYears, type.RetentionFrom, type.ReviewMonths) = (input.RetentionYears, input.RetentionFrom, input.ReviewMonths);

@@ -205,8 +205,11 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
     async Task<IReadOnlyList<string>> Block(Version version, string reason)
     {
         var unused = await edits.Blocked(version, reason);
-        (version.Safety, version.Reason, version.ObjectKey) = (Safety.Blocked, reason, null);
+        (version.Safety, version.Reason) = (Safety.Blocked, reason);
         Log(version, "version.inspect", "blocked", new { reason });
+        // Under a legal hold the file stays in quarantine, where nobody can open it.
+        if (await Governance.Retention.Held(db).ContainsAsync(version.DocumentId)) return [.. unused.Where(k => k != version.ObjectKey)];
+        version.ObjectKey = null;
         return unused;
     }
 

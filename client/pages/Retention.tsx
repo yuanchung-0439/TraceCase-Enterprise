@@ -30,7 +30,8 @@ const State = ({ item: d }: { item: Item }) => {
     </span>
   );
 };
-const until = (d: Item) => (d.held ? "解除保留前不會到期" : !d.retainUntil ? "沒有期限" : d.retainUntil <= today() ? `${day(d.retainUntil)}，已到期` : day(d.retainUntil));
+const NO_DATE: Record<Item["keeping"], string> = { NoRule: "類型未設定期限", InUse: "使用中，尚未起算", NeverInForce: "未曾生效，不需保存", Dated: "" };
+const until = (d: Item) => (d.held ? "解除保留前不會到期" : !d.retainUntil ? NO_DATE[d.keeping] : d.retainUntil <= today() ? `${day(d.retainUntil)}，已到期` : day(d.retainUntil));
 
 function Table({ items, picked, toggle }: { items: Item[]; picked?: Set<string>; toggle?: (id: string) => void }) {
   return (

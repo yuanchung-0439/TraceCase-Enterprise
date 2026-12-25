@@ -168,7 +168,7 @@ function OneCase({ id, me }: { id: string; me: S<"MeView"> }) {
                   <li key={line}>{line}</li>
                 ))}
               </ul>
-              {c.count > (c.detail?.split("\n").length ?? 0) && <p className="quiet">這裡只列出其中一部分。伺服器的 audit verify 指令會列出全部。</p>}
+              {c.count > (c.detail?.split("\n").length ?? 0) && <p className="quiet">這裡只列出其中一部分。伺服器的 verify-audit 指令會列出全部。</p>}
             </>
           ) : (
             <>

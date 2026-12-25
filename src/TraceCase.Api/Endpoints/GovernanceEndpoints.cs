@@ -11,7 +11,7 @@ using TraceCase.Core.Spaces;
 namespace TraceCase.Api.Endpoints;
 
 /// <summary>What records staff see of a document they may not open: facts about it, never what is in it.</summary>
-public sealed record RecordItem(Guid Id, string Name, string SpaceName, string? Type, string ResponsibleName, DateOnly? RetainUntil, bool Held, DateTimeOffset? ArchivedAt, DateTimeOffset? DeletedAt);
+public sealed record RecordItem(Guid Id, string Name, string SpaceName, string? Type, string ResponsibleName, DateOnly? RetainUntil, Keeping Keeping, bool Held, DateTimeOffset? ArchivedAt, DateTimeOffset? DeletedAt);
 public sealed record HoldView(Guid Id, string Name, string Reason, string CreatedBy, DateTimeOffset At, DateTimeOffset? ReleasedAt, string? ReleasedBy, string? ReleaseNote, int Documents);
 public sealed record DueReview(Guid Id, string Name, DateOnly NextReviewOn);
 /// <summary>SpaceName is null for the personal space. Documents holds the first 200 of Count.</summary>
@@ -121,7 +121,7 @@ static class GovernanceEndpoints
         var shown = rows.Take(PageSize).ToList();
         var ids = shown.Select(r => r.Document.Id).ToList();
         var versions = (await db.Versions.AsNoTracking().Where(v => ids.Contains(v.DocumentId)).ToListAsync()).ToLookup(v => v.DocumentId);
-        return new([.. shown.Select(r => new RecordItem(r.Document.Id, r.Document.Name, r.Space, r.Type?.Name, r.By, Retention.Until(r.Type, versions[r.Document.Id]),
+        return new([.. shown.Select(r => new RecordItem(r.Document.Id, r.Document.Name, r.Space, r.Type?.Name, r.By, Retention.Until(r.Type, versions[r.Document.Id]), Retention.Why(r.Type, [.. versions[r.Document.Id]]),
             r.Held, r.Document.ArchivedAt, r.Document.DeletedAt))], rows.Count > PageSize ? shown[^1].Document.Id.ToString() : null);
     }
 

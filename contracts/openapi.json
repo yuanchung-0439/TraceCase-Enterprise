@@ -4914,6 +4914,7 @@
           "archivedAt",
           "nextReviewOn",
           "retainUntil",
+          "keeping",
           "held"
         ],
         "type": "object",
@@ -5045,6 +5046,16 @@
               "string"
             ],
             "format": "date"
+          },
+          "keeping": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Keeping"
+              }
+            ]
           },
           "held": {
             "type": "boolean"
@@ -5817,6 +5828,14 @@
         ]
       },
       "JsonElement": { },
+      "Keeping": {
+        "enum": [
+          "NoRule",
+          "InUse",
+          "NeverInForce",
+          "Dated"
+        ]
+      },
       "LeftDocument": {
         "required": [
           "id",
@@ -6837,6 +6856,7 @@
           "type",
           "responsibleName",
           "retainUntil",
+          "keeping",
           "held",
           "archivedAt",
           "deletedAt"
@@ -6868,6 +6888,9 @@
               "string"
             ],
             "format": "date"
+          },
+          "keeping": {
+            "$ref": "#/components/schemas/Keeping"
           },
           "held": {
             "type": "boolean"

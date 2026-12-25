@@ -5,6 +5,9 @@ using Version = TraceCase.Core.Documents.Version;
 
 namespace TraceCase.Core.Governance;
 
+/// <summary>Why a document has a last day to be kept, or none.</summary>
+public enum Keeping { NoRule, InUse, NeverInForce, Dated }
+
 /// <summary>How long a document must be kept, and who may shorten that.</summary>
 public static class Retention
 {
@@ -18,6 +21,14 @@ public static class Retention
         var lived = all.Where(WasInForce).ToList();
         return (type.RetentionFrom == RetentionStart.Effective ? lived.Max(v => v.EffectiveOn) : lived.Max(v => v.RetiredOn))?.AddYears(years);
     }
+
+    public static Keeping Why(DocumentType? type, IReadOnlyCollection<Version> versions) =>
+        versions.Any(v => v.Stage is Stage.Approved or Stage.Effective) is var used && !used && !versions.Any(WasInForce) ? Keeping.NeverInForce
+        : type?.RetentionYears is null ? Keeping.NoRule : used ? Keeping.InUse : Keeping.Dated;
+
+    /// <summary>Fewer years, or counting from an earlier day. No period at all means that it is never destroyed.</summary>
+    public static bool Shorter(int? years, RetentionStart from, int? nextYears, RetentionStart nextFrom) =>
+        nextYears is { } next && years is { } now && (next < now || from == RetentionStart.Retired && nextFrom == RetentionStart.Effective);
 
     public static Task<bool> Lived(TraceDb db, Guid documentId) =>
         db.Versions.AnyAsync(v => v.DocumentId == documentId && (v.Stage == Stage.Effective || v.Stage == Stage.Retired && v.RetiredOn >= v.EffectiveOn));
@@ -34,10 +45,10 @@ public static class Retention
     /// <summary>Another type must not end the duty to keep it earlier.</summary>
     public static async Task DemandNotShorter(TraceDb db, Document document, Guid? next)
     {
-        var years = await db.DocumentTypes.Where(t => t.Id == document.TypeId || t.Id == next).ToDictionaryAsync(t => t.Id, t => t.RetentionYears);
-        if (document.TypeId is not { } now || years[now] is not { } kept || !await Lived(db, document.Id)) return;
-        if (next is not { } then || years[then] < kept)
-            throw new Fault("retention_shorter", $"這份文件曾經生效，依目前的類型要保存 {kept} 年，不能改成保存期限較短或沒有類型。");
+        var types = await db.DocumentTypes.AsNoTracking().Where(t => t.Id == document.TypeId || t.Id == next).ToDictionaryAsync(t => t.Id);
+        if (document.TypeId is not { } id || types[id] is not { RetentionYears: { } kept } now || !await Lived(db, document.Id)) return;
+        if (next is not { } then || Shorter(kept, now.RetentionFrom, types[then].RetentionYears, types[then].RetentionFrom))
+            throw new Fault("retention_shorter", $"這份文件曾經生效，依目前的類型要從{(now.RetentionFrom == RetentionStart.Retired ? "失效" : "生效")}日起保存 {kept} 年，不能改成更早到期或沒有類型。");
     }
 
     public static async Task DemandDeletable(TraceDb db, Document document)

@@ -78,6 +78,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         {
             e.HasIndex(x => new { x.DocumentId, x.Id });
             e.HasIndex(x => x.At);
+            e.HasIndex(x => new { x.ActorId, x.At });
         });
         model.Entity<Person>(e =>
         {

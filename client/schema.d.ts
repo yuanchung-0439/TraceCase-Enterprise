@@ -4621,6 +4621,7 @@ export interface components {
             nextReviewOn: null | string;
             /** Format: date */
             retainUntil: null | string;
+            keeping: null | components["schemas"]["Keeping"];
             held: boolean;
         };
         DoneInput: {
@@ -4831,6 +4832,8 @@ export interface components {
         /** @enum {unknown} */
         InboxView: "Waiting" | "Sent" | "Finished" | "Stuck";
         JsonElement: unknown;
+        /** @enum {unknown} */
+        Keeping: "NoRule" | "InUse" | "NeverInForce" | "Dated";
         LeftDocument: {
             /** Format: uuid */
             id: string;
@@ -5089,6 +5092,7 @@ export interface components {
             responsibleName: string;
             /** Format: date */
             retainUntil: null | string;
+            keeping: components["schemas"]["Keeping"];
             held: boolean;
             /** Format: date-time */
             archivedAt: null | string;

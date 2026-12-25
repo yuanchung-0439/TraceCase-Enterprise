@@ -550,6 +550,9 @@ namespace TraceCase.Core.Migrations
                     b.HasIndex("At")
                         .HasDatabaseName("ix_audit_events_at");
 
+                    b.HasIndex("ActorId", "At")
+                        .HasDatabaseName("ix_audit_events_actor_id_at");
+
                     b.HasIndex("DocumentId", "Id")
                         .HasDatabaseName("ix_audit_events_document_id_id");
 
