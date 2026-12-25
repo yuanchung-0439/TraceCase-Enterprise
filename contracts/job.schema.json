@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "tracecase-job-2",
+  "$id": "tracecase-job-3",
   "title": "Work handed to the document engine, and its reports",
   "$defs": {
     "inspection": {
@@ -47,7 +47,8 @@
           "enum": [
             "off",
             "clean",
-            "infected"
+            "infected",
+            "large"
           ]
         },
         "displayOnly": {
@@ -83,7 +84,8 @@
         "scan",
         "previous",
         "stamp",
-        "roots"
+        "roots",
+        "crls"
       ],
       "properties": {
         "id": {
@@ -96,11 +98,13 @@
             "preview",
             "render",
             "seal",
-            "verify"
+            "verify",
+            "verifypersonal",
+            "extend"
           ]
         },
         "schema": {
-          "const": 2
+          "const": 3
         },
         "lease": {
           "type": "string",
@@ -190,6 +194,21 @@
               }
             }
           ]
+        },
+        "crls": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "contentEncoding": "base64"
+              }
+            }
+          ],
+          "description": "Revocation lists, because the engine has no network."
         }
       }
     },
@@ -458,6 +477,164 @@
         },
         "retry": {
           "type": "boolean"
+        }
+      }
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "text",
+        "rows",
+        "image",
+        "notice",
+        "search"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "page",
+            "image",
+            "text",
+            "table",
+            "masked"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "rows": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "search": {
+          "type": "string",
+          "description": "The words this page shows, for finding the document. Empty when the page is hidden."
+        }
+      }
+    },
+    "done-verifypersonal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result"
+      ],
+      "properties": {
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "valid",
+            "trusted",
+            "wholeFile",
+            "timestamp",
+            "signer",
+            "earlierSignaturesValid",
+            "unchanged",
+            "added",
+            "certificate",
+            "locked",
+            "revoked"
+          ],
+          "properties": {
+            "valid": {
+              "type": "boolean"
+            },
+            "trusted": {
+              "type": "boolean"
+            },
+            "wholeFile": {
+              "type": "boolean"
+            },
+            "timestamp": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "signer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "earlierSignaturesValid": {
+              "type": "boolean"
+            },
+            "unchanged": {
+              "type": "boolean"
+            },
+            "added": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "certificate": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "revoked": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "done-extend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result"
+      ],
+      "properties": {
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "before",
+            "after",
+            "length"
+          ],
+          "properties": {
+            "before": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "after": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     }

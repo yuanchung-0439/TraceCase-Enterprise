@@ -2,6 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Editing;
+using TraceCase.Core.Governance;
+using TraceCase.Core.Security;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core.Documents;
@@ -9,7 +12,7 @@ namespace TraceCase.Core.Documents;
 public sealed record DocumentChange(string Name, Guid ResponsibleId, Guid? FolderId = null, Guid? TypeId = null);
 public sealed record ShareInput(PrincipalKind Kind, Guid PrincipalId, SpaceRole Role, DateTimeOffset? ExpiresAt = null);
 
-public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, Publishing publishing, AuditLog audit, TimeProvider clock)
+public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceService spaces, Publishing publishing, CheckOutService checkOuts, LevelPolicies policies, AuditLog audit, TimeProvider clock)
 {
     public async Task Update(Guid actor, Guid id, uint revision, DocumentChange change)
     {
@@ -18,9 +21,11 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
         var manages = await access.RoleOn(actor, id) == SpaceRole.Manager;
         var name = FileNames.Clean(change.Name);
         FileNames.SameType(document.Name, name);
-        if ((name, change.FolderId, change.TypeId) != (document.Name, document.FolderId, document.TypeId)) await Lifecycle.DemandEditable(db, id);
+        if ((name, change.FolderId, change.TypeId) != (document.Name, document.FolderId, document.TypeId)) await checkOuts.DemandEditable(actor, id);
         if (change.TypeId != document.TypeId)
         {
+            await Retention.DemandFree(db, id);
+            await Retention.DemandNotShorter(db, document, change.TypeId);
             if (change.TypeId is { } type && !await db.DocumentTypes.AnyAsync(t => t.Id == type && t.Active)) throw DocumentTypes.Missing();
             // Viewers would see drafts, or lose the version they rely on.
             if (!manages && await db.Versions.AnyAsync(v => v.DocumentId == id && v.Stage >= Stage.Approved))
@@ -45,6 +50,7 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
         var before = new { document.Name, document.FolderId, document.ResponsibleId, document.TypeId };
         (document.Name, document.FolderId, document.ResponsibleId, document.TypeId, document.UpdatedAt) =
             (name, change.FolderId, change.ResponsibleId, change.TypeId, clock.GetUtcNow());
+        if (before.TypeId != change.TypeId) await Reviews.Plan(db, document, await access.InForce(id).MaxAsync(v => v.EffectiveOn));
         // Without a type, readers go by the newest version.
         if (before.TypeId is not null && change.TypeId is null && document.CurrentVersion is { } number)
             await publishing.Settle(await db.Versions.Include(v => v.Document).SingleAsync(v => v.DocumentId == id && v.Number == number));
@@ -64,7 +70,8 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     public async Task Delete(Guid actor, Guid id)
     {
         var document = await access.Demand(actor, id, DocAction.Edit);
-        await Lifecycle.DemandEditable(db, id);
+        await checkOuts.DemandEditable(actor, id);
+        await Retention.DemandDeletable(db, document);
         document.DeletedAt = clock.GetUtcNow();
         Log(actor, "document.delete", document);
         await db.SaveChangesAsync();
@@ -72,11 +79,15 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
 
     public async Task Restore(Guid actor, Guid id)
     {
-        var document = await access.Restorable(actor).SingleOrDefaultAsync(d => d.Id == id) ?? throw AccessPolicy.Missing();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlAsync($"select 1 from documents where id = {id} for update");
+        var document = await (await access.Restorable(actor)).SingleOrDefaultAsync(d => d.Id == id) ?? throw AccessPolicy.Missing();
+        await DestroyOutcome.DemandStaying(db, id);
         await CheckName(document, document.Name, document.FolderId);
         document.DeletedAt = null;
         Log(actor, "document.restore", document);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 
     public async Task<Grant> Share(Guid actor, Guid id, ShareInput input)
@@ -125,12 +136,12 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
             throw ReadingOnly();
         var level = LevelRules.Of(version);
         if (level == Level.L5) throw TopLevel();
-        switch (LevelRules.Download(level))
+        switch (await policies.Download(level))
         {
             case DownloadRule.Approval when !await (pass is null ? Passes(actor, versionId) : db.DownloadPasses.Where(p => p.ApprovalId == pass && p.PersonId == actor && p.VersionId == versionId)).AnyAsync():
-                throw ApprovalRequired();
+                throw ApprovalRequired(level);
             case DownloadRule.Purpose when string.IsNullOrWhiteSpace(purpose):
-                throw new Fault("purpose_required", "這是 L3 敏感文件，請填寫下載用途。", 422);
+                throw new Fault("purpose_required", $"這是 {level} 文件，請填寫下載用途。", 422);
         }
         return version;
     }
@@ -144,14 +155,15 @@ public sealed class DocumentService(TraceDb db, AccessPolicy access, SpaceServic
     /// <summary>Takes the pass for one transfer. Null when this file needs none. Of two transfers at once, one gets it.</summary>
     public async Task<Guid?> Spend(Guid actor, Version version)
     {
-        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Approval) return null;
+        var level = LevelRules.Of(version);
+        if (await policies.Download(level) != DownloadRule.Approval) return null;
         var now = clock.GetUtcNow();
         foreach (var id in await Passes(actor, version.Id).OrderBy(p => p.Until).Select(p => p.ApprovalId).ToListAsync())
             if (await Passes(actor, version.Id).Where(p => p.ApprovalId == id).ExecuteUpdateAsync(p => p.SetProperty(x => x.UsedAt, now)) == 1) return id;
-        throw ApprovalRequired();
+        throw ApprovalRequired(level);
     }
 
-    static Fault ApprovalRequired() => new("approval_required", "L4 機密文件需要核准才能下載。請先申請下載，核准後可在期限內下載一次。", 403);
+    static Fault ApprovalRequired(Level level) => new("approval_required", $"{level} 文件需要核准才能下載。請先申請下載，核准後可在期限內下載一次。", 403);
     public static Fault TopLevel() => new("l5_not_available", "L5 極機密文件不提供下載，只能線上預覽。", 403);
     public static Fault ReadingOnly() => new("reading_only", "簽核期間只能線上閱讀這份文件，不能下載。", 403);
 

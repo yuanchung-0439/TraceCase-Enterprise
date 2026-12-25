@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil, Plus, Search, TriangleAlert, Users } from "lucide-react";
 import { request, type S } from "../api";
 import { actionName, facts, resultName } from "../events";
 import { Members } from "../Members";
+import { Records } from "./Retention";
+import { ChainStrip, Security } from "./Security";
 import { PersonPicker, type Principal } from "../PersonPicker";
 import { useChanges } from "../live";
-import { Avatar, Dialog, Field, Icon, Link, Loading, Problem, Rings, SPACES, text, today, useAction, useData, when } from "../ui";
+import { Avatar, Dialog, Field, FileButton, Icon, Link, Loading, Problem, Rings, SPACES, text, today, useAction, useData, when } from "../ui";
 import { type ReviewQueue, Reviews } from "./Reviews";
 import { Routes, Stuck, type StuckCases, Types } from "./Routes";
 
@@ -22,6 +24,8 @@ type Position = Pick<S<"PositionView">, "departmentId" | "kind" | "isManager" | 
 
 interface Queues {
   me: S<"MeView">;
+  view?: string;
+  id?: string;
   reviews: ReviewQueue;
   stuck: StuckCases;
 }
@@ -33,21 +37,31 @@ const PAGES: { id: string; name: string; duty: S<"Duty">; also?: S<"Duty">; page
   { id: "routes", name: "簽核流程", duty: "Records", page: () => <Routes /> },
   { id: "stuck", name: "無法繼續的案件", duty: "Records", also: "PlatformAdmin", page: ({ me, stuck }) => <Stuck {...stuck} me={me} /> },
   { id: "reviews", name: "人工查核", duty: "Security", page: ({ reviews }) => <Reviews {...reviews} /> },
+  { id: "records", name: "文件保存", duty: "Records", page: ({ view, id }) => <Records view={view} id={id} /> },
+  { id: "security", name: "資安", duty: "Security", also: "Audit", page: ({ me, view, id }) => <Security me={me} view={view} id={id} /> },
   { id: "audit", name: "稽核", duty: "Audit", page: () => <Audit /> },
 ];
 const allowed = (me: S<"MeView">) => PAGES.filter((p) => me.duties.includes(p.duty) || (p.also && me.duties.includes(p.also)));
 export const administers = (me: S<"MeView">) => allowed(me).length > 0;
 
-export function Admin({ me, page }: { me: S<"MeView">; page?: string }) {
+export function Admin({ me, page, view, id }: { me: S<"MeView">; page?: string; view?: string; id?: string }) {
   const mine = allowed(me);
   const open = page ? mine.find((p) => p.id === page) : mine[0];
   const reviews = useData<S<"ReviewItem">[]>(me.duties.includes("Security") ? "/api/reviews" : null);
   const stuck = useData<S<"InboxPage">>(mine.some((p) => p.id === "stuck") ? "/api/inbox?view=Stuck&size=100" : null);
   useChanges(stuck.reload);
-  const counts: Record<string, number | undefined> = { reviews: reviews.data?.filter((r) => !r.mine).length, stuck: stuck.data?.items.length };
+  const cases = useData<S<"PageOfCaseView">>(mine.some((p) => p.id === "security") ? "/api/security/cases" : null);
+  useChanges(cases.reload);
+  const counts: Record<string, number | undefined> = { security: cases.data?.items.filter((c) => c.state !== "Closed").length, reviews: reviews.data?.filter((r) => !r.mine).length, stuck: stuck.data?.items.length };
+  const tabs = useRef<HTMLElement>(null);
+  // On a phone the open one may be beyond the edge.
+  useEffect(() => {
+    // The braces matter: Chrome returns a promise here, and React would take it for a clean-up.
+    tabs.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [open]);
   return (
     <>
-      <nav className="tabs" aria-label="管理項目">
+      <nav className="tabs" aria-label="管理項目" ref={tabs}>
         {mine.map((p) => (
           <Link key={p.id} href={`/admin/${p.id}`} current={p === open}>
             {p.name}
@@ -56,7 +70,7 @@ export function Admin({ me, page }: { me: S<"MeView">; page?: string }) {
         ))}
       </nav>
       {open ? (
-        <div key={open.id}>{open.page({ me, reviews, stuck })}</div>
+        <div key={open.id}>{open.page({ me, view, id, reviews, stuck })}</div>
       ) : (
         <main className="lost">
           <Rings tones="jajgj" className="pale" />
@@ -70,9 +84,9 @@ export function Admin({ me, page }: { me: S<"MeView">; page?: string }) {
 
 const DUTIES: [S<"Duty">, string][] = [
   ["PlatformAdmin", "平台管理：人員、部門與空間"],
-  ["Security", "資安：人工查核檔案"],
-  ["Audit", "稽核：查詢全部紀錄"],
-  ["Records", "文件管理：文件類型、簽核流程與改派案件"],
+  ["Security", "資安：人工查核、資安案件與分級規則"],
+  ["Audit", "稽核：查詢全部紀錄、複核資安案件"],
+  ["Records", "文件管理：文件類型、簽核流程、保存與銷毀"],
 ];
 const KINDS: Record<S<"PositionKind">, string> = { Primary: "主要", Concurrent: "兼任", Acting: "代理" };
 
@@ -345,7 +359,48 @@ function EditPerson({ person: given, departments, onClose }: { person: Person; d
         <p role="status">{saved}</p>
         {warning && <p className="notice">{warning}</p>}
       </form>
+      <Card person={person} />
     </Dialog>
+  );
+}
+
+/** The public half of the card that someone signs with. */
+function Card({ person }: { person: Person }) {
+  const path = `/api/admin/people/${person.id}/certificate`;
+  const { data, error, reload } = useData<S<"CardView">>(path);
+  const { busy, error: refused, run } = useAction();
+  const none = error?.status === 404;
+  const card = none ? undefined : data;
+  return (
+    <section className="stack">
+      <h3>個人憑證</h3>
+      {error && !none && <Problem error={error} />}
+      {card && (
+        <dl>
+          <dt>持有人</dt>
+          <dd>{card.subject}</dd>
+          <dt>有效期</dt>
+          <dd>有效到 {when(card.notAfter, true)}</dd>
+          <dt>識別碼</dt>
+          <dd>
+            <code>{card.thumbprint}</code>
+          </dd>
+        </dl>
+      )}
+      {none && <p className="quiet">還沒有登記。登記後，才能指定{person.name}用自己的憑證簽署文件。</p>}
+      <div className="line">
+        <FileButton second accept=".cer,.crt,.pem" disabled={busy} onFiles={([file]) => file && void run(() => request("PUT", path, file).then(reload))}>
+          {card ? "上傳憑證並更換" : "上傳憑證"}
+        </FileButton>
+        {card && (
+          <button type="button" className="danger" disabled={busy} onClick={() => void run(() => request("DELETE", path).then(reload))}>
+            移除
+          </button>
+        )}
+      </div>
+      <Problem error={refused} />
+      <p className="quiet">上傳憑證的公開部分（.cer 或 .pem），不要上傳含有私鑰的檔案。</p>
+    </section>
   );
 }
 
@@ -586,6 +641,7 @@ function Audit() {
   return (
     <main>
       <h1 tabIndex={-1}>稽核</h1>
+      <ChainStrip />
       <form
         className="tools"
         onSubmit={(e) => {

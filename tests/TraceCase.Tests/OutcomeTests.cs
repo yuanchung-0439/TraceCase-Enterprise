@@ -131,6 +131,18 @@ public class OutcomeTests(Fixture fixture) : PipelineTest(fixture)
     }
 
     [Fact]
+    public async Task What_was_too_large_to_scan_is_never_released_by_itself()
+    {
+        requireAntivirus = "true";
+        Main = Api();
+        var (engine, job, id) = await Inspecting();
+        await Refused(422, "bad_result", Report(engine, job, "done", new { result = Scan(antivirus: "large") }));
+        await Done(engine, job, Scan(antivirus: "large") with { Verdict = "opaque" });
+        await RunInternal();
+        await Is(id, Safety.NeedsReview, "opaque");
+    }
+
+    [Fact]
     public async Task An_outage_retries_with_growing_pauses_and_never_gives_up()
     {
         var (engine, job, id) = await Inspecting();

@@ -5,6 +5,7 @@ using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Editing;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
 using Version = TraceCase.Core.Documents.Version;
@@ -12,7 +13,7 @@ using Version = TraceCase.Core.Documents.Version;
 namespace TraceCase.Core.Jobs;
 
 /// <summary>The only place that moves a version between safety states. The engine reports facts; this decides.</summary>
-public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, Policy policy, SealOutcome seals, Publishing publishing, AuditLog audit, TimeProvider clock)
+public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, Policy policy, SealOutcome seals, Publishing publishing, EditOutcome edits, AuditLog audit, TimeProvider clock)
 {
     public const string Outage = "dependency_unavailable";
 
@@ -20,29 +21,30 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         var job = await jobs.Hold(id, lease);
-        var quarantined = job.Version.ObjectKey!;
         job.State = JobState.Done;
+        IReadOnlyList<string> unused = [];
         var matches = job.Version.Sha256 is null || job.Version.Sha256 == sha256;
         if (matches)
         {
             job.Version.Sha256 = sha256;
             jobs.Add(JobKind.Inspect, job.VersionId);
         }
-        else Block(job.Version, "hash_mismatch");
+        else unused = await Block(job.Version, "hash_mismatch");
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        if (!matches) await objects.Delete(Zone.Q, quarantined);
+        await Drop(unused);
     }
 
     public async Task Apply(Guid id, Guid lease, InspectResult result)
     {
-        if (result is not { Verdict: "ok" or "opaque" or "blocked", Antivirus: "off" or "clean" or "infected" }
+        if (result is not { Verdict: "ok" or "opaque" or "blocked", Antivirus: "off" or "clean" or "infected" or "large" }
+            || result is { Antivirus: "large", Verdict: "ok" }
             || result.Verdict == "blocked" != result.Reason is not null)
             throw new Fault("bad_result", "檢測結果的內容不一致。", 422);
         await using var tx = await db.Database.BeginTransactionAsync();
         var job = await jobs.Hold(id, lease);
         var version = job.Version;
-        var quarantined = version.ObjectKey!;
+        IReadOnlyList<string> unused = [];
         if (job.PolicyRevision != policy.Revision)
         {
             job.State = JobState.Done;
@@ -54,7 +56,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         {
             job.State = JobState.Done;
             version.Findings = JsonSerializer.SerializeToDocument(result, Contract.Json);
-            if (result.Verdict == "blocked") Block(version, result.Reason!);
+            if (result.Verdict == "blocked") unused = await Block(version, result.Reason!);
             else
             {
                 version.Level = LevelRules.Final(version.Chosen, result.Level, await Previous(version));
@@ -66,8 +68,13 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         }
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        // shortcut: a failed delete leaves an unreachable blocked file in quarantine; add a sweep if the bucket grows.
-        if (version.Safety == Safety.Blocked) await objects.Delete(Zone.Q, quarantined);
+        await Drop(unused);
+    }
+
+    // shortcut: a failed delete leaves an unreachable blocked file in quarantine; add a sweep if the bucket grows.
+    async Task Drop(IReadOnlyList<string> quarantined)
+    {
+        foreach (var key in quarantined) await objects.Delete(Zone.Q, key);
     }
 
     public async Task Previewed(Guid id, Guid lease, PreviewResult result)
@@ -90,6 +97,7 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         var quarantined = version.ObjectKey!;
         job.State = JobState.Done;
         await publishing.Arrive(version, await Previous(version));
+        await edits.Released(version, quarantined);
         (version.Safety, version.Reason, version.ObjectKey) = (Safety.Available, null, key);
         (document.CurrentVersion, document.UpdatedAt) = (version.Number, clock.GetUtcNow());
         // A person cleared this one because the engine could not read it, so there is nothing safe to render.
@@ -109,10 +117,10 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         await db.Database.ExecuteSqlAsync($"select 1 from documents where id = (select document_id from versions where id = {versionId}) for update");
         var version = await db.Versions.Include(v => v.Document).SingleOrDefaultAsync(v => v.Id == versionId && v.Safety == Safety.NeedsReview)
             ?? throw AccessPolicy.Missing();
-        if (version.UploadedById == reviewer) throw new Fault("self_review", "不可查核自己上傳的檔案，請由另一位資安人員處理。", 403);
+        if (version.UploadedById == reviewer || await db.VersionEditors.AnyAsync(e => e.VersionId == versionId && e.PersonId == reviewer)) throw new Fault("self_review", "不可查核自己上傳或參與編輯的檔案，請由另一位資安人員處理。", 403);
         if (approve && version.Level == Level.L5)
             throw new Fault("approval_required", "L5 極機密文件需要雙人核准，此功能尚未開放。目前只能退回。", 403);
-        var quarantined = version.ObjectKey!;
+        IReadOnlyList<string> unused = [];
         version.ReviewNote = note;
         audit.Append(new(reviewer, "version.clear", approve ? "ok" : "rejected", version.Document.SpaceId, version.DocumentId, version.Id, new { note, version.Reason }));
         if (approve)
@@ -120,10 +128,10 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
             (version.Safety, version.Reason, version.ClearedById) = (Safety.Checking, null, reviewer);
             jobs.Add(JobKind.Release, version.Id);
         }
-        else Block(version, "rejected");
+        else unused = await Block(version, "rejected");
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        if (!approve) await objects.Delete(Zone.Q, quarantined);
+        await Drop(unused);
     }
 
     public async Task Fail(Guid id, Guid lease, string code, bool retry)
@@ -194,10 +202,16 @@ public sealed class InspectionOutcome(TraceDb db, JobQueue jobs, ObjectStore obj
         if (version.Level is null or < Level.L4) version.Level = Level.L4;
     }
 
-    void Block(Version version, string reason)
+    /// <summary>Returns the files to delete once this is stored.</summary>
+    async Task<IReadOnlyList<string>> Block(Version version, string reason)
     {
-        (version.Safety, version.Reason, version.ObjectKey) = (Safety.Blocked, reason, null);
+        var unused = await edits.Blocked(version, reason);
+        (version.Safety, version.Reason) = (Safety.Blocked, reason);
         Log(version, "version.inspect", "blocked", new { reason });
+        // Under a legal hold the file stays in quarantine, where nobody can open it.
+        if (await Governance.Retention.Held(db).ContainsAsync(version.DocumentId)) return [.. unused.Where(k => k != version.ObjectKey)];
+        version.ObjectKey = null;
+        return unused;
     }
 
     void Log(Version version, string action, string result, object detail) =>

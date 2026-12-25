@@ -375,6 +375,8 @@ if (shots) mkdirSync(shots, { recursive: true });
       await keys.getByRole("link", { name: "文件", exact: true }).waitFor();
       await focus(keys, "文件", "a");
       await keys.keyboard.press("Enter");
+      await keys.waitForURL("**/files");
+      await side(keys, people.fin.space).waitFor(); // Tab only finds what has arrived.
       await focus(keys, people.fin.space, "a");
       await keys.keyboard.press("Enter");
       await row(keys, "週報.csv").waitFor();
@@ -383,6 +385,7 @@ if (shots) mkdirSync(shots, { recursive: true });
       await keys.getByRole("tab", { name: "版本" }).waitFor();
       await focus(keys, "版本", "tab");
       await keys.keyboard.press("ArrowRight");
+      await keys.keyboard.press("ArrowRight"); // Past the discussion.
       await focus(keys, "分享給");
       await keys.keyboard.type(people.ga.name);
       await keys.getByRole("option", { name: people.ga.name }).waitFor();
@@ -533,14 +536,16 @@ if (shots) mkdirSync(shots, { recursive: true });
       await page
         .getByRole("heading", { level: 1, name: "「週報」的搜尋結果" })
         .waitFor();
-      await row(page, "週報.csv").waitFor();
-      const within = page.getByRole("navigation", { name: "搜尋範圍" });
-      await within.getByRole("link", { name: "與我分享" }).click();
-      await page.getByText("沒有檔名符合的文件").waitFor();
-      await within.getByRole("link", { name: people.fin.space }).click();
-      await row(page, "週報.csv").waitFor();
+      const hit = page.getByRole("link", { name: "週報.csv", exact: true });
+      await hit.waitFor();
+      const within = page.getByRole("combobox", { name: "空間" });
+      await within.selectOption({ label: "與我分享" });
+      await page.getByText("沒有符合「週報」的文件").waitFor();
+      await within.selectOption({ label: people.fin.space });
+      await hit.waitFor();
       await shot(page, "13-search");
-      await row(page, "週報.csv").getByText(people.fin.space).click();
+      await side(page, people.fin.space).click();
+      await row(page, "週報.csv").locator("td").nth(1).click();
       await page.getByRole("heading", { level: 1, name: "週報.csv" }).waitFor();
       assert.equal(
         await side(page, people.fin.space).getAttribute("aria-current"),
@@ -599,9 +604,9 @@ if (shots) mkdirSync(shots, { recursive: true });
         .waitFor();
       assert.equal(await page.getByRole("dialog").count(), 0);
       await page.getByRole("button", { name: "搜尋" }).click();
-      await page.keyboard.type("連線");
+      await page.keyboard.type("週報");
       await page.keyboard.press("Enter");
-      await row(page, "連線設定.txt").getByText("已攔截").waitFor();
+      await page.getByRole("link", { name: "週報.csv", exact: true }).waitFor();
       assert.equal(await overflow(page), 0, "search");
       await shot(page, "14-phone-search");
       console.log("14 phone menu and search");

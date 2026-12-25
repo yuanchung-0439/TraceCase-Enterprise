@@ -28,7 +28,7 @@ public sealed class Relocation(TraceDb db, JobQueue jobs, ObjectStore objects, A
         foreach (var key in keys)
         {
             string copied;
-            await using (var source = await objects.Open(from, key, stop)) copied = await objects.Write(to, key, source, stop);
+            await using (var source = await objects.Open(from, key, stop)) (copied, _) = await objects.Write(to, key, source, stop);
             if (await Hash(to, key, stop) != copied) throw new IOException($"{key} was not stored completely.");
         }
         var pages = await objects.List(from, version.PageKey(0)[..^"0.json".Length]);

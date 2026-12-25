@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Bell, Check, PenLine, TriangleAlert, Undo2 } from "lucide-react";
+import { Bell, CalendarCheck, Check, ClipboardCheck, MessageCircle, PenLine, ShieldAlert, ShieldCheck, TriangleAlert, Undo2, UserRoundCheck } from "lucide-react";
 import { request, type S } from "./api";
 import { useChanges } from "./live";
 import { KINDS } from "./Trail";
 import { Icon, Link, Loading, Modal, useData, when } from "./ui";
 
 type Notice = S<"NoticeView">;
+/** What is not about a document leads to where it can be settled. */
+const PLACES: Partial<Record<S<"NoticeKind">, string>> = { CaseOpened: "/admin/security", PolicyProposed: "/admin/security/policies", HandedOver: "/files" };
 const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (name: string) => string }> = {
   YourTurn: { icon: PenLine, says: (n) => `${n} 等你簽核` },
   Overdue: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 已超過期限` },
@@ -13,6 +15,21 @@ const TEXT: Record<S<"NoticeKind">, { icon: typeof Bell; tone?: string; says: (n
   Returned: { icon: Undo2, says: (n) => `${n} 已退回` },
   Stuck: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 的簽核無法繼續` },
   Expiring: { icon: TriangleAlert, tone: "red", says: () => "公司憑證將在 30 天內到期，請更換" },
+  CheckOutEnded: { icon: Undo2, says: (n) => `${n} 已由管理者解除簽出` },
+  Mentioned: { icon: MessageCircle, says: (n) => `有人在 ${n} 的討論中提到你` },
+  Replied: { icon: MessageCircle, says: (n) => `有人回覆你在 ${n} 的留言` },
+  Assigned: { icon: ClipboardCheck, says: (n) => `有人把 ${n} 的事項交辦給你` },
+  TaskDue: { icon: TriangleAlert, tone: "red", says: (n) => `你在 ${n} 的交辦事項已到期` },
+  TaskDone: { icon: Check, says: (n) => `你在 ${n} 交辦的事項已完成` },
+  EditHeld: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 的線上編輯沒有成為新版本，需要修正` },
+  EditExpiring: { icon: TriangleAlert, tone: "red", says: (n) => `${n} 保留的編輯內容一天後會移除` },
+  ReviewDue: { icon: CalendarCheck, says: (n) => `${n} 快到複審日了，請確認內容是否仍適用` },
+  ReviewOverdue: { icon: CalendarCheck, tone: "red", says: (n) => `${n} 已到複審日，請確認續用、改版或廢止` },
+  HandoverWaiting: { icon: UserRoundCheck, says: () => "有同仁離職或調職，請指定文件的接手人" },
+  HandedOver: { icon: UserRoundCheck, says: () => "有文件交接給你，你現在是責任人" },
+  CaseOpened: { icon: ShieldAlert, tone: "red", says: () => "資安中心有新的案件" },
+  PolicyProposed: { icon: ShieldCheck, says: () => "有分級規則的修改等待核准" },
+  EditGivenUp: { icon: Undo2, says: (n) => `${n} 保留的編輯內容已被放棄` },
 };
 
 /** The bell, and what it has to say. */
@@ -68,7 +85,8 @@ export function Notices() {
 
 function Item({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }) {
   const { icon, tone, says } = TEXT[n.kind];
-  const href = n.approvalId ? `/approvals/${n.approvalId}` : n.documentId ? `/documents/${n.documentId}` : "/";
+  const talk = ["Mentioned", "Replied", "Assigned", "TaskDue", "TaskDone"].includes(n.kind) ? "?talk=1" : "";
+  const href = n.approvalId ? `/approvals/${n.approvalId}` : n.documentId ? `/documents/${n.documentId}${talk}` : (PLACES[n.kind] ?? "/");
   return (
     <li className={n.read ? undefined : "new"} onClick={onOpen}>
       <Link href={href}>

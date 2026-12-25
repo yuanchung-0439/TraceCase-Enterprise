@@ -1,0 +1,51 @@
+{
+  "people": 10,
+  "files": 60,
+  "median": 10.1,
+  "p95": 48.3,
+  "all": 50.6,
+  "kinds": [
+    {
+      "kind": "短文.txt",
+      "mb": 0,
+      "files": 10,
+      "median": 5.3,
+      "p95": 8.7
+    },
+    {
+      "kind": "報告.docx",
+      "mb": 0.1,
+      "files": 10,
+      "median": 7.5,
+      "p95": 9.6
+    },
+    {
+      "kind": "公告.pdf",
+      "mb": 0,
+      "files": 10,
+      "median": 5.5,
+      "p95": 8.3
+    },
+    {
+      "kind": "紀錄.txt",
+      "mb": 2,
+      "files": 10,
+      "median": 15.3,
+      "p95": 17.9
+    },
+    {
+      "kind": "長紀錄.txt",
+      "mb": 7,
+      "files": 10,
+      "median": 36.7,
+      "p95": 48.4
+    },
+    {
+      "kind": "匯出資料.txt",
+      "mb": 9.5,
+      "files": 10,
+      "median": 48.2,
+      "p95": 48.3
+    }
+  ]
+}

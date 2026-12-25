@@ -25,6 +25,7 @@ export function Confirm({ me, about, comment: written, onClose, onDone }: { me: 
   const [password, setPassword] = useState("");
   const [asks, setAsks] = useState(me.external ? written === undefined || failed : performance.now() - confirmedAt > FRESH);
   const next = about.steps.find((s) => s.order === about.currentStep + 1);
+  const destroys = about.kind === "Destroy";
   const approve = async () => {
     if (asks) {
       await request("POST", "/api/auth/confirm", { password });
@@ -44,7 +45,7 @@ export function Confirm({ me, about, comment: written, onClose, onDone }: { me: 
     onDone();
   };
   return (
-    <Dialog title={`核准「${about.documentName}」`} onClose={onClose}>
+    <Dialog title={`${destroys ? "同意銷毀" : "核准"}「${about.documentName}」`} onClose={onClose}>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -53,7 +54,7 @@ export function Confirm({ me, about, comment: written, onClose, onDone }: { me: 
         }}
       >
         <p>
-          {next ? `這一關核准後會送到「${next.name}」。` : about.companySignature ? "這是最後一關，核准後平台會蓋上公司簽章。" : "這是最後一關，核准後就會完成。"}
+          {next ? `這一關核准後會送到「${next.name}」。` : destroys ? "這是最後一關，核准後平台會永久刪除所有版本，並留下銷毀證明。" : about.signers.length ? `這是最後一關，核准後由${about.signers.map((s) => s.person.name).join("、")}依序簽署。` : about.companySignature ? "這是最後一關，核准後平台會蓋上公司簽章。" : "這是最後一關，核准後就會完成。"}
           送出後不能收回。
         </p>
         <Field label="意見（可不填）">
@@ -84,9 +85,9 @@ export function Confirm({ me, about, comment: written, onClose, onDone }: { me: 
               用公司帳號確認身分
             </button>
           ) : (
-            <button className="primary" disabled={busy}>
+            <button className={destroys ? "danger" : "primary"} disabled={busy}>
               <Icon of={Check} />
-              確認核准
+              {destroys ? "確認銷毀" : "確認核准"}
             </button>
           )}
           <button type="button" onClick={onClose}>

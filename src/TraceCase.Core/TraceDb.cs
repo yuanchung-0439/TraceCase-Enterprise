@@ -1,17 +1,24 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using TraceCase.Core.Storage;
 using Microsoft.EntityFrameworkCore.Design;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Npgsql;
 using TraceCase.Core.Access;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Discussion;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Editing;
+using TraceCase.Core.Governance;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Search;
 using TraceCase.Core.Sharing;
+using TraceCase.Core.Security;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
 
@@ -32,8 +39,14 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
     public DbSet<Documents.Version> Versions => Set<Documents.Version>();
+    public DbSet<VersionEditor> VersionEditors => Set<VersionEditor>();
+    public DbSet<Passage> Passages => Set<Passage>();
     public DbSet<Upload> Uploads => Set<Upload>();
     public DbSet<UploadPart> UploadParts => Set<UploadPart>();
+    public DbSet<Comment> Comments => Set<Comment>();
+    public DbSet<CheckOut> CheckOuts => Set<CheckOut>();
+    public DbSet<EditSession> EditSessions => Set<EditSession>();
+    public DbSet<EditSeat> EditSeats => Set<EditSeat>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Approval> Approvals => Set<Approval>();
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
@@ -41,10 +54,23 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
     public DbSet<Decision> Decisions => Set<Decision>();
     public DbSet<ExternalLink> ExternalLinks => Set<ExternalLink>();
     public DbSet<DownloadPass> DownloadPasses => Set<DownloadPass>();
+    public DbSet<BackupRun> BackupRuns => Set<BackupRun>();
     public DbSet<Rendition> Renditions => Set<Rendition>();
+    public DbSet<PersonCertificate> PersonCertificates => Set<PersonCertificate>();
+    public DbSet<PersonalSignature> PersonalSignatures => Set<PersonalSignature>();
     public DbSet<Route> Routes => Set<Route>();
     public DbSet<Notice> Notices => Set<Notice>();
     public DbSet<Delegation> Delegations => Set<Delegation>();
+    public DbSet<LegalHold> LegalHolds => Set<LegalHold>();
+    public DbSet<HeldDocument> HeldDocuments => Set<HeldDocument>();
+    public DbSet<AuditLink> AuditLinks => Set<AuditLink>();
+    public DbSet<AuditSeal> AuditSeals => Set<AuditSeal>();
+    public DbSet<AuditExportState> AuditExportStates => Set<AuditExportState>();
+    public DbSet<SecurityCase> SecurityCases => Set<SecurityCase>();
+    public DbSet<CaseNote> CaseNotes => Set<CaseNote>();
+    public DbSet<LevelPolicy> LevelPolicies => Set<LevelPolicy>();
+    public DbSet<Handover> Handovers => Set<Handover>();
+    public DbSet<DestructionCertificate> DestructionCertificates => Set<DestructionCertificate>();
 
     static readonly JsonSerializerOptions StepJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -54,6 +80,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         {
             e.HasIndex(x => new { x.DocumentId, x.Id });
             e.HasIndex(x => x.At);
+            e.HasIndex(x => new { x.ActorId, x.At });
         });
         model.Entity<Person>(e =>
         {
@@ -101,7 +128,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         {
             e.Property(x => x.Revision).IsRowVersion();
             e.HasIndex(x => new { x.UpdatedAt, x.Id }).IsDescending();
-            e.HasIndex(x => new { x.SpaceId, x.FolderId });
+            e.HasIndex(x => new { x.SpaceId, x.FolderId, x.UpdatedAt, x.Id }).IsDescending(false, false, true, true);
             e.HasIndex(x => x.ResponsibleId);
             e.HasOne<Space>().WithMany().HasForeignKey(x => x.SpaceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
@@ -123,15 +150,114 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
             e.HasOne(x => x.Document).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
         });
+        model.Entity<LegalHold>(e =>
+        {
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.ReleasedById).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<HeldDocument>(e =>
+        {
+            e.HasKey(x => new { x.HoldId, x.DocumentId });
+            e.HasIndex(x => x.DocumentId);
+            e.HasOne(x => x.Hold).WithMany().HasForeignKey(x => x.HoldId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<AuditLink>(e =>
+        {
+            e.HasKey(x => x.Position);
+            e.Property(x => x.Position).ValueGeneratedNever();
+            e.HasIndex(x => x.EventId).IsUnique();
+        });
+        model.Entity<AuditSeal>().HasKey(x => x.Day);
+        model.Entity<AuditExportState>().Property(x => x.Id).ValueGeneratedNever();
+        model.Entity<SecurityCase>(e =>
+        {
+            e.Property(x => x.Number).UseIdentityAlwaysColumn();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.OpenedAt);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<CaseNote>(e =>
+        {
+            e.HasIndex(x => x.CaseId);
+            e.HasOne<SecurityCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<LevelPolicy>(e =>
+        {
+            e.HasKey(x => x.Revision);
+            e.Property(x => x.Revision).UseIdentityAlwaysColumn();
+            e.HasIndex(x => x.State).IsUnique().HasFilter($"state in ({(int)PolicyState.Proposed}, {(int)PolicyState.Active})");
+            e.Property(x => x.Terms).HasColumnType("jsonb").HasConversion(x => JsonSerializer.Serialize(x, StepJson), x => JsonSerializer.Deserialize<PolicyTerms>(x, StepJson)!);
+        });
+        model.Entity<Handover>(e =>
+        {
+            e.HasIndex(x => new { x.PersonId, x.Kind, x.DepartmentId }).IsUnique().AreNullsDistinct(false).HasFilter("done_at is null");
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<DestructionCertificate>(e =>
+        {
+            e.HasIndex(x => x.DocumentId).IsUnique();
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Passage>(e =>
+        {
+            e.HasKey(x => new { x.VersionId, x.Page });
+            e.HasIndex(x => x.Terms).HasMethod("gin");
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+        });
         model.Entity<Upload>(e =>
         {
             e.HasIndex(x => new { x.OwnerId, x.CreatedAt });
             e.HasMany(x => x.Parts).WithOne().HasForeignKey(x => x.UploadId);
         });
         model.Entity<UploadPart>().HasKey(x => new { x.UploadId, x.Number });
+        model.Entity<Comment>(e =>
+        {
+            e.HasIndex(x => new { x.DocumentId, x.Id });
+            e.HasIndex(x => x.AssigneeId).HasFilter("done_at is null");
+            e.HasIndex(x => x.DueOn).HasFilter("assignee_id is not null and done_at is null and reminded_at is null");
+            e.HasIndex(x => x.AuthorId);
+            e.HasOne(x => x.Document).WithMany().OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Comment>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.AssigneeId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<CheckOut>(e =>
+        {
+            e.HasKey(x => x.DocumentId);
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<VersionEditor>(e =>
+        {
+            e.HasKey(x => new { x.VersionId, x.PersonId });
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<EditSession>(e =>
+        {
+            e.HasIndex(x => x.DocumentId).IsUnique().HasFilter($"state <> {(int)EditState.Done}");
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.BaseVersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<EditSeat>(e =>
+        {
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.SessionId);
+            e.HasOne<EditSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
         model.Entity<Job>(e =>
         {
             e.HasIndex(x => new { x.State, x.Kind, x.AvailableAt });
+            // Waiting or running. Finds the next job of a kind at once, however many wait.
+            e.HasIndex(x => new { x.Kind, x.Bulk, x.AvailableAt }).HasFilter("state in (0, 1)");
             e.HasIndex(x => x.VersionId);
             e.HasOne(x => x.Version).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Approval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
@@ -153,11 +279,26 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
         model.Entity<Rendition>(e =>
         {
             e.HasIndex(x => x.VersionId);
+            e.HasIndex(x => x.TriedAt).HasFilter("signed_at is not null and long_term_at is null");
             e.HasOne<Approval>().WithOne(x => x.Rendition).HasForeignKey<Rendition>(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Documents.Version>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
         });
+        model.Entity<PersonCertificate>(e =>
+        {
+            e.HasKey(x => x.PersonId);
+            e.HasIndex(x => x.Thumbprint).IsUnique();
+            e.HasOne<Person>().WithOne().HasForeignKey<PersonCertificate>(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<PersonalSignature>(e =>
+        {
+            e.HasIndex(x => new { x.ApprovalId, x.Order }).IsUnique();
+            e.HasIndex(x => x.PersonId);
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        });
         model.Entity<Approval>(e =>
         {
+            e.HasMany(x => x.Signatures).WithOne().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.NextSigner);
             e.Property(x => x.Number).UseIdentityAlwaysColumn();
             e.HasIndex(x => x.DocumentId);
             e.HasIndex(x => new { x.RequesterId, x.Id });
@@ -209,7 +350,7 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
                 x => JsonSerializer.Serialize(x, StepJson), x => JsonSerializer.Deserialize<RouteStep[]>(x, StepJson)!,
                 new ValueComparer<RouteStep[]>((a, b) => a!.SequenceEqual(b!), x => x.Length, x => x.ToArray()));
             RouteStep manager = new("直屬主管", StepMode.Any, Who.RequesterManager), department = new("部門主管", StepMode.Any, Who.DepartmentManager),
-                auditor = new("稽核", StepMode.Any, Who.Duty, Duty: Duty.Audit), security = new("資安", StepMode.Any, Who.Duty, Duty: Duty.Security);
+                auditor = new("稽核", StepMode.Any, Who.Duty, Duty: Duty.Audit), security = new("資安", StepMode.Any, Who.Duty, Duty: Duty.Security), records = new("文管", StepMode.Any, Who.Duty, Duty: Duty.Records);
             Guid Type(int n) => new($"0193f000-0000-7000-8000-00000000000{n}");
             Guid Id(int n) => new($"0193f000-0000-7000-8000-00000000010{n}");
             e.HasData(
@@ -219,7 +360,8 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
                 new Route { Id = Id(4), Kind = ApprovalKind.Download, Steps = [manager] },
                 new Route { Id = Id(5), Kind = ApprovalKind.LowerLevel, Steps = [manager, security] },
                 new Route { Id = Id(6), Kind = ApprovalKind.External, Level = Level.L2, Steps = [department] },
-                new Route { Id = Id(7), Kind = ApprovalKind.External, Level = Level.L3, Steps = [department, security] });
+                new Route { Id = Id(7), Kind = ApprovalKind.External, Level = Level.L3, Steps = [department, security] },
+                new Route { Id = Id(8), Kind = ApprovalKind.Destroy, Steps = [records] });
         });
     }
 }
@@ -227,7 +369,9 @@ public sealed class TraceDb(DbContextOptions<TraceDb> options) : DbContext(optio
 public static class TraceDbSetup
 {
     public static DbContextOptionsBuilder UseTraceCase(this DbContextOptionsBuilder options, string url) =>
-        options.UseNpgsql(url).UseSnakeCaseNamingConvention();
+        // Compiling a query costs 150 ms here and none of them runs long enough to win it back.
+        // The default price of a random read is that of a spinning disk. With it the database reads all versions to find those of 40,000 documents.
+        options.UseNpgsql(new NpgsqlConnectionStringBuilder(url) { Options = "-c jit=off -c random_page_cost=1.1" }.ConnectionString).UseSnakeCaseNamingConvention();
 
     public static DbContextOptionsBuilder<T> UseTraceCase<T>(this DbContextOptionsBuilder<T> options, string url)
         where T : DbContext

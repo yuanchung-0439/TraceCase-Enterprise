@@ -69,16 +69,43 @@ def page_image(name, body, page, policy):
             safe = ""
         return dict(
             mode="masked",
+            search=safe,
             text=safe or "本頁含受限內容，無法顯示。",
             image=None,
             pages=data["pages"],
             notice="本頁已隱藏原版面，可繼續翻頁或切換文字模式。",
         )
-    return dict(mode="page", text="", image=data["image"], pages=data["pages"])
+    # The text layer is exact. Recognized words only help where most of the page is a picture.
+    layer = data["layer_length"]
+    return dict(
+        mode="page",
+        text="",
+        image=data["image"],
+        pages=data["pages"],
+        search=evidence[:layer] if layer * 2 >= len(evidence) - layer else evidence,
+    )
 
 
-def part(mode, text="", rows=None, image=None, notice=None):
-    return dict(mode=mode, text=text, rows=rows, image=image, notice=notice)
+def part(mode, text="", rows=None, image=None, notice=None, search=""):
+    """Search holds the words this page shows and never more, because people find the document by them."""
+    return dict(
+        mode=mode, text=text, rows=rows, image=image, notice=notice, search=search
+    )
+
+
+def table_part(rows):
+    return part("table", rows=rows, search="\n".join("\t".join(row) for row in rows))
+
+
+def picture_words(name, body, policy):
+    text = inspect(name, body, extract=True).get("text") or ""
+    try:
+        masked, fields, _ = dlp.analyze(text, policy)
+    except Rejected as error:
+        if error.status == 503:
+            raise Unavailable("detectors") from None
+        return ""
+    return "" if fields else masked
 
 
 def pages(name, body, scan, policy, notice):
@@ -92,7 +119,7 @@ def pages(name, body, scan, policy, notice):
     if clean and ext in IMAGES:
         image = inspect(name, body, thumbnail=True).get("image")
         if image:
-            yield part("image", image=image)
+            yield part("image", image=image, search=picture_words(name, body, policy))
         else:
             notice("無法產生圖片預覽。")
         return
@@ -130,14 +157,19 @@ def pages(name, body, scan, policy, notice):
     if not safe:
         return notice("內容受限制，不提供預覽。")
     if ext in ("csv", "tsv") and (first := table_page(masked, ext, 1)):
-        yield part("table", rows=first["rows"])
+        yield table_part(first["rows"])
         if first["pages"] > MAX_PAGES:
             notice(f"表格過長，只顯示前 {MAX_PAGES} 頁。")
         for number in range(2, min(first["pages"], MAX_PAGES) + 1):
-            yield part("table", rows=table_page(masked, ext, number)["rows"])
+            yield table_part(table_page(masked, ext, number)["rows"])
         return
     for start in range(0, len(masked), 3500):
-        yield part("text", masked[start : start + 3500])
+        # A little of the next page, so a phrase across the two can be found.
+        yield part(
+            "text",
+            masked[start : start + 3500],
+            search=masked[start : start + 3530],
+        )
 
 
 def layout(ext, body, policy):
@@ -159,6 +191,11 @@ def layout(ext, body, policy):
         else:
             total = page["pages"]
             yield part(
-                page["mode"], page["text"], None, page["image"], page.get("notice")
+                page["mode"],
+                page["text"],
+                None,
+                page["image"],
+                page.get("notice"),
+                page["search"],
             )
         number += 1

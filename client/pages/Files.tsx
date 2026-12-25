@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Folder as FolderIcon, FolderLock, FolderPlus, RotateCcw, Settings2, Upload, Users } from "lucide-react";
+import { Folder as FolderIcon, FolderLock, FolderPlus, FileX2, RotateCcw, Settings2, Upload, Users } from "lucide-react";
 import { type Refusal, request, type S } from "../api";
+import { DestroyDialog } from "../Governance";
 import { Members } from "../Members";
-import { type Folder, inOrder, tree } from "../Side";
-import { Dialog, Field, FileButton, Icon, Link, Loading, levelName, Problem, Rings, SPACES, text, useAction, useData } from "../ui";
+import { type Folder, tree } from "../Side";
+import { Dialog, Field, FileButton, Icon, Link, Loading, levelName, Problem, Rings, SPACES, text, useAction, useMore } from "../ui";
 import { add, useUploadProgress } from "../uploads";
 import { canEdit, type Column, DocumentTable } from "./Home";
 
@@ -30,13 +31,12 @@ export function FolderOptions({ folders, current }: { folders: Folder[]; current
   );
 }
 
-export function Files({ place, folderId, query, spaces, folders }: { place?: string; folderId?: string; query: string; spaces?: Space[]; folders: Folders }) {
+export function Files({ place, folderId, spaces, folders }: { place?: string; folderId?: string; spaces?: Space[]; folders: Folders }) {
   const space = spaces?.find((s) => s.id === place);
-  if (query) return <Found key={place + query} place={place} query={query} spaces={spaces} />;
   if (!place) return <Listing key="all" title="文件" path="/api/documents" show={["status", "place", "time"]} empty="還沒有文件。選擇一個空間，上傳第一份檔案。" />;
   if (place === "shared")
     return <Listing key={place} title="與我分享" path="/api/documents?scope=Shared" show={["status", "place", "person", "time"]} empty="其他人直接分享給你的文件會出現在這裡。" />;
-  if (place === "trash") return <Trash />;
+  if (place === "trash") return <Trash spaces={spaces} />;
   if (space) return <Inside key={space.id + folderId} space={space} folders={folders} folder={folders.data?.find((f) => f.id === folderId)} folderId={folderId} />;
   if (!spaces)
     return (
@@ -56,49 +56,9 @@ export function Files({ place, folderId, query, spaces, folders }: { place?: str
   );
 }
 
-/** Loads the next 50 on request and joins them to the first page. */
-function useMore(path: string) {
-  const first = useData<S<"PageOfDocumentItem">>(path, (d) => d.items.some((i) => i.pending === "Checking"));
-  const [pages, setPages] = useState(0);
-  const [rest, setRest] = useState<{ items: Doc[]; next: string | null }>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<Refusal>();
-  const start = first.data?.next ?? null;
-  // When the first page changes, rows move across its end. Loading the rest again keeps every row.
-  useEffect(() => {
-    if (!pages || !start) return setRest(undefined);
-    let live = true;
-    const load = async () => {
-      const items: Doc[] = [];
-      let next: string | null = start;
-      for (let i = 0; i < pages && next; i++) {
-        const page: S<"PageOfDocumentItem"> = await request("GET", `${path}${path.includes("?") ? "&" : "?"}cursor=${next}`);
-        items.push(...page.items);
-        next = page.next;
-      }
-      if (live) setRest({ items, next });
-    };
-    setBusy(true);
-    setError(undefined);
-    load()
-      .catch((e: Refusal) => live && setError(e))
-      .finally(() => live && setBusy(false));
-    return () => {
-      live = false;
-    };
-  }, [path, pages, start]);
-  const next = rest ? rest.next : start;
-  const seen = new Set(first.data?.items.map((i) => i.id));
-  return {
-    items: first.data && [...first.data.items, ...(rest?.items.filter((i) => !seen.has(i.id)) ?? [])],
-    error: first.error ?? error,
-    reload: first.reload,
-    more: next ? () => setPages(pages + 1) : undefined,
-    busy,
-  };
-}
+const useDocuments = (path: string) => useMore<Doc, S<"PageOfDocumentItem">>(path, (d) => d.id, (page) => page.items.some((i) => i.pending === "Checking"));
 
-function List({ list, empty, ...table }: { list: ReturnType<typeof useMore>; empty: React.ReactNode; show: Column[]; actions?: (d: Doc) => React.ReactNode }) {
+function List({ list, empty, ...table }: { list: ReturnType<typeof useDocuments>; empty: React.ReactNode; show: Column[]; actions?: (d: Doc) => React.ReactNode }) {
   if (!list.items) return <Loading error={list.error} />;
   if (!list.items.length) return <div className="empty">{empty}</div>;
   return (
@@ -118,65 +78,48 @@ function Listing({ title, path, show, empty }: { title: string; path: string; sh
   return (
     <main>
       <h1 tabIndex={-1}>{title}</h1>
-      <List list={useMore(path)} show={show} empty={<p>{empty}</p>} />
+      <List list={useDocuments(path)} show={show} empty={<p>{empty}</p>} />
     </main>
   );
 }
 
-function Trash() {
-  const list = useMore("/api/documents?scope=Trash");
+function Trash({ spaces }: { spaces?: Space[] }) {
+  const [ending, setEnding] = useState<Doc>();
+  const [sent, setSent] = useState("");
+  const list = useDocuments("/api/documents?scope=Trash");
   const { busy, error, run } = useAction();
   return (
     <main>
       <h1 tabIndex={-1}>回收桶</h1>
-      <p className="quiet">這裡的文件連同所有版本都保留著。有編輯權限的成員可以還原。</p>
+      <p className="quiet">這裡的文件連同所有版本都保留著。有編輯權限的成員可以還原，空間管理者可以在滿 30 天後申請銷毀。</p>
+      {sent && <p role="status">「{sent}」的銷毀申請已送出，可以在「簽核」的「我送出的」查看進度。</p>}
       <Problem error={error} />
       <List
         list={list}
         show={["place", "person"]}
         empty={<p>回收桶是空的。</p>}
         actions={(d) => (
-          <button type="button" disabled={busy} aria-label={`還原 ${d.name}`} onClick={() => void run(() => request("POST", `/api/documents/${d.id}/restore`).then(list.reload))}>
-            <Icon of={RotateCcw} />
-            還原
-          </button>
+          <>
+            {spaces?.find((s) => s.id === d.spaceId)?.role === "Manager" && (
+              <button type="button" className="danger" aria-label={`申請銷毀 ${d.name}`} onClick={() => setEnding(d)}>
+                <Icon of={FileX2} />
+                申請銷毀
+              </button>
+            )}
+            <button type="button" disabled={busy} aria-label={`還原 ${d.name}`} onClick={() => void run(() => request("POST", `/api/documents/${d.id}/restore`).then(list.reload))}>
+              <Icon of={RotateCcw} />
+              還原
+            </button>
+          </>
         )}
       />
-    </main>
-  );
-}
-
-function Found({ place, query, spaces }: { place?: string; query: string; spaces?: Space[] }) {
-  const params = new URLSearchParams({ q: query });
-  if (place === "shared") params.set("scope", "Shared");
-  else if (place) params.set("spaceId", place);
-  const list = useMore(`/api/documents?${params}`);
-  const within = (to: string | undefined, name: string) => (
-    <Link key={to ?? ""} href={`/files${to ? `/${to}` : ""}?q=${encodeURIComponent(query)}`} current={place === to}>
-      {name}
-    </Link>
-  );
-  return (
-    <main>
-      <h1 tabIndex={-1}>「{query}」的搜尋結果</h1>
-      <nav className="chips" aria-label="搜尋範圍">
-        {within(undefined, "全部")}
-        {inOrder(spaces).map((s) => within(s.id, s.name))}
-        {within("shared", "與我分享")}
-      </nav>
-      <List list={list} show={["status", "place", "time"]} empty={<p>沒有檔名符合的文件。</p>} />
-      {list.items && list.items.length > 0 && (
-        <p className="quiet">
-          {list.more && "已列出 "}
-          {list.items.length} 份文件。只列出你有權限查看的文件。
-        </p>
-      )}
+      {ending && <DestroyDialog id={ending.id} name={ending.name} onClose={() => setEnding(undefined)} onSent={() => setSent(ending.name)} />}
     </main>
   );
 }
 
 function Inside({ space, folders, folder, folderId }: { space: Space; folders: Folders; folder?: Folder; folderId?: string }) {
-  const list = useMore(`/api/documents?spaceId=${space.id}${folderId ? `&folderId=${folderId}` : ""}`);
+  const list = useDocuments(`/api/documents?spaceId=${space.id}${folderId ? `&folderId=${folderId}` : ""}`);
   const progress = useUploadProgress();
   useEffect(list.reload, [progress, list.reload]);
   const [level, setLevel] = useState("");

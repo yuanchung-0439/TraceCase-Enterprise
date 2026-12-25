@@ -17,15 +17,10 @@ x-core: &core
     Storage__AccessKey: tracecase
     Storage__SecretKey: ${OBJECT_SECRET}
     Engine__Token: ${ENGINE_SECRET}
-    ASPNETCORE_URLS: http://+:8080;http://+:8081
+    ASPNETCORE_URLS: http://+:8080;http://+:8081;http://+:8082
     Logging__LogLevel__Default: Warning
   depends_on:
     migrate: {condition: service_completed_successfully}
-  healthcheck:
-    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
-    interval: 3s
-    timeout: 3s
-    retries: 20
   networks:
     data: {}
     entrance: {}
@@ -34,41 +29,67 @@ x-core: &core
 # Only the servers can use the company's key. The engine and the setup step never see it.
 x-server: &server
   <<: *core
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
   environment:
     <<: *settings
     PublicUrl: ${PUBLIC_URL:-http://127.0.0.1:${PLATFORM_PORT:-8096}}
+    Oidc__Authority: ${OIDC_AUTHORITY:-}
+    Oidc__ClientId: ${OIDC_CLIENT_ID:-}
+    Oidc__ClientSecret: ${OIDC_CLIENT_SECRET:-}
+    Policy__RequireAntivirus: "${REQUIRE_ANTIVIRUS:-false}"
     Signing__Pkcs12Path: /run/secrets/company.p12
     Signing__Pkcs12Password: ${SIGNING_PASSWORD:-}
     Signing__RootsPath: /run/secrets/root.pem
+    Signing__PersonalRootsPath: /run/secrets/people.pem
     Signing__TimestampUrl: ${SIGNING_TIMESTAMP_URL:-}
     Signing__Notice: ${SIGNING_NOTICE:-}
     External__Enabled: ${EXTERNAL_SHARING:-false}
     External__BaseUrl: ${PUBLIC_URL:-}
     # Docker gives the entrance an address from these ranges.
     External__TrustedProxy: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+    Editing__Url: ${EDITING_URL:-}
+    Editing__WopiUrl: ${EDITING_URL:-}
+    Editing__PublicUrl: ${EDITING_PUBLIC_URL:-}
+    Model__Url: ${MODEL_URL:-}
+    Model__Name: ${MODEL_NAME:-}
+    Governance__BackupDays: ${BACKUP_DAYS:-35}
+    Backup__Expected: "${BACKUPS_EXPECTED:-false}"
+    Audit__LockDays: ${AUDIT_LOCK_DAYS:-2555}
+    Siem__Url: ${SIEM_URL:-}
+    Siem__Token: ${SIEM_TOKEN:-}
     Mail__Host: ${MAIL_HOST:-}
     Mail__Port: ${MAIL_PORT:-587}
     Mail__User: ${MAIL_USER:-}
     Mail__Password: ${MAIL_PASSWORD:-}
     Mail__From: ${MAIL_FROM:-tracecase@localhost}
-  secrets: [company.p12, root.pem]
+  secrets: [company.p12, root.pem, people.pem]
   group_add: ["${SIGNING_GROUP:-0}"]
 
 services:
   postgres:
     restart: unless-stopped
     image: tracecase-platform-postgres:local
+    shm_size: 256m # Docker gives 64 MB, too little for parallel joins over a large library.
     build:
       context: ..
       dockerfile_inline: |
         FROM postgres:16-alpine
         COPY deploy/init.sql /srv/init.sql
         COPY --chmod=0755 deploy/init.sh /docker-entrypoint-initdb.d/init.sh
+        COPY --chmod=0755 deploy/archive.sh deploy/base.sh deploy/postgres.sh deploy/restore-database.sh /srv/
+        ENTRYPOINT ["/srv/postgres.sh"]
+        CMD ["postgres"]
+    # Every five minutes at the latest, what changed is in the backup.
+    command: ["postgres", "-c", "shared_buffers=${DATABASE_CACHE:-256MB}", "-c", "archive_mode=${BACKUPS:-off}", "-c", "archive_timeout=300", "-c", "archive_command=/srv/archive.sh %p %f"]
     environment:
       POSTGRES_PASSWORD: ${ROOT_SECRET:?Start the platform with deploy/up.sh}
       OWNER_SECRET: ${OWNER_SECRET}
       APP_SECRET: ${APP_SECRET}
-    volumes: [database:/var/lib/postgresql/data]
+    volumes: ["database:/var/lib/postgresql/data", "${BACKUP_DIR:-backup}:/backup"]
     healthcheck:
       # The first start runs init.sh with the network closed, so ask over TCP.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
@@ -96,10 +117,36 @@ services:
       # The owner may change the schema. The servers sign in as tracecase_app, which cannot.
       ConnectionStrings__Main: Host=postgres;GSS Encryption Mode=Disable;Database=tracecase;Username=tracecase_owner;Password=${OWNER_SECRET}
       Storage__CreateBuckets: "true"
+      Audit__LockDays: ${AUDIT_LOCK_DAYS:-2555}
     depends_on:
       postgres: {condition: service_healthy}
       objects: {condition: service_started}
-    healthcheck: {disable: true}
+    networks: !override [data]
+  # Copies the whole database once a day. PostgreSQL itself writes every change since then beside it.
+  base:
+    <<: *locked
+    profiles: [backup]
+    image: tracecase-platform-postgres:local
+    user: "70:70"
+    entrypoint: ["/srv/base.sh"]
+    environment: {PGPASSWORD: "${ROOT_SECRET}", BACKUP_DAYS: "${BACKUP_DAYS:-35}"}
+    volumes: ["${BACKUP_DIR:-backup}:/backup"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    mem_limit: 512m
+    networks: [data]
+  # Copies the files every ten minutes.
+  backup:
+    <<: *core
+    profiles: [backup]
+    command: [backup, /backup, --every, "10"]
+    mem_limit: ${BACKUP_MEMORY:-2g}
+    environment:
+      <<: *settings
+      ConnectionStrings__Main: Host=postgres;GSS Encryption Mode=Disable;Database=tracecase;Username=tracecase_owner;Password=${OWNER_SECRET}
+      Governance__BackupDays: ${BACKUP_DAYS:-35}
+      Audit__LockDays: ${AUDIT_LOCK_DAYS:-2555}
+    volumes: ["${BACKUP_DIR:-backup}:/backup"]
     networks: !override [data]
   api1: *server
   api2: *server
@@ -140,6 +187,55 @@ services:
       timeout: 3s
       retries: 10
     networks: [entrance]
+  # The online editor opens files that anyone may have uploaded. It has no way out except the gate.
+  office:
+    <<: *locked
+    profiles: [editing]
+    image: tracecase-platform-office:local
+    build: {context: .., dockerfile: deploy/Office.Dockerfile}
+    environment:
+      aliasgroup1: http://gate:8082
+      server_name: ${EDITING_HOST:-}
+    command:
+      - --o:ssl.enable=false
+      - --o:ssl.termination=${EDITING_TLS:-false}
+      - --o:admin_console.enable=false
+      - --o:home_mode.enable=true # Without it a welcome window covers the document. Sets the limits of the free edition.
+      - --o:welcome.onboarding.enable=false
+      - --o:zotero.enable=false
+      - --o:logging.level=warning
+      - --o:allowed_languages=en_US
+      - --o:net.content_security_policy=frame-ancestors ${EDITING_PARENT:-'none'}
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777
+      - /opt/cool/child-roots:rw,exec,uid=1001,gid=1001
+      - /opt/cool/cache:rw,uid=1001,gid=1001
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 500
+    networks: [editing]
+  gate:
+    <<: *locked
+    profiles: [editing]
+    image: tracecase-platform-gate:local
+    build:
+      context: ..
+      dockerfile_inline: |
+        FROM nginx:1.27-alpine
+        COPY deploy/gate.conf /etc/nginx/nginx.conf
+    user: "101:101"
+    depends_on:
+      office: {condition: service_started}
+      api1: {condition: service_healthy}
+      api2: {condition: service_healthy}
+    ports: ["127.0.0.1:${EDITOR_PORT:-8098}:8080"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/hosting/discovery"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [entrance, editing]
   engine:
     <<: *locked
     image: tracecase-engine:local
@@ -148,13 +244,44 @@ services:
       TRACECASE_API: http://core:8081
       TRACECASE_ENGINE_TOKEN: ${ENGINE_SECRET}
       TRACECASE_PREVIEW_SOCKET: /run/preview/office.sock
+      TRACECASE_CLAMD_SOCKET: ${CLAMD_SOCKET:-}
     depends_on:
       preview: {condition: service_healthy}
     mem_limit: 2g
     pids_limit: 128
     tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777"]
-    volumes: [preview-socket:/run/preview:ro]
+    volumes: ["preview-socket:/run/preview:ro", "antivirus-socket:/run/clamav:ro"]
     networks: [inspection]
+  # Reads every new file before anything else does. Fetches new definitions by itself, four times a day.
+  antivirus:
+    restart: unless-stopped
+    profiles: [antivirus]
+    image: clamav/clamav:stable
+    platform: linux/amd64 # This image has no other.
+    environment: {FRESHCLAM_CHECKS: "4"}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        chown clamav:clamav /run/clamav
+        sed -i -E '/^(TCPSocket|TCPAddr|LocalSocket|LocalSocketMode|StreamMaxLength|MaxFileSize|MaxScanSize|AlertExceedsMax) /d' /etc/clamav/clamd.conf
+        cat >>/etc/clamav/clamd.conf <<'CONF'
+        LocalSocket /run/clamav/clamd.sock
+        LocalSocketMode 666
+        StreamMaxLength 1024M
+        MaxFileSize 512M
+        MaxScanSize 1024M
+        AlertExceedsMax yes
+        CONF
+        exec /init
+    volumes: [antivirus-definitions:/var/lib/clamav, antivirus-socket:/run/clamav]
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping=1"]
+      interval: 10s
+      timeout: 8s
+      start_period: 180s
+      retries: 4
+    networks: [updates]
   preview:
     <<: *locked
     image: tracecase-platform-preview:local
@@ -174,13 +301,19 @@ services:
 secrets:
   company.p12: {file: "${SIGNING_DIR}/company.p12"}
   root.pem: {file: "${SIGNING_DIR}/root.pem"}
+  people.pem: {file: "${SIGNING_DIR}/people.pem"}
   tsa.key: {file: "${SIGNING_DIR}/tsa.key"}
   tsa.pem: {file: "${SIGNING_DIR}/tsa.pem"}
 networks:
   entrance:
   data: {internal: true}
   inspection: {internal: true}
+  editing: {internal: true}
+  updates:
 volumes:
+  antivirus-definitions:
+  antivirus-socket:
   database:
   objects:
+  backup:
   preview-socket:

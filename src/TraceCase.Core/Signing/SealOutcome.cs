@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using TraceCase.Core.Access;
@@ -18,7 +19,7 @@ namespace TraceCase.Core.Signing;
 /// The engine does the first, second and last step and reports facts. This decides what they mean.
 /// </summary>
 public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, ApprovalService approvals, CompanySigner signer, SignatureKeys keys,
-    Notifier notices, AuditLog audit, OrganizationCalendar calendar, IConfiguration configuration)
+    Roots roots, RevocationLists lists, Notifier notices, AuditLog audit, OrganizationCalendar calendar, IConfiguration configuration)
 {
     public const long PdfLimit = 48 * 1024 * 1024, OtherLimit = 8 * 1024 * 1024;
     const string Final = "rendition.pdf", Prepared = "prepared.pdf", Diff = "diff.json";
@@ -32,7 +33,7 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
     /// <summary>Where a file of this job goes. The engine may only write what its job is for.</summary>
     public static (string Key, long Limit) Output(Job job, string name) => (job.Kind, name) switch
     {
-        (JobKind.Render, Final) or (JobKind.Seal, Prepared) => ($"{Folder(job)}/{name}", PdfLimit),
+        (JobKind.Render, Final) or (JobKind.Seal or JobKind.Extend, Prepared) => ($"{Folder(job)}/{name}", PdfLimit),
         (JobKind.Render, Diff) => ($"{Folder(job)}/{name}", OtherLimit),
         (JobKind.Render, _) when Enumerable.Range(1, Version.MaxPages).Any(n => Page(n) == name) => ($"{Folder(job)}/{name}", OtherLimit),
         _ => throw new Fault("bad_output", "這項工作不接受這個檔案。", 422),
@@ -58,18 +59,43 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
             return basic with { Previous = await InForce(job) is { } old ? Input(old.File.Sha256, old.File.Size, Final, "previous") : null };
         var approval = await Case(job);
         var file = approval.Rendition!;
-        return job.Kind == JobKind.Seal
-            ? basic with { Input = Input(file.Sha256, file.Size, Final), Stamp = await Stamp(approval, job.Version) }
-            : basic with { Input = Input(file.SignedSha256!, file.SignedSize, "signed.pdf"), Roots = [await File.ReadAllTextAsync(configuration["Signing:RootsPath"] ?? throw new InvalidOperationException("Signing:RootsPath is not set."))] };
+        switch (job.Kind)
+        {
+            case JobKind.Seal:
+                return basic with { Input = Input(file.Sha256, file.Size, Final), Stamp = await Stamp(approval, job.Version) };
+            case JobKind.VerifyPersonal:
+                var (next, given) = (approval.NextSigner!, PersonalSigning.Given(approval));
+                var card = await db.PersonCertificates.Where(c => c.PersonId == next.PersonId).Select(c => c.Raw).SingleOrDefaultAsync();
+                return basic with
+                {
+                    Input = Input(next.Sha256!, next.Size, "signed.pdf"), Previous = Input(given.Sha256, given.Size, Final, "previous"), Roots = roots.All(),
+                    Crls = await lists.For(await Read(job.Version.Zone, next.CheckKey!), roots.All(), card is null ? [] : [X509CertificateLoader.LoadCertificate(card)]),
+                };
+            case JobKind.Extend:
+                return basic with
+                { Input = Input(file.SignedSha256!, file.SignedSize, "signed.pdf"), Roots = roots.All(), Crls = await lists.For(await Read(job.Version.Zone, file.SignedKey!), roots.All(), []) };
+            default:
+                return file.SignedAt is null
+                    ? basic with { Input = Input(file.SignedSha256!, file.SignedSize, "signed.pdf"), Roots = [roots.Company()] }
+                    : basic with { Input = Input(file.ExtendedSha256!, file.ExtendedSize, "signed.pdf"), Roots = roots.All() };
+        }
     }
 
     /// <summary>What the engine reads for this job.</summary>
     public async Task<(Zone Zone, string Key)> Source(Job job, bool previous)
     {
+        if (previous && job.Kind == JobKind.VerifyPersonal) return (job.Version.Zone, PersonalSigning.Given(await Case(job)).Key);
         if (previous) return job.Kind == JobKind.Render && await InForce(job) is { } old ? (old.Version.Zone, old.File.Key(Final)) : throw AccessPolicy.Missing();
-        if (job.Kind is not (JobKind.Seal or JobKind.Verify)) return (job.Version.Zone, job.Version.ObjectKey!);
-        var file = (await Case(job)).Rendition!;
-        return (job.Version.Zone, job.Kind == JobKind.Seal ? file.Key(Final) : file.SignedKey!);
+        if (job.Kind is not (JobKind.Seal or JobKind.Verify or JobKind.VerifyPersonal or JobKind.Extend)) return (job.Version.Zone, job.Version.ObjectKey!);
+        var approval = await Case(job);
+        var file = approval.Rendition!;
+        return (job.Version.Zone, job.Kind switch
+        {
+            JobKind.Seal => file.Key(Final),
+            JobKind.VerifyPersonal => approval.NextSigner?.CheckKey ?? throw AccessPolicy.Missing(),
+            JobKind.Verify when file.SignedAt is not null => file.ExtendedKey!,
+            _ => file.SignedKey!,
+        });
     }
 
     async Task<Stamp> Stamp(Approval approval, Version version)
@@ -123,7 +149,7 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
         }
         await Step(id, lease, ApprovalState.Preparing, async (approval, version) =>
         {
-            if (file is null && approval.CompanySignature)
+            if (file is null && approval.NeedsPdf)
             {
                 await approvals.Refuse(approval, version, result.Notice!);
                 return;
@@ -175,7 +201,95 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
         });
     }
 
-    public Task Verified(Guid id, Guid lease, VerifyResult result) => Step(id, lease, ApprovalState.Signing, async (approval, version) =>
+    /// <summary>The person keeps their turn and may send another file.</summary>
+    void Refuse(Approval approval, Version version, string problem, object? found = null)
+    {
+        if (approval.NextSigner is not { CheckKey: not null } next) return;
+        (next.CheckKey, next.Problem) = (null, problem);
+        notices.Tell(next.PersonId, NoticeKind.YourTurn, approval.Id);
+        approvals.Log(null, "refuse-signature", approval, version, new { next.Order, problem, found });
+    }
+
+    public Task SignedByPerson(Guid id, Guid lease, PersonalResult result) => Step(id, lease, ApprovalState.Signing, async (approval, version) =>
+    {
+        if (approval.NextSigner is not { CheckKey: not null } next) return;
+        var card = await db.PersonCertificates.Where(c => c.PersonId == next.PersonId).Select(c => c.Thumbprint).SingleOrDefaultAsync();
+        var last = approval.Signatures.Count(s => s.SignedAt is null) == 1;
+        if (PersonalSigning.Judge(result, card, last, Counting(approval).Max(g => g.Decision.At), calendar.Now) is { } problem)
+        {
+            Refuse(approval, version, problem, result);
+            return;
+        }
+        (next.Key, next.CheckKey, next.Thumbprint, next.TimeStamped, next.SignedAt) =
+            (next.CheckKey, null, card, result.Timestamp is not null, (result.Timestamp ?? next.ReceivedAt!.Value).ToUniversalTime());
+        audit.Append(new(null, "approval.sign.personal", "ok", version.Document.SpaceId, version.DocumentId, version.Id, new
+        { approval = approval.Id, next.Order, person = next.PersonId, approved = approval.Rendition!.Sha256, signed = next.Sha256, certificate = card, at = next.SignedAt, next.TimeStamped }));
+        if (last)
+        {
+            var file = approval.Rendition!;
+            (file.SignedKey, file.SignedSha256, file.SignedSize, file.CertificateThumbprint, file.SignedAt) = (next.Key, next.Sha256, next.Size, card, next.SignedAt);
+        }
+        await approvals.Complete(approval, version);
+    });
+
+    public async Task ExtendPrepared(Guid id, Guid lease, SealResult result)
+    {
+        var job = await jobs.Check(id, lease);
+        var key = $"{Folder(job)}/{Prepared}";
+        await Archive(job, key, (file, version) =>
+        {
+            (file.PreparedKey, file.SealBefore, file.SealAfter) = (key, result.Before, result.After);
+            jobs.Add(JobKind.Stamp, version.Id, file.ApprovalId);
+        });
+    }
+
+    public async Task Stamp(Guid id, Guid lease, CancellationToken stop)
+    {
+        var job = await jobs.Check(id, lease);
+        var file = (await Case(job)).Rendition!;
+        var signed = await Read(job.Version.Zone, file.SignedKey!, stop);
+        if (Digest(signed) != file.SignedSha256) throw new SealRefused("integrity");
+        var pdf = await signer.TimeStamp(await Read(job.Version.Zone, file.PreparedKey!, stop), new(file.SealBefore, file.SealAfter, 0), signed, stop);
+        var key = $"{Folder(job)}/extended.pdf";
+        await objects.Write(job.Version.Zone, key, new MemoryStream(pdf), stop);
+        await Archive(job, key, (current, version) =>
+        {
+            (current.ExtendedKey, current.ExtendedSha256, current.ExtendedSize) = (key, Digest(pdf), pdf.Length);
+            jobs.Add(JobKind.Verify, version.Id, current.ApprovalId);
+        });
+    }
+
+    /// <summary>For work after the case is done. The document may have been moved or destroyed since the file was read.</summary>
+    async Task Archive(Job job, string key, Action<Rendition, Version> change)
+    {
+        var gone = false;
+        await Step(job.Id, job.Lease!.Value, ApprovalState.Done, (approval, version) =>
+        {
+            gone = version.Document.DestroyedAt is not null;
+            if (!gone && version.Zone != job.Version.Zone) throw new IOException("The document was moved meanwhile.");
+            if (!gone) change(approval.Rendition!, version);
+            return Task.CompletedTask;
+        });
+        if (gone) await objects.Delete(job.Version.Zone, key);
+    }
+
+    public async Task Verified(Guid id, Guid lease, VerifyResult result)
+    {
+        var archived = (await Case(await jobs.Check(id, lease))).Rendition!.SignedAt is not null;
+        await (archived ? VerifiedLongTerm(id, lease, result) : VerifiedSeal(id, lease, result));
+    }
+
+    Task VerifiedLongTerm(Guid id, Guid lease, VerifyResult result) => Step(id, lease, ApprovalState.Done, (approval, version) =>
+    {
+        var file = approval.Rendition!;
+        var good = result is { Valid: true, Trusted: true, WholeFile: true, EarlierSignaturesValid: true, Timestamp: not null };
+        if (good) file.LongTermAt = calendar.Now;
+        audit.Append(new(null, "approval.long-term", good ? "ok" : "failed", version.Document.SpaceId, version.DocumentId, version.Id, new
+        { approval = approval.Id, signed = file.SignedSha256, extended = file.ExtendedSha256, found = good ? null : result }));
+        return Task.CompletedTask;
+    });
+
+    Task VerifiedSeal(Guid id, Guid lease, VerifyResult result) => Step(id, lease, ApprovalState.Signing, async (approval, version) =>
     {
         var file = approval.Rendition!;
         var signedAfter = Counting(approval).Max(g => g.Decision.At).AddMinutes(-5);
@@ -196,7 +310,8 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
         var rendering = job.Kind == JobKind.Render;
         if (await approvals.Working(job.ApprovalId!.Value, rendering ? ApprovalState.Preparing : ApprovalState.Signing) is not { } approval) return;
         // Without a company signature the final PDF only helps signers. They still have the normal preview.
-        if (rendering && !approval.CompanySignature) await approvals.Ready(approval);
+        if (rendering && !approval.NeedsPdf) await approvals.Ready(approval);
+        else if (job.Kind == JobKind.VerifyPersonal) Refuse(approval, job.Version, "check_failed");
         else await approvals.Fail(approval, job.Version, job.Error ?? "error");
     }
 
@@ -212,7 +327,7 @@ public sealed class SealOutcome(TraceDb db, JobQueue jobs, ObjectStore objects, 
 }
 
 /// <summary>For reading the final PDF while a case is open.</summary>
-public sealed class RenditionFiles(AccessPolicy access, ApprovalService approvals, ObjectStore objects, AuditLog audit, TraceDb db)
+public sealed class RenditionFiles(AccessPolicy access, ApprovalService approvals, ObjectStore objects, AuditLog audit, Security.LevelPolicies policies, TraceDb db)
 {
     public Task<Stream> Page(Guid actor, Guid approval, int number) => Open(actor, approval, r => number >= 1 && number <= r.Pages, $"page-{number}.webp", "approval.page", new { approval, page = number });
     public Task<Stream> Diff(Guid actor, Guid approval) => Open(actor, approval, r => r.Changes is not null, "diff.json", "approval.diff", new { approval });
@@ -223,7 +338,7 @@ public sealed class RenditionFiles(AccessPolicy access, ApprovalService approval
         if (approval.Rendition is not { } file || !exists(file)) throw AccessPolicy.Missing();
         var version = await access.DemandContent(actor, approval.VersionId);
         // Nothing is masked here, so everyone except the signer needs a level they could download freely.
-        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Direct && !await access.Deciding(actor).AnyAsync(a => a.Id == id))
+        if (await policies.Download(LevelRules.Of(version)) != DownloadRule.Direct && !await access.Deciding(actor).AnyAsync(a => a.Id == id) && !await access.Signing(actor).AnyAsync(a => a.Id == id))
             throw new Fault("signer_only", "這份文件的定稿沒有遮罩，只有正在簽核的人可以看。你可以使用一般預覽。", 403);
         var content = await objects.Open(version.Zone, file.Key(name));
         audit.Append(new(actor, action, "ok", version.Document.SpaceId, version.DocumentId, version.Id, detail));

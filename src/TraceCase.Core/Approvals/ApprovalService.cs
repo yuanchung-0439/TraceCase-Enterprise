@@ -35,12 +35,13 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (input.Amount is < 0 or > 1_000_000_000_000m) throw new Fault("bad_amount", "金額不正確，請重新填寫。", 422);
         await using var tx = await db.Database.BeginTransactionAsync();
         await Lock(await db.Versions.Where(v => v.Id == input.VersionId).Select(v => (Guid?)v.DocumentId).SingleOrDefaultAsync());
-        await access.DemandContent(actor, input.VersionId);
+        // A document at its end may be in the bin, and its own rule says who may ask.
+        if (input.Kind != ApprovalKind.Destroy) await access.DemandContent(actor, input.VersionId);
         var version = await Tracked(input.VersionId);
         var outcome = Outcome(input.Kind);
         var approval = new Approval
         {
-            Kind = input.Kind, DocumentId = version.DocumentId, VersionId = version.Id, Sha256 = version.Sha256!, RequesterId = actor,
+            Kind = input.Kind, DocumentId = version.DocumentId, VersionId = version.Id, Sha256 = version.Sha256 ?? "", RequesterId = actor,
             Reason = reason, Amount = input.Amount, State = ApprovalState.Open, CreatedAt = calendar.Now,
         };
         await outcome.Open(approval, version, input.Terms);
@@ -68,7 +69,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         if (!(calendar.Now - actor.Confirmed < ConfirmationLasts))
             throw new Fault("confirm_required", "核准前請再次驗證身分。", 403);
         var outcome = Outcome(approval.Kind);
-        if (version.Sha256 != approval.Sha256)
+        if ((version.Sha256 ?? "") != approval.Sha256)
         {
             await Close(approval, version, ApprovalState.Returned);
             Log(actor.Id, "void", approval, version, new { approval.Sha256, found = version.Sha256 });
@@ -131,9 +132,10 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         await using var tx = await db.Database.BeginTransactionAsync();
         var (approval, version) = await Load(actor, id);
         if (approval.State != ApprovalState.Failed) throw Closed();
-        var next = approval.Kind == ApprovalKind.LowerLevel ? JobKind.Relocate : approval.Rendition is null ? JobKind.Render : JobKind.Seal;
+        var next = approval.Kind == ApprovalKind.LowerLevel ? JobKind.Relocate : approval.Kind == ApprovalKind.Destroy ? JobKind.Destroy : approval.Rendition is null ? JobKind.Render : JobKind.Seal;
         (approval.State, approval.Problem, approval.StuckAt) = (next == JobKind.Render ? ApprovalState.Preparing : ApprovalState.Signing, null, null);
-        jobs.Add(next, version.Id, approval.Id);
+        // People who sign themselves simply go on. There is no work of the platform to repeat.
+        if (next != JobKind.Seal || approval.CompanySignature) jobs.Add(next, version.Id, approval.Id);
         Log(actor, "retry", approval, version);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -146,6 +148,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         var (approval, version) = await Load(actor, id);
         var why = Organization.Text(note, "結束原因", 1000, lines: true);
         if (approval.State != ApprovalState.Failed) throw Closed();
+        DemandUndone(version);
         await Close(approval, version, ApprovalState.Returned);
         Log(actor, "close", approval, version, new { approval.Problem, note = why });
         await db.SaveChangesAsync();
@@ -178,6 +181,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         await using var tx = await db.Database.BeginTransactionAsync();
         var (approval, version) = await Load(actor, id);
         if (approval.RequesterId != actor) throw new Fault("requester_only", "只有申請人可以撤回。", 403);
+        DemandUndone(version);
         if (!CanWithdraw(approval)) throw Closed();
         await Close(approval, version, ApprovalState.Withdrawn);
         Log(actor, "withdraw", approval, version);
@@ -185,7 +189,14 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         await tx.CommitAsync();
     }
 
-    static bool CanWithdraw(Approval approval) => approval.State is ApprovalState.Preparing or ApprovalState.Open or ApprovalState.Failed;
+    /// <summary>Once a document is being destroyed, stopping would leave files behind and no certificate.</summary>
+    static void DemandUndone(Version version)
+    {
+        if (version.Document.DestroyedAt is not null) throw new Fault("destruction_started", "銷毀已經開始，不能撤回或結束，只能由平台管理員重試到完成。");
+    }
+
+    /// <summary>While the platform itself works there is nothing to stop. Waiting for a person is different.</summary>
+    static bool CanWithdraw(Approval approval) => approval.State is ApprovalState.Preparing or ApprovalState.Open or ApprovalState.Failed || approval is { State: ApprovalState.Signing, NextSigner: not null };
 
     public async Task Transfer(Guid actor, Guid id, Guid to, string comment)
     {
@@ -232,8 +243,10 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     public async Task<IReadOnlyList<string>> Actions(Actor actor, Approval approval)
     {
         List<string> actions = [];
-        if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.AddRange(["retry", "close"]);
-        if (approval.RequesterId == actor.Id) return CanWithdraw(approval) ? ["withdraw", .. actions] : await HasLink(approval) ? ["link", .. actions] : actions;
+        var begun = approval.Kind == ApprovalKind.Destroy && await db.Documents.AnyAsync(d => d.Id == approval.DocumentId && d.DestroyedAt != null);
+        if (approval.State == ApprovalState.Failed && actor.Duties.HasFlag(Duty.PlatformAdmin)) actions.AddRange(begun ? ["retry"] : ["retry", "close"]);
+        if (approval.State == ApprovalState.Signing && approval.NextSigner is { CheckKey: null } next && next.PersonId == actor.Id) actions.AddRange(["sign", "decline"]);
+        if (approval.RequesterId == actor.Id) return CanWithdraw(approval) && !begun ? ["withdraw", .. actions] : await HasLink(approval) ? ["link", .. actions] : actions;
         if (approval.State == ApprovalState.Open && await Waiting(actor.Id, approval) is not null) actions.AddRange(["approve", "return", "transfer", "add"]);
         if (actor.Duties.HasFlag(Duty.Records) && approval.Steps.Any(s => s.Seats.Any(x => CanReassign(approval, s, x)))) actions.Add("reassign");
         return actions;
@@ -254,9 +267,9 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     }
 
     internal static IQueryable<Approval> Whole(IQueryable<Approval> approvals) =>
-        approvals.Include(a => a.Rendition).Include(a => a.Steps.OrderBy(s => s.Order)).ThenInclude(s => s.Seats).ThenInclude(s => s.Decisions).AsSplitQuery();
+        approvals.Include(a => a.Rendition).Include(a => a.Signatures.OrderBy(s => s.Order)).Include(a => a.Steps.OrderBy(s => s.Order)).ThenInclude(s => s.Seats).ThenInclude(s => s.Decisions).AsSplitQuery();
 
-    async Task<(Approval, Version)> Load(Guid actor, Guid id)
+    internal async Task<(Approval, Version)> Load(Guid actor, Guid id)
     {
         await Lock(await db.Approvals.Where(a => a.Id == id).Select(a => (Guid?)a.DocumentId).SingleOrDefaultAsync());
         await db.Database.ExecuteSqlAsync($"select 1 from approvals where id = {id} for update");
@@ -345,7 +358,7 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
         foreach (var person in people.Union(standIns)) notices.Tell(person, NoticeKind.YourTurn, approval.Id);
     }
 
-    async Task Close(Approval approval, Version version, ApprovalState state)
+    internal async Task Close(Approval approval, Version version, ApprovalState state)
     {
         await Outcome(approval.Kind).Close(approval, version);
         (approval.State, approval.DueAt, approval.ClosedAt) = (state, null, calendar.Now);
@@ -355,6 +368,6 @@ public sealed class ApprovalService(TraceDb db, AccessPolicy access, RouteResolv
     async Task<bool> HasLink(Approval approval) => approval is { Kind: ApprovalKind.External, State: ApprovalState.Done }
         && await db.ExternalLinks.AnyAsync(l => l.ApprovalId == approval.Id && l.RevokedAt == null && l.ExpiresAt > calendar.Now && l.Downloads < l.MaxDownloads);
 
-    void Log(Guid? actor, string action, Approval approval, Version version, object? detail = null) =>
+    internal void Log(Guid? actor, string action, Approval approval, Version version, object? detail = null) =>
         audit.Append(new(actor, "approval." + action, "ok", version.Document.SpaceId, version.DocumentId, version.Id, new { approval = approval.Id, detail }));
 }

@@ -1,6 +1,5 @@
 // Failures the platform must survive. Run through failover.sh, which starts the platform.
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
 const { createHash, randomBytes } = require("node:crypto");
 const { writeFileSync } = require("node:fs");
 const path = require("node:path");
@@ -15,44 +14,14 @@ const {
 
 const {
   BASE_URL,
-  ADMIN_LOGIN,
-  ADMIN_PASSWORD,
-  PLATFORM_PROJECT,
-  SIGNING_KEYS,
-} = process.env;
-const docker = (...args) =>
-  execFileSync("docker", args, { encoding: "utf8" }).trim();
-const container = (service) =>
-  docker(
-    ...[
-      "ps",
-      "-aq",
-      "--filter",
-      "label=com.docker.compose.project=" + PLATFORM_PROJECT,
-    ],
-    ...["--filter", "label=com.docker.compose.service=" + service],
-  ).split("\n")[0];
-const pause = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
-async function until(check, what, seconds = 60) {
-  for (let i = 0; i < seconds * 2; i++) {
-    if (await check()) return;
-    await pause(0.5);
-  }
-  throw Error("Waited too long: " + what);
-}
-// Asks at the entrance meanwhile, as people do. It rests a server that refused for 5 seconds, so its answer counts too.
-const healthy = (service) =>
-  until(
-    async () =>
-      (await fetch(BASE_URL + "/health/ready")).ok &&
-      docker(
-        "inspect",
-        "-f",
-        "{{.State.Health.Status}}",
-        container(service),
-      ) === "healthy",
-    service,
-  );
+  container,
+  docker,
+  healthy,
+  pause,
+  until,
+} = require("./containers.cjs");
+
+const { ADMIN_LOGIN, ADMIN_PASSWORD, SIGNING_KEYS } = process.env;
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
 (async () => {
@@ -336,6 +305,80 @@ except OSError: print("closed")`,
   docker("start", container("api1"));
   await healthy("api1");
   console.log("10 notices arrive through the other server");
+
+  // 11. A server disappears while it destroys a document. Storage hangs, so the moment is certain.
+  const keeper = await join(
+    ...[BASE_URL, root, people, "keeper", "吳建宏", people.ga.space],
+    ["Records", "Audit"],
+  );
+  const old = await upload("舊表單.txt", Buffer.from("已經停用的表單"));
+  await until(
+    async () => (await current(old.documentId)).safety === "Available",
+    "inspection of the old form",
+  );
+  // Reads the disk of the storage service from beside it.
+  const files = (version) =>
+    docker(
+      ...["run", "--rm", "--network", "none", "--entrypoint", "find"],
+      ...["--volumes-from", container("objects") + ":ro"],
+      ...["tracecase-platform-postgres:local", "/data"],
+      ...["-path", `*${version.replaceAll("-", "")}*`, "-type", "f"],
+    );
+  assert.notEqual(files(old.versionId), "");
+  await call("DELETE", "/api/documents/" + old.documentId);
+  sql(
+    `update documents set deleted_at = now() - interval '40 days' where id = '${old.documentId}'`,
+  );
+  const { id: ending } = await call(
+    "POST",
+    `/api/documents/${old.documentId}/destroy`,
+    { note: "表單已停用" },
+  );
+  docker("stop", "-t", "3", container("api1"));
+  docker("pause", container("objects"));
+  const { password } = keeper;
+  await keeper.call("POST", "/api/auth/confirm", { password });
+  await keeper.call("POST", `/api/approvals/${ending}/approve`, {});
+  const erasing = `select count(*) from jobs j join documents d on d.destroyed_at is not null and d.id = '${old.documentId}' where j.approval_id = '${ending}' and j.kind = 9 and j.state = 1`;
+  await until(() => sql(erasing) === "1", "api2 to start destroying");
+  docker("kill", container("api2"));
+  assert.equal(sql(erasing), "1");
+  docker("unpause", container("objects"));
+  assert.notEqual(files(old.versionId), "");
+  docker("start", container("api1"));
+  await healthy("api1");
+  sql(
+    `update jobs set lease_until = now() where approval_id = '${ending}' and state = 1`,
+  );
+  await until(async () => (await state(ending)) === "Done", "the end", 90);
+  assert.equal(files(old.versionId), "");
+  const proof = `select count(*) from destruction_certificates where approval_id = '${ending}'`;
+  assert.equal(sql(proof), "1");
+  const once = `select count(*) from audit_events where action = 'document.destroy' and document_id = '${old.documentId}'`;
+  assert.equal(sql(once), "1");
+  console.log("11 another server finishes destroying a document");
+
+  // 12. Two servers took turns writing the log. A new daily summary reads all of it again and finds nothing wrong.
+  const before = await keeper.call("GET", "/api/audit/chain");
+  assert.equal(before.problems, 0);
+  sql(
+    "set session_replication_role = replica; delete from audit_seals", // Tomorrow, as far as the platform knows.
+  );
+  docker("start", container("api2")); // A server looks for missing summaries when it starts.
+  await healthy("api2");
+  let after;
+  await until(async () => {
+    after = await keeper.call("GET", "/api/audit/chain");
+    return after.position > before.position;
+  }, "the next daily summary");
+  assert.equal(after.problems, 0);
+  assert.equal(after.signed, true);
+  assert.equal(
+    sql("select max(position) = count(*) from audit_links"),
+    "t",
+    "The chain has gaps",
+  );
+  console.log("12 the log is whole after every change of server");
   process.exit(); // The event stream is still open.
 })().catch((error) => {
   console.error(error);

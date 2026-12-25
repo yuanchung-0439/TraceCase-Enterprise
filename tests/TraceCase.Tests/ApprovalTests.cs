@@ -145,7 +145,7 @@ public class ApprovalTests(Fixture fixture) : ApprovalTest(fixture)
     {
         var draft = await Draft(Notice);
         var first = await Submit("member", draft.Version);
-        await Refused(409, "bad_stage", TrySubmit("member", draft.Version)); // One case at a time.
+        await Refused(409, "in_review", TrySubmit("member", draft.Version)); // One case at a time.
         await Ok(Act("boss", first, "return", new { comment = "第 3 條要改" })); // Needs no password.
         Assert.Equal((ApprovalState.Returned, 1, Stage.Draft), await Now(first));
         await Refused(409, "case_closed", Approve("boss", first));

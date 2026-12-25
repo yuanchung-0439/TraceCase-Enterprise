@@ -14,7 +14,7 @@ from unittest.mock import patch
 import httpx
 import jsonschema
 
-from engine import office, preview, worker
+from engine import fileguard, office, preview, worker
 from engine.assess import LIMIT, assess
 from engine.errors import Unavailable
 from engine.policy import Policy
@@ -32,6 +32,16 @@ def scan(name, body, policy=POLICY):
     result = assess(name, io.BytesIO(body), len(body), policy)
     valid("done-inspect", {"result": result})
     return result
+
+
+def picture(text):
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (900, 200), "white")
+    ImageDraw.Draw(image).text((40, 50), text, "black", ImageFont.load_default(72))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
 
 
 def pdf(*texts):
@@ -63,6 +73,18 @@ def pdf(*texts):
 
 
 class Isolation(unittest.TestCase):
+    def test_long_text_may_begin_with_any_character(self):
+        # file(1) takes the first byte of 預, 電 or 部 for a jump in a DOS program once the text is long enough.
+        for first in "預電部通進附一人":
+            body = (first + "算明細" * 9000).encode()
+            self.assertEqual(fileguard.identify(body, "txt"), "text/plain", first)
+
+    def test_a_program_is_not_text(self):
+        jump = b"\xe9\xa0\x90" + bytes(range(256)) * 300
+        for body in (jump, b"MZ" + bytes(4000)):
+            with self.assertRaises(ValueError):
+                fileguard.identify(body, "txt")
+
     def test_engine_has_no_database_or_storage_dependency(self):
         code = (
             "import sys, engine.inspection, engine.dlp, engine.preview, engine.media;"
@@ -76,7 +98,7 @@ class Isolation(unittest.TestCase):
 class Contract(unittest.TestCase):
     def test_examples_match_the_schema(self):
         files = sorted((CONTRACTS / "examples").glob("*.json"))
-        self.assertEqual(13, len(files))
+        self.assertEqual(17, len(files))
         for file in files:
             kind = "-".join(file.stem.split("-")[:2])
             kind = "claim" if kind.startswith("claim") else kind
@@ -149,6 +171,32 @@ class Assess(unittest.TestCase):
             self.assertEqual("malware", scan("a.txt", b"x")["reason"])
             parser.assert_not_called()
 
+    def test_what_is_too_large_to_scan_goes_to_a_person(self):
+        sent = []
+
+        def answer(reply):
+            conn = patch("engine.fileguard.socket.socket").start().return_value
+            conn = conn.__enter__.return_value
+            conn.sendall.side_effect = lambda data: sent.append(len(data))
+            conn.recv.side_effect = [reply]
+
+        self.addCleanup(patch.stopall)
+        limits = b"stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND\0"
+        with patch.dict(os.environ, TRACECASE_CLAMD_SOCKET="/run/clamd.sock"):
+            answer(limits)
+            result = scan("備份.zip", b"PK" + bytes(LIMIT))
+            self.assertEqual(
+                ("opaque", "large"), (result["verdict"], result["antivirus"])
+            )
+            # A small file with such an answer is a trap, not a large archive.
+            answer(limits)
+            self.assertEqual("malware", scan("a.zip", b"PK\x03\x04")["reason"])
+            sent.clear()
+            result = assess("映像.iso", io.BytesIO(b""), 600 * 1024**2, POLICY)
+            self.assertEqual(
+                ("opaque", "large", []), (result["verdict"], result["antivirus"], sent)
+            )
+
     def test_outages_are_not_the_files_fault(self):
         with patch("engine.fileguard.antivirus", side_effect=OSError):
             self.assertRaises(Unavailable, scan, "a.txt", b"x")
@@ -166,7 +214,7 @@ class Preview(unittest.TestCase):
         notices = []
         found = list(preview.pages(name, body, result, POLICY, notices.append))
         for page in found:
-            self.assertEqual({"mode", "text", "rows", "image", "notice"}, page.keys())
+            valid("part", page)
         return found, notices
 
     def test_sensitive_rows_are_masked(self):
@@ -196,6 +244,40 @@ class Preview(unittest.TestCase):
             found = list(preview.pages("a.docx", b"x", clean, POLICY, print))
         self.assertEqual(3, len(found))
         convert.assert_called_once()
+
+    def test_page_text_is_exactly_what_the_mask_left(self):
+        found, _ = self.pages("a.pdf", pdf("Budget for spring", "World"))
+        self.assertEqual(["Budget for spring", "World"], [p["search"].strip() for p in found])
+        found, _ = self.pages("說明.txt", "請聯絡 A123456789 處理採購".encode())
+        self.assertEqual(found[0]["text"], found[0]["search"])
+        self.assertIn("處理採購", found[0]["search"])
+        self.assertNotIn("A123456789", found[0]["search"])
+        found, _ = self.pages("清冊.csv", "姓名,身分證\n王小明,A123456789\n採購,1\n".encode())
+        self.assertIn("採購", found[0]["search"])
+        self.assertNotIn("A123456789", found[0]["search"])
+        found, _ = self.pages("scan.png", picture("INVOICE 2026"))
+        self.assertEqual("image", found[0]["mode"])
+        self.assertIn("INVOICE", found[0]["search"])
+
+    def test_words_across_two_text_pages_can_be_found(self):
+        found, _ = self.pages("a.txt", ("x" * 3498 + "採購管理辦法").encode())
+        self.assertEqual("採購", found[0]["text"][-2:])
+        self.assertIn("採購管理辦法", found[0]["search"])
+
+    def test_hidden_page_has_no_text(self):
+        clean = dict(level="L2", fields={}, displayOnly=False)
+        secret = Policy(revision=1, terms=("獵鷹計畫",))
+        with patch("engine.preview.inspect") as reader:
+            reader.return_value = dict(
+                evidence="獵鷹計畫\n", layer_length=5, image="data:x", pages=1
+            )
+            [page] = preview.pages("a.pdf", b"x", clean, secret, print)
+        self.assertEqual(("masked", ""), (page["mode"], page["search"]))
+        # A picture is only shown when it is clean. If its words suddenly are not, they stay out.
+        with patch("engine.preview.inspect") as reader:
+            reader.side_effect = [dict(image="data:x"), dict(text="獵鷹計畫")]
+            [page] = preview.pages("a.png", b"x", clean, secret, print)
+        self.assertEqual("", page["search"])
 
     def test_long_text_has_no_pages_but_says_why(self):
         found, notices = self.pages("a.txt", b"word " * 10000)
@@ -249,6 +331,7 @@ class Worker(unittest.TestCase):
     def test_a_preview_sends_pages_then_the_count(self):
         calls = self.run_job("姓名,薪資\n王小明,83210\n".encode(), "preview", name="薪資.csv")
         self.assertEqual(["1", "done"], [verb for verb, _ in calls])
+        valid("part", calls[0][1])
         valid("done-preview", calls[-1][1])
         self.assertEqual(1, calls[-1][1]["result"]["pages"])
 

@@ -8,7 +8,7 @@ public sealed record PersonInput(string Login, string Name, string? Password = n
 public sealed record PersonChange(string? Name = null, string? Password = null, string? Issuer = null, string? Subject = null, Duty[]? Duties = null, bool? Active = null, string? Email = null);
 public sealed record PositionInput(Guid DepartmentId, PositionKind Kind, DateOnly From, DateOnly? To = null, bool IsManager = false);
 
-public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, TimeProvider clock)
+public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Governance.Handovers handovers, TimeProvider clock)
 {
     public static string Text(string value, string label, int limit = 100, bool lines = false)
     {
@@ -93,7 +93,7 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Time
         if (actor == id && (change.Duties is not null || change.Active is not null)) throw SelfChange();
         await using var tx = await db.Database.BeginTransactionAsync();
         var person = await FindPerson(id, revision);
-        var before = Describe(person);
+        var (before, was) = (Describe(person), person.Active);
         if (change.Name is not null) person.Name = Text(change.Name, "姓名");
         if (change.Email is not null) person.Email = Address(change.Email);
         if (change.Issuer is not null) person.Issuer = change.Issuer;
@@ -106,6 +106,8 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Time
         audit.Append(new(actor, "person.update", "ok", Detail: new { id, before, after = Describe(person), secretReset = change.Password is not null }));
         await db.SaveChangesAsync();
         if (change.Password is not null || change.Active == false) await signIn.EndAll(id);
+        if (was && !person.Active) await handovers.Open(id, Governance.HandoverKind.Left, Main(person.Positions));
+        else if (!was && person.Active) await handovers.Cancel(id, Governance.HandoverKind.Left);
         await tx.CommitAsync();
         return person;
     }
@@ -117,9 +119,10 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Time
             throw new Fault("primary_position", "每個人必須有一個、且只能有一個主要職務。", 422);
         if (input.Any(p => p.To < p.From))
             throw new Fault("position_dates", "職務的結束日期不可早於開始日期。", 422);
+        await using var tx = await db.Database.BeginTransactionAsync();
         var person = await FindPerson(id, revision);
         foreach (var department in input.Select(p => p.DepartmentId).Distinct()) await FindDepartment(department);
-        var before = person.Positions.Select(Describe).ToList();
+        var (before, was) = (person.Positions.Select(Describe).ToList(), Main(person.Positions));
         db.Positions.RemoveRange(person.Positions);
         var next = input.Select(p => new Position
         { PersonId = id, DepartmentId = p.DepartmentId, Kind = p.Kind, IsManager = p.IsManager, From = p.From, To = p.To }).ToList();
@@ -127,8 +130,14 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Time
         person.UpdatedAt = clock.GetUtcNow(); // Changes the person's revision too.
         audit.Append(new(actor, "person.positions", "ok", Detail: new { id, before, after = next.Select(Describe) }));
         await db.SaveChangesAsync();
+        var now = Main(next)!.Value;
+        await handovers.Cancel(id, Governance.HandoverKind.Moved, now);
+        if (person.Active && was is not null && was != now) await handovers.Open(id, Governance.HandoverKind.Moved, was);
+        await tx.CommitAsync();
         return person;
     }
+
+    static Guid? Main(IEnumerable<Position> positions) => positions.SingleOrDefault(p => p.Kind == PositionKind.Primary)?.DepartmentId;
 
     async Task<Person> FindPerson(Guid id, uint revision)
     {

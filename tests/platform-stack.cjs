@@ -2,7 +2,15 @@
 // the C# service and the Python engine as local processes. Everything is removed afterwards.
 const { spawn, spawnSync, execFileSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
-const { existsSync, mkdirSync, mkdtempSync, rmSync } = require("node:fs");
+const {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require("node:fs");
+const http = require("node:http");
 const { createServer } = require("node:net");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
@@ -40,7 +48,8 @@ exports.close = (browser) =>
   Promise.race([browser?.close(), new Promise((r) => setTimeout(r, 5000))]);
 exports.OPENSSL = OPENSSL;
 
-exports.start = async () => {
+/** extra(origin) gives more settings for the service. */
+exports.start = async (extra = () => ({})) => {
   const name = "tc-ui-" + randomBytes(4).toString("hex");
   const [db, store] = [name + "-db", name + "-store"];
   const [databasePassword, storePassword, token] = [
@@ -51,7 +60,9 @@ exports.start = async () => {
   const children = [];
   const python = process.env.PYTHON || "python";
   const keys = mkdtempSync(path.join(tmpdir(), "tc-keys-"));
+  let lists;
   const stop = () => {
+    lists?.close();
     for (const child of children) child.kill("SIGKILL"); // Nothing here is worth a slow, orderly stop.
     spawnSync("docker", ["rm", "-f", "-v", db, store], { stdio: "ignore" });
     rmSync(keys, { recursive: true, force: true });
@@ -92,8 +103,26 @@ exports.start = async () => {
         stdio: "inherit",
       }),
     );
+    // Another authority issues cards to people, and publishes which ones were revoked.
+    lists = http
+      .createServer((_, answer) =>
+        answer.end(readFileSync(path.join(keys, "people.crl"))),
+      )
+      .listen(0, "127.0.0.1");
+    await new Promise((ready) => lists.on("listening", ready));
+    const card = (...args) =>
+      execFileSync(
+        python,
+        ["-W", "ignore", path.join(__dirname, "card.py"), ...args],
+        {
+          encoding: "utf8",
+          env: { ...process.env, PYTHONPATH: ROOT },
+        },
+      );
+    card("authority", keys, `http://127.0.0.1:${lists.address().port}/`);
     const env = {
       ...process.env,
+      Signing__PersonalRootsPath: path.join(keys, "people.pem"),
       ConnectionStrings__Main: `Host=127.0.0.1;Port=${port(db, "5432")};Database=postgres;Username=postgres;Password=${databasePassword}`,
       Storage__Endpoint: storeUrl,
       Storage__AccessKey: "tracecase",
@@ -110,6 +139,8 @@ exports.start = async () => {
       External__BaseUrl: "https://files.example.test",
       ASPNETCORE_URLS: `http://127.0.0.1:${web};http://127.0.0.1:${engine}`,
       Logging__LogLevel__Default: "Warning",
+      PublicUrl: `http://127.0.0.1:${web}`,
+      ...extra(`http://127.0.0.1:${web}`),
     };
     const project = path.join(ROOT, "src/TraceCase.Api");
     const dll = path.join(project, "bin/Debug/net10.0/TraceCase.Api.dll");
@@ -155,7 +186,15 @@ exports.start = async () => {
     /** For states a test cannot reach in a reasonable time. */
     const sql = (query) =>
       docker("exec", db, "psql", "-U", "postgres", "-Atc", query);
-    return { origin, admin, stop, keys, sql };
+    return {
+      origin,
+      admin,
+      stop,
+      keys,
+      sql,
+      card,
+      time: "http://127.0.0.1:" + time,
+    };
   } catch (error) {
     stop();
     throw error;
@@ -181,6 +220,49 @@ exports.pdf = (...lines) => {
   return Buffer.from(
     `${text}xref\n0 5\n0000000000 65535 f \n${at.join("")}trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`,
   );
+};
+
+/** A Word file with one paragraph of text per argument. */
+exports.docx = (...lines) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "tc-docx-"));
+  const types = "http://schemas.openxmlformats.org/package/2006/content-types";
+  const main = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+  const office = "http://schemas.openxmlformats.org";
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const files = {
+    "[Content_Types].xml": `${xml}<Types xmlns="${types}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="${main}.document.main+xml"/></Types>`,
+    "_rels/.rels": `${xml}<Relationships xmlns="${office}/package/2006/relationships"><Relationship Id="r1" Type="${office}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    "word/document.xml": `${xml}<w:document xmlns:w="${office}/wordprocessingml/2006/main"><w:body>${lines.map((l) => `<w:p><w:r><w:t>${l}</w:t></w:r></w:p>`).join("")}</w:body></w:document>`,
+  };
+  try {
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+      writeFileSync(path.join(folder, name), text);
+    }
+    // In this order, because some readers look at the first entry only.
+    execFileSync("zip", ["-qX", "file.docx", ...Object.keys(files)], {
+      cwd: folder,
+    });
+    return readFileSync(path.join(folder, "file.docx"));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+};
+
+/** The text of a Word file, one line per paragraph. */
+exports.docxText = (body) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "tc-docx-"));
+  try {
+    writeFileSync(path.join(folder, "file.docx"), body);
+    return execFileSync("unzip", ["-p", "file.docx", "word/document.xml"], {
+      cwd: folder,
+      encoding: "utf8",
+    })
+      .replaceAll("</w:p>", "\n")
+      .replace(/<[^>]+>/g, "");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 };
 
 /** What pdfsig says about a file in the folder with the test certificates. */

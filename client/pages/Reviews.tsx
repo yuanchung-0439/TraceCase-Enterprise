@@ -4,7 +4,7 @@ import { type Refusal, request, type S } from "../api";
 import { Dialog, Field, FileMark, Icon, LevelMark, Loading, Problem, reasonText, size, text, useAction, when } from "../ui";
 
 type Item = S<"ReviewItem">;
-const ANTIVIRUS: Record<string, string> = { clean: "未發現惡意程式", off: "未掃描", infected: "發現惡意程式" };
+const ANTIVIRUS: Record<string, string> = { clean: "未發現惡意程式", off: "未掃描", infected: "發現惡意程式", large: "檔案太大，沒有完整掃描" };
 
 export interface ReviewQueue {
   data?: Item[];

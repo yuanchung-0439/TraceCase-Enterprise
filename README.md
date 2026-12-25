@@ -8,9 +8,9 @@
 
 # TraceCase Enterprise ｜ 企業文件管理平台
 
-> **新平台**　以部門空間為中心，由 C# 管理權限、簽核與公司簽章，Python 檢測檔案，兩台 API 同時服務。執行 `deploy/up.sh` 後開啟 <http://127.0.0.1:8096>。目前適合試用，不可存放正式機密文件。[啟動、簽核與限制](docs/platform.md) · [重新設計方案](docs/superpowers/specs/2026-12-24-enterprise-document-platform-redesign-design.md)
+> **新平台**　以部門空間為中心，可以多人線上編輯 Office 文件、討論交辦、搜尋內文，並經過簽核蓋上公司簽章。C# 管理權限與流程，Python 檢測檔案，兩台 API 同時服務。執行 `deploy/up.sh` 後開啟 <http://127.0.0.1:8096>。目前適合試用，不可存放正式機密文件。[啟動、操作與限制](docs/platform.md) · [從舊平台切換與正式上線](docs/go-live.md) · [重新設計方案](docs/superpowers/specs/2026-12-24-enterprise-document-platform-redesign-design.md)
 >
-> 以下說明的是目前的平台（8095），兩者的資料互不相通。
+> 以下說明的是舊平台（8095），兩者的資料互不相通。
 
 上傳前在「防禦等級」選擇 L1 至 L5，或保留「自動判定」。把文件拖進「我的文件」，檢測與入庫政策通過就能在同一頁閱讀。從名單選擇同部門主管或同事，按「分享」開放目前版本，或按「交辦審閱」請對方回覆。對方可在「與我共用」找到待審閱文件，留下版本留言、同意或退回。
 

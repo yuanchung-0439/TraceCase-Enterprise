@@ -3,7 +3,7 @@ import { CircleX, Pencil, Plus, Repeat, Stamp } from "lucide-react";
 import { type Refusal, request, type S } from "../api";
 import { announce } from "../live";
 import { PersonPicker, type Principal } from "../PersonPicker";
-import { type Case, Chain, KindMark, KINDS, SEAL } from "../Trail";
+import { type Case, Chain, KindMark, KINDS, OWN, SEAL } from "../Trail";
 import { Dialog, Field, Icon, LevelMark, levelName, Link, Loading, Problem, text, useAction, useData } from "../ui";
 
 type DocType = S<"DocumentType">;
@@ -38,7 +38,7 @@ export function Types() {
                 <th>名稱</th>
                 <th className="wide">核准後</th>
                 <th>簽核流程</th>
-                <th className="wide">狀態</th>
+                <th className="wide">保存與複審</th>
                 <th>動作</th>
               </tr>
             </thead>
@@ -49,10 +49,14 @@ export function Types() {
                   <tr key={t.id}>
                     <td className="name">
                       <strong>{t.name}</strong>
+                      {!t.active && <small>已停用</small>}
                     </td>
-                    <td className="wide">{t.signature === "S2" ? "蓋上公司數位簽章" : "只留平台簽核紀錄"}</td>
+                    <td className="wide">{SIGNATURES.find(([s]) => s === t.signature)![1]}</td>
                     <td>{route ? <Chain steps={wait(route)} /> : routes && <Link href="/admin/routes">尚未設定</Link>}</td>
-                    <td className={`wide ${t.active ? "" : "quiet"}`}>{t.active ? "使用中" : "已停用"}</td>
+                    <td className="wide">
+                      {t.retentionYears ? `${t.retentionFrom === "Effective" ? "生效" : "失效"}後 ${t.retentionYears} 年` : "不設期限"}
+                      <small>{t.reviewMonths ? `每 ${t.reviewMonths} 個月複審` : "不用複審"}</small>
+                    </td>
                     <td>
                       <button type="button" aria-label={`編輯 ${t.name}`} onClick={() => setOpen(t)}>
                         <Icon of={Pencil} />
@@ -79,6 +83,12 @@ export function Types() {
   );
 }
 
+const SIGNATURES: [S<"SignatureLevel">, string, string][] = [
+  ["S1", "只留平台簽核紀錄", "不產生已簽章的 PDF"],
+  ["S2", "蓋上公司數位簽章", "平台自動蓋章並加上時間"],
+  ["S3", "由指定的人用個人憑證簽署", "送審時選擇 1 到 5 人，依順序簽"],
+];
+
 function TypeForm({ type, onClose }: { type?: DocType; onClose: () => void }) {
   const { busy, error, onSubmit } = useAction();
   return (
@@ -86,7 +96,8 @@ function TypeForm({ type, onClose }: { type?: DocType; onClose: () => void }) {
       <form
         className="stack"
         onSubmit={onSubmit(async (form) => {
-          const input = { name: text(form, "name"), signature: text(form, "signature"), active: !type || form.has("active") };
+          const number = (name: string) => Number(text(form, name)) || null;
+          const input = { name: text(form, "name"), signature: text(form, "signature"), active: !type || form.has("active"), retentionYears: number("years"), retentionFrom: text(form, "from"), reviewMonths: number("months") };
           await request(type ? "PATCH" : "POST", `/api/admin/document-types${type ? `/${type.id}` : ""}`, input);
           onClose();
         })}
@@ -94,12 +105,34 @@ function TypeForm({ type, onClose }: { type?: DocType; onClose: () => void }) {
         <Field label="名稱">
           <input name="name" required maxLength={40} defaultValue={type?.name} placeholder="例如：會議紀錄" />
         </Field>
-        <Field label="核准後" hint="蓋公司簽章的類型只接受能轉成 PDF 的檔案。改動只影響之後送審的版本。">
-          <select name="signature" defaultValue={type?.signature ?? "S1"}>
-            <option value="S1">只留平台簽核紀錄</option>
-            <option value="S2">蓋上公司數位簽章</option>
-          </select>
-        </Field>
+        <fieldset className="choices">
+          <legend>核准後怎麼簽章</legend>
+          {SIGNATURES.map(([value, name, note]) => (
+            <label key={value}>
+              <input type="radio" name="signature" value={value} defaultChecked={value === (type?.signature ?? "S1")} />
+              <span>
+                <strong>{name}</strong>
+                <small>{note}</small>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <small>後兩種只接受能轉成 PDF 的檔案。改動只影響之後送審的版本。</small>
+        <div className="line">
+          <Field label="保存幾年" hint="空白表示不設期限。">
+            <input name="years" type="number" min={1} max={100} defaultValue={type?.retentionYears ?? ""} />
+          </Field>
+          <Field label="從什麼時候開始算" hint="保存幾年從這天起算。">
+            <select name="from" defaultValue={type?.retentionFrom ?? "Retired"}>
+              <option value="Retired">失效後</option>
+              <option value="Effective">生效後</option>
+            </select>
+          </Field>
+          <Field label="每幾個月複審一次" hint="空白表示不用複審。">
+            <input name="months" type="number" min={1} max={120} defaultValue={type?.reviewMonths ?? ""} />
+          </Field>
+        </div>
+        <p className="quiet">保存期限內不能銷毀。改變年限會立即套用到這個類型的所有文件。</p>
         {type && (
           <label className="check">
             <input type="checkbox" name="active" defaultChecked={type.active} />
@@ -153,7 +186,7 @@ export function Routes() {
                     {r.type?.name} {r.level ? <LevelMark level={r.level} /> : r.kind === "Download" ? <LevelMark level="L4" /> : !r.type && (r.kind === "Publish" ? "其他類型" : "所有分級")}
                   </td>
                   <td className="wide">
-                    <Chain steps={[...wait(r), ...(r.type?.signature === "S2" ? [{ name: SEAL, state: "gold" as const }] : [])]} />
+                    <Chain steps={[...wait(r), ...ending(r.type?.signature)]} />
                   </td>
                   <td>
                     <button type="button" aria-label={`編輯 ${nameOf(r)}`} onClick={() => setOpen(r)}>
@@ -181,6 +214,7 @@ export function Routes() {
     </main>
   );
 }
+const ending = (signature?: string) => (signature === "S2" ? [{ name: SEAL, state: "gold" as const }] : signature === "S3" ? [{ name: OWN, state: "wait" as const }] : []);
 const nameOf = (r: Route) => `${KINDS[r.kind].name}${r.type?.name ?? ""}${r.level ? ` ${r.level}` : ""}`;
 
 /** When a step is needed: always, from a level on, from an amount on, or as soon as either is reached. */
@@ -249,7 +283,7 @@ function RouteForm({ route, types, onClose, onSaved }: { route?: Route; types: D
           <div className="line">
             <Field label="用途">
               <select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
-                {(["Publish", "Download", "LowerLevel", "External"] as const).map((k) => (
+                {(["Publish", "Download", "LowerLevel", "External", "Destroy"] as const).map((k) => (
                   <option key={k} value={k}>
                     {KINDS[k].name}
                   </option>

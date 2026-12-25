@@ -11,9 +11,15 @@ using TraceCase.Core.Access;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Discussion;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Editing;
+using TraceCase.Core.Governance;
+using TraceCase.Core.Import;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Notices;
+using TraceCase.Core.Search;
+using TraceCase.Core.Security;
 using TraceCase.Core.Sharing;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Spaces;
@@ -42,8 +48,18 @@ builder.Services.AddScoped<InspectionOutcome>();
 builder.Services.AddScoped<JobRunner>();
 if (builder.Configuration.GetValue("Runner:Enabled", true)) builder.Services.AddHostedService<InternalRunner>();
 builder.Services.AddScoped<UploadService>();
+builder.Services.AddScoped<CheckOutService>();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<DocumentTypes>();
+builder.Services.AddScoped<EditingService>();
+builder.Services.AddScoped<EditOutcome>();
+builder.Services.AddHttpClient<EditorClient>(c => c.Timeout = TimeSpan.FromSeconds(5)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+builder.Services.AddScoped<CommentService>();
+builder.Services.AddScoped<SearchService>();
+builder.Services.AddScoped<AnswerService>();
+builder.Services.AddSingleton<QuestionLimit>();
+// Document text goes to the configured address only, never through a proxy or to where a redirect points.
+builder.Services.AddHttpClient<ModelClient>(c => c.Timeout = TimeSpan.FromSeconds(20)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
 builder.Services.AddScoped<RouteResolver>();
 builder.Services.AddScoped<Routes>();
 builder.Services.AddScoped<Delegations>();
@@ -53,6 +69,12 @@ builder.Services.AddHttpClient<TimestampClient>(c => c.Timeout = TimeSpan.FromSe
 builder.Services.AddScoped<Publishing>();
 builder.Services.AddScoped<Relocation>();
 builder.Services.AddScoped<CompanySigner>();
+builder.Services.AddSingleton<Roots>();
+// The addresses stand in certificates, so a redirect must not lead somewhere else.
+builder.Services.AddHttpClient<RevocationLists>(RevocationLists.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<PersonCertificates>();
+builder.Services.AddScoped<PersonalSigning>();
+builder.Services.AddScoped<LongTerm>();
 builder.Services.AddScoped<SealOutcome>();
 builder.Services.AddScoped<RenditionFiles>();
 builder.Services.AddScoped<IApprovalOutcome, PublishOutcome>();
@@ -60,9 +82,24 @@ builder.Services.AddScoped<IApprovalOutcome, DownloadOutcome>();
 builder.Services.AddScoped<IApprovalOutcome, LowerLevelOutcome>();
 builder.Services.AddScoped<IApprovalOutcome, ExternalOutcome>();
 builder.Services.AddScoped<ExternalLinkService>();
+builder.Services.AddScoped<HoldService>();
+builder.Services.AddScoped<Handovers>();
+builder.Services.AddScoped<Reviews>();
+builder.Services.AddScoped<SecurityCases>();
+builder.Services.AddScoped<AuditChain>();
+builder.Services.AddHttpClient<AuditExport>(c => c.Timeout = TimeSpan.FromSeconds(30)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<LevelPolicies>();
+builder.Services.AddScoped<Alerts>();
+builder.Services.AddScoped<Destruction>();
+builder.Services.AddScoped<DestroyOutcome>();
+builder.Services.AddScoped<IApprovalOutcome>(services => services.GetRequiredService<DestroyOutcome>());
+builder.Services.AddScoped<Archiving>();
 builder.Services.AddScoped<Overdue>();
 builder.Services.AddScoped<Inbox>();
 builder.Services.AddScoped<Notifier>();
+builder.Services.AddScoped<Importer>();
+builder.Services.AddScoped<ImportCheck>();
+builder.Services.AddScoped<Backup>();
 builder.Services.AddSingleton(services => new NoticeFeed(Database(services), services.GetRequiredService<ILogger<NoticeFeed>>()));
 builder.Services.AddSingleton(services => services.GetRequiredService<IConfiguration>().GetSection("Mail").Get<MailSettings>() ?? new());
 builder.Services.AddSingleton(services => new PublicAddress((services.GetRequiredService<IConfiguration>()["PublicUrl"] ?? "https://localhost:8096").TrimEnd('/')));
@@ -91,7 +128,7 @@ builder.AddOutside();
 if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") builder.Services.RemoveAll<IHostedService>();
 
 var app = builder.Build();
-if (args is ["migrate"] or ["admin", "create", _])
+if (Commands.Knows(args))
 {
     await using var scope = app.Services.CreateAsyncScope();
     return await Commands.Run(args, scope.ServiceProvider);
@@ -107,7 +144,7 @@ app.Use((http, next) =>
     http.Response.Headers["X-Request-Id"] = http.TraceIdentifier;
     // A cross-site form cannot add a custom header, so this stops forged writes. People outside have no session to misuse.
     if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method)
-        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal") && !http.Request.Path.StartsWithSegments(ExternalEndpoints.Prefix))
+        && http.Request.Headers["X-TraceCase"] != "1" && !http.Request.Path.StartsWithSegments("/internal") && !http.Request.Path.StartsWithSegments("/wopi") && !http.Request.Path.StartsWithSegments(ExternalEndpoints.Prefix))
         throw new Fault("marker_required", "請求來源無法確認，請重新整理頁面後再試。", 403);
     return next();
 });
@@ -132,11 +169,17 @@ app.MapAdmin();
 app.MapSpaces();
 app.MapUploads();
 app.MapDocuments();
+app.MapEditing();
+app.MapWopi();
+app.MapComments();
+app.MapSearch();
 app.MapDownloads();
 app.MapApprovals();
 app.MapExternal();
 app.MapRoutes();
 app.MapNotices();
+app.MapGovernance();
+app.MapSecurity();
 app.MapInternal();
 app.MapPages();
 

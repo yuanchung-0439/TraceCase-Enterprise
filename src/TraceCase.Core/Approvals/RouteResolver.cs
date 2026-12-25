@@ -55,7 +55,10 @@ public sealed class RouteResolver(TraceDb db, OrganizationCalendar calendar)
 
     public async Task<List<Guid>> ManagersOf(Guid person) => await Up(await Primary(person), [person], person);
 
-    Task<Guid?> Primary(Guid person)
+    /// <summary>Managers of a department or the nearest one above it, without this person.</summary>
+    public Task<List<Guid>> ManagersOver(Guid? department, Guid person) => Up(department, [person]);
+
+    public Task<Guid?> Primary(Guid person)
     {
         var today = calendar.Today;
         return db.Positions.Where(p => p.PersonId == person && p.Kind == PositionKind.Primary && p.From <= today && (p.To == null || p.To >= today))

@@ -4,7 +4,7 @@ using TraceCase.Core.Signing;
 
 namespace TraceCase.Core.Approvals;
 
-public enum ApprovalKind { Publish, Download, LowerLevel, External }
+public enum ApprovalKind { Publish, Download, LowerLevel, External, Destroy }
 
 /// <summary>Preparing is for published files. Signing means that everyone has approved and the platform still has work: a signature, or a file to move.</summary>
 public enum ApprovalState { Preparing, Open, Signing, Done, Returned, Withdrawn, Failed }
@@ -44,6 +44,11 @@ public sealed class Approval
 
     /// <summary>What people call it, such as 2026-000123.</summary>
     public string Label(OrganizationCalendar calendar) => $"{calendar.At(CreatedAt).Year}-{Number:000000}";
+
+    /// <summary>People who sign the PDF themselves once everyone has approved.</summary>
+    public List<PersonalSignature> Signatures { get; init; } = [];
+    public PersonalSignature? NextSigner => Signatures.Where(s => s.SignedAt is null).MinBy(s => s.Order);
+    public bool NeedsPdf => CompanySignature || Signatures.Count > 0;
 
     public ApprovalStep Current => Steps.Single(s => s.Order == CurrentStep);
 }

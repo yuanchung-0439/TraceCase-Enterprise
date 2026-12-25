@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Directory;
+using TraceCase.Core.Governance;
 using TraceCase.Core.Spaces;
 
 namespace TraceCase.Core.Documents;
@@ -24,7 +25,7 @@ public sealed class Publishing(TraceDb db, AccessPolicy access, AuditLog audit, 
     public async Task TakeEffect(CancellationToken stop = default)
     {
         var today = calendar.Today;
-        var due = await db.Versions.Where(v => v.Stage == Stage.Approved && v.EffectiveOn <= today).Select(v => v.DocumentId).Distinct().Take(200).ToListAsync(stop);
+        var due = await db.Versions.Where(v => v.Stage == Stage.Approved && v.EffectiveOn <= today).Select(v => v.DocumentId).Distinct().Order().Take(200).ToListAsync(stop);
         foreach (var id in due)
         {
             db.ChangeTracker.Clear();
@@ -50,6 +51,7 @@ public sealed class Publishing(TraceDb db, AccessPolicy access, AuditLog audit, 
             await Settle(version);
             Log(null, "publish.effective", version, new { version.EffectiveOn });
         }
+        if (due.Count > 0) await Reviews.Plan(db, due[0].Document, due[0].EffectiveOn);
         foreach (var version in due.Skip(1)) Retire(version, null, new { replacedBy = due[0].Number });
         return due.FirstOrDefault();
     }
@@ -92,6 +94,7 @@ public sealed class Publishing(TraceDb db, AccessPolicy access, AuditLog audit, 
         var open = db.Versions.Local.Where(v => v.DocumentId == documentId && v.Stage is Stage.Approved or Stage.Effective).ToList();
         if (open.Count == 0) throw new Fault("not_effective", "這份文件目前沒有生效中或等待生效的版本。");
         foreach (var version in open) Retire(version, actor, new { reason = why });
+        await Reviews.Plan(db, document, null);
         document.UpdatedAt = calendar.Now;
         await db.SaveChangesAsync();
         await tx.CommitAsync();

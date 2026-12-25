@@ -11,7 +11,7 @@ public class StorageTests(Fixture fixture)
     {
         var bytes = RandomNumberGenerator.GetBytes(ObjectStore.PartSize * 2 + 77);
         var key = Guid.NewGuid().ToString();
-        var sha = await fixture.Objects.Write(Zone.L3, key, new MemoryStream(bytes));
+        var (sha, _) = await fixture.Objects.Write(Zone.L3, key, new MemoryStream(bytes));
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), sha);
         await using (var read = await fixture.Objects.Open(Zone.L3, key))
             Assert.Equal(sha, Convert.ToHexStringLower(await SHA256.HashDataAsync(read)));

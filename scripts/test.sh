@@ -31,6 +31,7 @@ run python-3 "$PY" -m unittest $three
 run python-4 "$PY" -m unittest $four
 run python-5 "$PY" -m unittest $five
 run node npm test
+run types npx tsc -p client
 wait
 
 failed=0

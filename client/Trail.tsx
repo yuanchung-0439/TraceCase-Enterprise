@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { BadgeCheck, Calendar, Clock3, Download, FileCheck, History, Link2, type LucideIcon, Pencil, ShieldCheck, Stamp, TriangleAlert } from "lucide-react";
+import { BadgeCheck, Calendar, Clock3, Download, FileCheck, History, Link2, type LucideIcon, Pencil, ShieldCheck, Stamp, Trash2, TriangleAlert } from "lucide-react";
 import type { S } from "./api";
 import { day, Icon, when } from "./ui";
 
@@ -54,6 +54,8 @@ export const Chain = ({ steps }: { steps: { state: Bead; name: string }[] }) => 
   </ol>
 );
 export const SEAL = "公司簽章";
+export const OWN = "個人簽署";
+const SIGNING: Record<S<"SignerState">, string> = { Signed: "", Checking: "正在檢查簽章", Turn: "輪到簽署", Later: "用自己的憑證，依順序簽" };
 
 /** Overdue, today or later. */
 export const isLate = (at: string) => new Date(at) < new Date();
@@ -64,9 +66,12 @@ const VERDICTS: Record<S<"Verdict">, string> = { Approved: "核准", Returned: "
 /** The route of a case that was sent. */
 export function stepsOf(a: Case): Step[] {
   const all = a.state === "Signing" || a.state === "Done" || (a.state === "Failed" && a.rendition !== null && a.currentStep === a.steps.length);
+  // A signer who declines ends the case after every step was approved.
+  const last = a.steps.at(-1)?.seats.filter((x) => !x.replaced) ?? [];
+  const declined = a.state === "Returned" && a.signers.length > 0 && a.currentStep === a.steps.length && (a.steps.at(-1)!.mode === "Any" ? last.some((x) => x.approved) : last.every((x) => x.approved));
   const steps = a.steps.map((s): Step => {
     const seats = s.seats.filter((x) => !x.replaced);
-    const passed = all || s.order < a.currentStep;
+    const passed = all || declined || s.order < a.currentStep;
     const now = a.state === "Open" && s.order === a.currentStep;
     const past = s.seats
       .flatMap((x) => x.decisions.filter((d) => d.counts || d.verdict !== "Approved"))
@@ -82,6 +87,26 @@ export function stepsOf(a: Case): Step[] {
       lines: [...past, ...(left.length && !(ended && past.length) ? [{ who: left.map((x) => x.person.name).join(either ? "或" : "、"), note }] : [])],
     };
   });
+  if (a.kind === "Destroy")
+    return [
+      ...steps,
+      {
+        state: a.state === "Done" ? "done" : a.state === "Signing" ? "now" : a.state === "Failed" && all ? "back" : "wait",
+        name: "銷毀",
+        lines: [{ who: "平台自動執行", note: a.state === "Done" ? `${when(a.closedAt!)} 完成` : "完成後產生銷毀證明" }],
+      },
+    ];
+  if (a.signers.length) {
+    const left = a.signers.some((s) => s.state !== "Signed");
+    return [
+      ...steps,
+      {
+        state: !left ? "done" : a.state === "Signing" ? "now" : declined ? "back" : "wait",
+        name: OWN,
+        lines: a.signers.map((s) => ({ who: s.person.name, note: s.state === "Signed" ? `${when(s.signedAt!)}，${s.timeStamped ? "附時間戳記" : "平台收到的時間"}` : SIGNING[s.state] })),
+      },
+    ];
+  }
   if (!a.companySignature) return steps;
   const signed = a.rendition?.signedAt;
   return [
@@ -97,6 +122,7 @@ export const KINDS: Record<S<"InboxKind">, { name: string; icon: LucideIcon }> =
   Download: { name: "下載", icon: Download },
   LowerLevel: { name: "調降分級", icon: ShieldCheck },
   External: { name: "對外分享", icon: Link2 },
+  Destroy: { name: "銷毀", icon: Trash2 },
   Inspection: { name: "人工查核", icon: TriangleAlert },
 };
 export const KindMark = ({ kind }: { kind: S<"InboxKind"> }) => (

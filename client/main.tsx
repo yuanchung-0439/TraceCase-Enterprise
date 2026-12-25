@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Menu, PenLine, Search as SearchIcon, X } from "lucide-react";
 import { createRoot } from "react-dom/client";
-import { request, type S, session } from "./api";
+import { type Refusal, request, type S, session } from "./api";
 import "./styles.css";
 import { useChanges, useFeed } from "./live";
 import { Notices } from "./Notices";
@@ -11,10 +11,12 @@ import { Approvals, isView } from "./pages/Approvals";
 import { DocumentPage } from "./pages/Document";
 import { Files } from "./pages/Files";
 import { Home } from "./pages/Home";
+import { EditPage } from "./pages/Edit";
 import { Login, NewPassword } from "./pages/Login";
 import { Personal } from "./pages/Personal";
+import { AskPage, SearchPage } from "./pages/Search";
 import { type Folder, type Place, Side } from "./Side";
-import { Dialog, Icon, Link, Loading, Modal, navigate, Rings, text, useAddress, useData } from "./ui";
+import { address as addressOf, Dialog, Icon, isQuestion, Link, Loading, Modal, navigate, Rings, text, useAddress, useData } from "./ui";
 import { belongTo, isActive } from "./uploads";
 import { UploadTray } from "./UploadTray";
 
@@ -35,15 +37,17 @@ function App() {
 
 function Shell({ me, reloadMe }: { me: S<"MeView">; reloadMe: () => void }) {
   const address = new URL(useAddress(), location.origin);
-  const [, section = "", one, two] = address.pathname.split("/").map(decodeURIComponent);
-  const query = address.searchParams.get("q") ?? "";
+  const [, section = "", one, two, three] = address.pathname.split("/").map(decodeURIComponent);
+  const query = section === "search" ? (address.searchParams.get("q") ?? "") : "";
+  // Why the online editor did not open, for the page of that document.
+  const [refusal, setRefusal] = useState<{ id: string; error: Refusal }>();
   const spaces = useData<S<"SpaceView">[]>("/api/spaces");
   useFeed();
   const waiting = useData<S<"InboxPage">>("/api/inbox");
   useChanges(waiting.reload);
   const count = waiting.data?.items.length ?? 0;
   const [opened, setOpened] = useState<Place>();
-  const at = section === "documents" ? opened : section === "files" && !query ? { spaceId: one, folderId: two } : undefined;
+  const at = section === "documents" ? opened : section === "files" ? { spaceId: one, folderId: two } : undefined;
   const inside = spaces.data?.some((s) => s.id === at?.spaceId);
   const folders = useData<Folder[]>(inside ? `/api/spaces/${at!.spaceId}/folders` : null);
   const [menu, setMenu] = useState(false);
@@ -72,8 +76,20 @@ function Shell({ me, reloadMe }: { me: S<"MeView">; reloadMe: () => void }) {
   };
   const leave = () => (isActive() ? setAsking(true) : void signOut());
   const side = (
-    <Side me={me} waiting={count} path={query ? "/files" : section === "login" ? "/" : address.pathname} spaces={spaces.data} reloadSpaces={spaces.reload} at={at} folders={folders.data} onSignOut={leave} />
+    <Side me={me} waiting={count} path={section === "search" || section === "ask" ? "/files" : section === "login" ? "/" : address.pathname} spaces={spaces.data} reloadSpaces={spaces.reload} at={at} folders={folders.data} onSignOut={leave} />
   );
+  if (section === "documents" && one && two === "edit")
+    return (
+      <EditPage
+        key={one}
+        id={one}
+        me={me}
+        onRefused={(error) => {
+          setRefusal({ id: one, error });
+          navigate(`/documents/${one}`, true);
+        }}
+      />
+    );
   return (
     <>
       <a className="skip" href="#page">
@@ -86,11 +102,15 @@ function Shell({ me, reloadMe }: { me: S<"MeView">; reloadMe: () => void }) {
           {section === "" || section === "login" ? (
             <Home me={me} waiting={waiting.data?.items} spaces={spaces.data} reloadSpaces={spaces.reload} />
           ) : section === "files" ? (
-            <Files place={one} folderId={two} query={query} spaces={spaces.data} folders={folders} />
+            <Files place={one} folderId={two} spaces={spaces.data} folders={folders} />
           ) : section === "documents" && one ? (
-            <DocumentPage key={one} id={one} me={me.id} spaces={spaces.data} onPlace={setOpened} />
+            <DocumentPage key={one + address.search} id={one} me={me} spaces={spaces.data} onPlace={setOpened} open={address.searchParams} refusal={refusal?.id === one ? refusal.error : undefined} onSettled={() => setRefusal(undefined)} />
+          ) : section === "search" ? (
+            <SearchPage params={address.searchParams} spaces={spaces.data} />
+          ) : section === "ask" ? (
+            <AskPage query={address.searchParams.get("q") ?? ""} />
           ) : section === "admin" ? (
-            <Admin me={me} page={one} />
+            <Admin me={me} page={one} view={two} id={three} />
           ) : section === "approvals" && isView(one) ? (
             <Approvals view={one} waiting={waiting} />
           ) : section === "approvals" ? (
@@ -177,11 +197,11 @@ function Top({ waiting, query, openMenu, searches }: { waiting: number; query: s
             onSubmit={(e) => {
               e.preventDefault();
               const q = text(new FormData(e.currentTarget), "q");
-              navigate(q ? `/files?q=${encodeURIComponent(q)}` : "/files");
+              navigate(addressOf(isQuestion(q) ? "/ask" : "/search", { q }));
             }}
           >
             <Icon of={SearchIcon} />
-            <input ref={input} key={query} name="q" type="search" defaultValue={query} aria-label="搜尋檔名" placeholder="搜尋所有文件的檔名" />
+            <input ref={input} key={query} name="q" type="search" defaultValue={query} aria-label="搜尋文件" placeholder="搜尋檔名、內文，或直接問問題" maxLength={200} />
             <kbd aria-hidden="true">/</kbd>
           </form>
         </>

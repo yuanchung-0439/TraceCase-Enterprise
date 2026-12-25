@@ -16,6 +16,13 @@ const watchAddress = (notify: () => void) => {
     removeEventListener(changed, notify);
   };
 };
+/** A path with its query. What is empty is left out. */
+export function address(path: string, query: Record<string, string | null | undefined>) {
+  const params = new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => !!e[1]));
+  return path + (params.size ? `?${params}` : "");
+}
+/** A question goes to the documents, words go to the search. */
+export const isQuestion = (q: string) => /[?？嗎呢]$|什麼|甚麼|多久|多少|多長|幾[天日個次年月]|如何|怎麼|怎樣|為何|哪[裡些個一]|誰|是否|可不可以|能不能|要不要/.test(q.trim());
 export const useAddress = () => useSyncExternalStore(watchAddress, () => location.pathname + location.search);
 
 export function Link({
@@ -80,6 +87,50 @@ export function useData<T>(path: string | null, busy?: (data: T) => boolean) {
   const reload = useCallback(() => setTurn((n) => n + 1), []);
   const fresh = state.path === path ? state : { data: undefined, error: undefined };
   return { data: fresh.data, error: fresh.error, reload };
+}
+
+/** Loads the next page on request and joins it to the first. */
+export function useMore<Item, Page extends { items: Item[]; next: string | null }>(path: string | null | "", keyOf: (item: Item) => string, busy?: (page: Page) => boolean) {
+  const first = useData<Page>(path || null, busy);
+  const [asked, setAsked] = useState({ path, pages: 0 });
+  const [rest, setRest] = useState<{ items: Item[]; next: string | null }>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<Refusal>();
+  const pages = asked.path === path ? asked.pages : 0;
+  const start = first.data?.next ?? null;
+  // When the first page changes, rows move across its end. Loading the rest again keeps every row.
+  useEffect(() => {
+    if (!path || !pages || !start) return setRest(undefined);
+    let live = true;
+    const load = async () => {
+      const items: Item[] = [];
+      let next: string | null = start;
+      for (let i = 0; i < pages && next; i++) {
+        const page: Page = await request("GET", `${path}${path.includes("?") ? "&" : "?"}cursor=${next}`);
+        items.push(...page.items);
+        next = page.next;
+      }
+      if (live) setRest({ items, next });
+    };
+    setLoading(true);
+    setError(undefined);
+    load()
+      .catch((e: Refusal) => live && setError(e))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [path, pages, start]);
+  const next = pages && rest ? rest.next : start;
+  const seen = new Set(first.data?.items.map(keyOf));
+  return {
+    first: first.data,
+    items: first.data && [...first.data.items, ...((pages && rest?.items.filter((i) => !seen.has(keyOf(i)))) || [])],
+    error: first.error ?? error,
+    reload: first.reload,
+    more: next ? () => setAsked({ path, pages: pages + 1 }) : undefined,
+    busy: loading,
+  };
 }
 
 /** Runs one change at a time and keeps its refusal for display. */
@@ -173,13 +224,14 @@ export const FileMark = ({ name }: { name: string }) => {
   );
 };
 
-export const Avatar = ({ name }: { name: string }) => (
-  <span className="avatar" aria-hidden="true">
+/** With a ring in the colour of the person's cursor while editing. */
+export const Avatar = ({ name, ring }: { name: string; ring?: string }) => (
+  <span className={ring ? "avatar here" : "avatar"} style={ring ? { borderColor: ring, color: ring } : undefined} aria-hidden="true">
     {[...name][0]}
   </span>
 );
 
-export function FileButton({ children, onFiles, disabled, second, ...input }: { children: string; onFiles: (files: File[]) => void; disabled?: boolean; /** Something else is the main action. */ second?: boolean; accept?: string; multiple?: boolean }) {
+export function FileButton({ children, onFiles, disabled, second, ...input }: { children: ReactNode; onFiles: (files: File[]) => void; disabled?: boolean; /** Something else is the main action. */ second?: boolean; accept?: string; multiple?: boolean }) {
   return (
     <label className={second ? "button" : "button primary"}>
       <Icon of={Upload} />
@@ -272,6 +324,24 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
+/** Pages that belong together, one of them open. */
+export const Switch = ({ label, items }: { label: string; items: { name: string; href: string; current: boolean }[] }) => (
+  <nav className="toggle" aria-label={label}>
+    {items.map((i) => (
+      <Link key={i.href} href={i.href} current={i.current}>
+        {i.name}
+      </Link>
+    ))}
+  </nav>
+);
+
+const narrow = globalThis.matchMedia?.("(max-width: 760px)");
+const watchWidth = (notify: () => void) => {
+  narrow?.addEventListener("change", notify);
+  return () => narrow?.removeEventListener("change", notify);
+};
+export const useNarrow = () => useSyncExternalStore(watchWidth, () => !!narrow?.matches);
+
 const LEVELS = { L1: "公開", L2: "內部", L3: "敏感", L4: "機密", L5: "極機密" };
 export const levelName = (level: S<"Level">) => `${level} ${LEVELS[level]}`;
 export const LevelMark = ({ level }: { level: S<"Level"> | null }) => level && <span className={`level ${level}`}>{levelName(level)}</span>;
@@ -327,6 +397,13 @@ export function day(at: string, now = new Date()) {
   const then = new Date(`${at}T00:00:00`);
   return (then.getFullYear() === now.getFullYear() ? date : fullDate).format(then);
 }
+/** When something given to a person is due. */
+export function dueOn(at: string | null, now = new Date()) {
+  if (!at) return "沒有期限";
+  const [first, next] = [today(0, now), today(1, now)];
+  return at === first ? "今天到期" : at === next ? "明天到期" : at < first ? `${day(at, now)}到期` : `${day(at, now)}前`;
+}
+export const isOverdue = (at: string | null) => !!at && at < today();
 /** Yesterday, today and tomorrow by name, other days by date. Brief leaves out the clock on those. */
 export function when(at: string, brief = false, now = new Date()) {
   const then = new Date(at);

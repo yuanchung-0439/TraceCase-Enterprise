@@ -7,7 +7,7 @@ namespace TraceCase.Core.Directory;
 public sealed class SignIn(TraceDb db, AuditLog audit, TimeProvider clock)
 {
     public static readonly TimeSpan Longest = TimeSpan.FromHours(8), Idle = TimeSpan.FromMinutes(30);
-    const int Attempts = 5;
+    public const int Attempts = 5;
     static readonly PasswordHasher<Person> Hasher = new();
     static readonly string Decoy = Hasher.HashPassword(null!, Guid.NewGuid().ToString());
     static readonly Fault Wrong = new("bad_credentials", "帳號或密碼不正確。", 401);

@@ -6,7 +6,7 @@ using TraceCase.Core.Documents;
 namespace TraceCase.Core.Approvals;
 
 public enum InboxView { Waiting, Sent, Finished, Stuck }
-public enum InboxKind { Publish, Download, LowerLevel, External, Inspection }
+public enum InboxKind { Publish, Download, LowerLevel, External, Destroy, Inspection }
 
 /// <summary>
 /// For an inspection, Id is the version and there is no number, step or due time. OnBehalfOf is set while this
@@ -27,7 +27,7 @@ public sealed class Inbox(TraceDb db, AccessPolicy access, OrganizationCalendar 
             // shortcut: the 200 most urgent of each kind; page it if someone ever has more waiting.
             var cases = await Rows(Waiting(me).OrderBy(a => a.DueAt).Take(200), me);
             if (actor.Duties.HasFlag(Duty.Security))
-                cases.AddRange((await db.Versions.Where(v => v.Safety == Safety.NeedsReview && v.Document.DeletedAt == null && v.UploadedById != me).OrderBy(v => v.CreatedAt).Take(200)
+                cases.AddRange((await db.Versions.Where(v => v.Safety == Safety.NeedsReview && v.Document.DeletedAt == null && v.UploadedById != me && !db.VersionEditors.Any(e => e.VersionId == v.Id && e.PersonId == me)).OrderBy(v => v.CreatedAt).Take(200)
                     .Select(v => new { v.Id, v.Document.Name, By = db.People.Where(p => p.Id == v.UploadedById).Select(p => p.Name).First(), v.CreatedAt }).ToListAsync())
                     .Select(v => new InboxItem(v.Id, null, InboxKind.Inspection, v.Name, v.By, null, ApprovalState.Open, null, v.CreatedAt)));
             return new([.. cases.OrderBy(c => c.DueAt ?? c.CreatedAt)], null);
@@ -49,11 +49,11 @@ public sealed class Inbox(TraceDb db, AccessPolicy access, OrganizationCalendar 
     /// <summary>The current step is this person's, or one they stand in for, and they have not approved this case yet.</summary>
     IQueryable<Approval> Waiting(Guid me)
     {
-        var absent = access.StandsInFor(me, null);
-        return access.Deciding(me).Where(a =>
+        var (absent, signing) = (access.StandsInFor(me, null), access.Signing(me));
+        return db.Approvals.Where(a => signing.Any(s => s.Id == a.Id)).Union(access.Deciding(me).Where(a =>
             a.Steps.Any(s => s.Order == a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && !x.Decisions.Any(d => d.Verdict == Verdict.Approved && d.Round == s.Round)
                 && (x.PersonId == me || absent.Contains(x.PersonId))))
-            && !a.Steps.Any(s => s.Order <= a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && x.Decisions.Any(d => d.PersonId == me && d.Verdict == Verdict.Approved && d.Round == s.Round))));
+            && !a.Steps.Any(s => s.Order <= a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && x.Decisions.Any(d => d.PersonId == me && d.Verdict == Verdict.Approved && d.Round == s.Round)))));
     }
 
     /// <summary>Same rule as <see cref="ApprovalStep.Stuck"/>.</summary>
@@ -76,6 +76,6 @@ public sealed class Inbox(TraceDb db, AccessPolicy access, OrganizationCalendar 
                 .Select(p => p.Name).FirstOrDefault(),
             Mine = a.Steps.Any(s => s.Order == a.CurrentStep && s.Seats.Any(x => x.ReplacedById == null && x.PersonId == me)),
         }).ToListAsync()).Select(r => new InboxItem(r.Case.Id, r.Case.Label(calendar), (InboxKind)r.Case.Kind, r.Document, r.Requester, r.Steps[r.Case.CurrentStep - 1],
-            r.Case.State, r.Case.DueAt, r.Case.CreatedAt, r.Mine ? null : r.For, r.Case.ClosedAt, r.Steps, r.Case.CurrentStep, r.Case.CompanySignature, ApprovalProblem.Text(r.Case.Problem)))];
+            r.Case.State, r.Case.DueAt, r.Case.CreatedAt, r.Mine ? null : r.For, r.Case.ClosedAt, r.Steps, r.Case.CurrentStep, r.Case.CompanySignature, ApprovalProblem.Text(r.Case.State, r.Case.Problem)))];
     }
 }

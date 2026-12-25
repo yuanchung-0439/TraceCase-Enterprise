@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
 using TraceCase.Core.Audit;
+using TraceCase.Core.Editing;
 using TraceCase.Core.Jobs;
 using TraceCase.Core.Storage;
 
@@ -8,7 +9,7 @@ namespace TraceCase.Core.Documents;
 
 public sealed record UploadInput(Guid SpaceId, string Name, long Size, Guid? FolderId = null, Guid? DocumentId = null, int? BaseVersion = null, Level? Level = null);
 
-public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore objects, JobQueue jobs, AuditLog audit, TimeProvider clock)
+public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore objects, JobQueue jobs, CheckOutService checkOuts, AuditLog audit, TimeProvider clock)
 {
     public const int ChunkSize = ObjectStore.PartSize;
     public const long MaxSize = 5L * 1024 * 1024 * 1024;
@@ -41,9 +42,8 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
         {
             var document = await access.Demand(actor, id, DocAction.Edit);
             FileNames.SameType(document.Name, name);
-            await Lifecycle.DemandEditable(db, id);
-            if (await db.Versions.AnyAsync(v => v.DocumentId == id && (v.Safety == Safety.Checking || v.Safety == Safety.NeedsReview)))
-                throw new Fault("version_pending", "上一版還在檢測或等待查核，完成後才能上傳新版。");
+            await checkOuts.DemandEditable(actor, id);
+            await Lifecycle.DemandInspected(db, id, "上傳新版");
             if (document.CurrentVersion != baseVersion)
                 throw new Fault("version_conflict", "其他人已上傳較新的版本，請先查看最新版再決定是否上傳。");
             return document;
@@ -55,7 +55,7 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
         var taken = await db.Documents.Where(d => d.SpaceId == spaceId && d.FolderId == folderId && d.DeletedAt == null && d.Name.ToLower() == name.ToLower())
             .Select(d => (Guid?)d.Id).SingleOrDefaultAsync();
         if (taken is not { } existing) return null;
-        var visible = await access.Visible(actor).AnyAsync(d => d.Id == existing);
+        var visible = await (await access.Visible(actor)).AnyAsync(d => d.Id == existing);
         if (!visible && await Dead().AnyAsync(d => d.Id == existing)) return null;
         throw new Fault("name_exists", "這個位置已有同名文件。可以上傳為新版本，或改用其他檔名。")
         { Data = { ["documentId"] = visible ? existing : null } };
@@ -63,7 +63,7 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
 
     /// <summary>Nothing in it was ever released or still can be, so it must not keep a name colleagues cannot see.</summary>
     IQueryable<Document> Dead() => db.Documents.Where(d => d.DeletedAt == null && d.CurrentVersion == null
-        && !db.Versions.Any(v => v.DocumentId == d.Id && v.Safety != Safety.Blocked));
+        && !db.Versions.Any(v => v.DocumentId == d.Id && v.Safety != Safety.Blocked) && !Governance.Retention.Held(db).Contains(d.Id));
 
     public async Task<Upload> Find(Guid actor, Guid id) =>
         await db.Uploads.AsNoTracking().Include(u => u.Parts).SingleOrDefaultAsync(u => u.Id == id && u.OwnerId == actor) ?? throw AccessPolicy.Missing();
@@ -113,19 +113,28 @@ public sealed class UploadService(TraceDb db, AccessPolicy access, ObjectStore o
             db.Documents.Add(document = new()
             { SpaceId = upload.SpaceId, FolderId = upload.FolderId, Name = upload.Name, ResponsibleId = actor, CreatedAt = now, UpdatedAt = now });
         }
+        else await checkOuts.Finish(actor, document.Id);
+        var version = await AddVersion(document, actor, upload.Key, upload.Size, sha256, upload.Chosen);
+        upload.VersionId = version.Id;
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return version;
+    }
+
+    /// <summary>The next version from a file in quarantine, on its way to inspection. Joins the caller's unit of work, which holds the document.</summary>
+    public async Task<Version> AddVersion(Document document, Guid uploadedBy, string objectKey, long size, string? sha256, Level? chosen = null)
+    {
+        var now = clock.GetUtcNow();
         document.UpdatedAt = now;
         var version = new Version
         {
-            DocumentId = document.Id, Document = document, Size = upload.Size, Chosen = upload.Chosen, UploadedById = actor, CreatedAt = now, ObjectKey = upload.Key,
+            DocumentId = document.Id, Document = document, Size = size, Chosen = chosen, UploadedById = uploadedBy, CreatedAt = now, ObjectKey = objectKey,
             Number = 1 + (await db.Versions.Where(v => v.DocumentId == document.Id).MaxAsync(v => (int?)v.Number) ?? 0),
             Sha256 = sha256?.ToLowerInvariant(), // The sender's claim until Finalize has read the file.
         };
         db.Versions.Add(version);
-        upload.VersionId = version.Id;
         jobs.Add(JobKind.Finalize, version.Id);
-        audit.Append(new(actor, "version.upload", "ok", document.SpaceId, document.Id, version.Id, new { document.Name, version.Number, version.Size, chosen = version.Chosen?.ToString() }));
-        await db.SaveChangesAsync();
-        await tx.CommitAsync();
+        audit.Append(new(uploadedBy, "version.upload", "ok", document.SpaceId, document.Id, version.Id, new { document.Name, version.Number, version.Size, chosen = version.Chosen?.ToString() }));
         return version;
     }
 }

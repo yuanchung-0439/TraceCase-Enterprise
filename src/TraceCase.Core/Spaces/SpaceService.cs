@@ -46,16 +46,16 @@ public sealed class SpaceService(TraceDb db, AccessPolicy access, AuditLog audit
     }
 
     /// <summary>Safe to call at the same time from several nodes.</summary>
-    public async Task EnsurePersonal(Actor actor)
+    public async Task EnsurePersonal(Guid person)
     {
-        if (await db.Spaces.AnyAsync(s => s.OwnerId == actor.Id)) return;
+        if (await db.Spaces.AnyAsync(s => s.OwnerId == person)) return;
         var (space, grant) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await db.Database.ExecuteSqlAsync($"""
             with made as (
-                insert into spaces (id, kind, name, owner_id) values ({space}, {(int)SpaceKind.Personal}, {"我的空間"}, {actor.Id})
+                insert into spaces (id, kind, name, owner_id) values ({space}, {(int)SpaceKind.Personal}, {"我的空間"}, {person})
                 on conflict (owner_id) do nothing returning id)
             insert into grants (id, space_id, kind, principal_id, role)
-            select {grant}, id, {(int)PrincipalKind.Person}, {actor.Id}, {(int)SpaceRole.Manager} from made
+            select {grant}, id, {(int)PrincipalKind.Person}, {person}, {(int)SpaceRole.Manager} from made
             """);
     }
 

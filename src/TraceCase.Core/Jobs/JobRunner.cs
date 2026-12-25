@@ -8,6 +8,9 @@ using Microsoft.Extensions.Logging;
 using TraceCase.Core.Approvals;
 using TraceCase.Core.Audit;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Discussion;
+using TraceCase.Core.Editing;
+using TraceCase.Core.Governance;
 using TraceCase.Core.Notices;
 using TraceCase.Core.Signing;
 using TraceCase.Core.Storage;
@@ -15,14 +18,14 @@ using TraceCase.Core.Storage;
 namespace TraceCase.Core.Jobs;
 
 /// <summary>The steps that move bytes without reading their meaning, so they stay in C#.</summary>
-public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outcome, SealOutcome seals, Relocation relocation, ObjectStore objects, RequestInfo request,
+public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outcome, SealOutcome seals, Relocation relocation, Destruction destruction, ObjectStore objects, RequestInfo request,
     IServiceScopeFactory scopes, TimeProvider clock, ILogger<JobRunner> log)
 {
     /// <summary>False when nothing was ready.</summary>
     public async Task<bool> RunOne(CancellationToken stop)
     {
         if (await outcome.CloseAbandoned()) return true;
-        if (await jobs.Claim([JobKind.Finalize, JobKind.Release, JobKind.Sign, JobKind.Relocate], TimeSpan.Zero, stop) is not { } claimed) return false;
+        if (await jobs.Claim([JobKind.Finalize, JobKind.Release, JobKind.Sign, JobKind.Relocate, JobKind.Destroy, JobKind.Stamp], TimeSpan.Zero, stop) is not { } claimed) return false;
         request.Id = "job:" + claimed.Id;
         var lease = claimed.Lease!.Value;
         using var lost = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -31,7 +34,9 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
         {
             var version = (await jobs.Check(claimed.Id, lease)).Version;
             if (claimed.Kind == JobKind.Sign) await seals.Sign(claimed.Id, lease, lost.Token);
+            else if (claimed.Kind == JobKind.Stamp) await seals.Stamp(claimed.Id, lease, lost.Token);
             else if (claimed.Kind == JobKind.Relocate) await relocation.Run(claimed.Id, lease, lost.Token);
+            else if (claimed.Kind == JobKind.Destroy) await destruction.Run(claimed.Id, lease, lost.Token);
             else if (claimed.Kind == JobKind.Finalize)
                 await outcome.Hashed(claimed.Id, lease, await Hash(Zone.Q, version.ObjectKey!, lost.Token));
             else
@@ -39,7 +44,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
                 var (zone, key) = (ObjectStore.ZoneOf(version.Level!.Value), $"versions/{version.Id:n}");
                 string copied;
                 await using (var source = await objects.Open(Zone.Q, version.ObjectKey!, lost.Token))
-                    copied = await objects.Write(zone, key, source, lost.Token);
+                    (copied, _) = await objects.Write(zone, key, source, lost.Token);
                 // Reads the copy back, because only what was stored matters.
                 if (copied != version.Sha256 || await Hash(zone, key, lost.Token) != version.Sha256)
                 {
@@ -107,6 +112,7 @@ public sealed class JobRunner(TraceDb db, JobQueue jobs, InspectionOutcome outco
         }
         await db.SaveChangesAsync();
         await db.Sessions.Where(s => s.CreatedAt < day).ExecuteDeleteAsync();
+        await db.EditSeats.Where(s => s.Until < day && db.EditSessions.Any(e => e.Id == s.SessionId && e.State == EditState.Done)).ExecuteDeleteAsync();
         await db.SignInAttempts.Where(a => a.Until < day).ExecuteDeleteAsync();
         await tx.CommitAsync();
     }
@@ -118,6 +124,14 @@ public sealed class InternalRunner(IServiceScopeFactory scopes, ILogger<Internal
         Every<JobRunner>(TimeSpan.FromHours(1), r => r.CleanUp(), stop),
         Every<Overdue>(TimeSpan.FromMinutes(1), o => o.Run(stop), stop),
         Every<Publishing>(TimeSpan.FromMinutes(1), p => p.TakeEffect(stop), stop),
+        Every<LongTerm>(TimeSpan.FromMinutes(1), l => l.Plan(stop), stop),
+        Every<EditingService>(TimeSpan.FromSeconds(15), e => e.Tidy(stop), stop),
+        Every<CommentService>(TimeSpan.FromMinutes(1), c => c.Remind(stop), stop),
+        Every<Reviews>(TimeSpan.FromHours(1), r => r.Remind(stop), stop),
+        Every<AuditChain>(TimeSpan.FromMinutes(1), c => c.Extend(stop), stop),
+        Every<AuditChain>(TimeSpan.FromHours(1), c => c.Seal(stop), stop),
+        Every<AuditExport>(TimeSpan.FromMinutes(1), e => e.Push(stop), stop),
+        Every<Security.Alerts>(TimeSpan.FromMinutes(1), a => a.Run(stop), stop),
         Every<MailOutbox>(TimeSpan.FromMinutes(1), m => m.Run(stop), stop));
 
     async Task Loop(CancellationToken stop)

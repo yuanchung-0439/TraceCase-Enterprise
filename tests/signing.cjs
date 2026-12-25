@@ -2,7 +2,7 @@
 // Two programs that share no code with the platform then check the result: pdfsig and OpenSSL.
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
-const { writeFileSync } = require("node:fs");
+const { readFileSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const {
   OPENSSL,
@@ -21,7 +21,7 @@ const {
     console.log(`${((Date.now() - began) / 1000).toFixed(1)}s ${what}`);
   const stack = await start();
   try {
-    const { origin, admin, keys } = stack;
+    const { origin, admin, keys, card } = stack;
     const tool = (name, ...args) => {
       const done = spawnSync(name, args, { cwd: keys, encoding: "utf8" });
       if (done.error) throw done.error; // A missing tool must not look like a pass.
@@ -97,11 +97,12 @@ const {
       assert.equal(last.state, state, last.problem);
       return last;
     };
-    const publish = async (versionId) => {
+    const publish = async (versionId, terms) => {
       const { id } = await member("POST", "/api/approvals", {
         kind: "Publish",
         versionId,
         reason: "年度修訂",
+        terms,
       });
       const open = await reached(id, "Open");
       const page = await boss.raw("GET", `/api/approvals/${id}/pages/1`);
@@ -211,10 +212,114 @@ const {
     );
     await approve(two.id);
     said("the next version shows its one change and is signed too");
+
+    // People sign a contract with their own cards, on their own computers.
+    const people = { [writer.name]: member, [fin.name]: boss };
+    const ids = {};
+    for (const [name, call] of Object.entries(people)) {
+      ids[name] = (await call("GET", "/api/me")).id;
+      const file = Buffer.from(card("issue", keys, name, "30"));
+      await root.raw(
+        "PUT",
+        `/api/admin/people/${ids[name]}/certificate`,
+        file,
+        {},
+      );
+    }
+    stack.sql(
+      "update document_types set signature = 3 where name = '內部表單'",
+    );
+    const form = (await member("GET", "/api/document-types")).find(
+      (t) => t.name === "內部表單",
+    );
+    const third = await upload("合約.pdf", pdf("Both sides agree."));
+    await inspected(third);
+    const draft = await view(third.documentId);
+    await member(
+      "PATCH",
+      "/api/documents/" + third.documentId,
+      {
+        name: draft.name,
+        responsibleId: draft.responsible.id,
+        folderId: draft.folderId,
+        typeId: form.id,
+      },
+      draft.revision,
+    );
+    const three = await publish(third.versionId, {
+      signers: [ids[writer.name], ids[fin.name]],
+    });
+    await boss("POST", "/api/auth/confirm", { password: fin.password });
+    await boss("POST", `/api/approvals/${three.id}/approve`, {});
+    const turn = async (name, at, ...time) => {
+      const call = people[name];
+      const [given, back] = ["given.pdf", "back.pdf"].map((f) =>
+        path.join(keys, f),
+      );
+      writeFileSync(
+        given,
+        await call.raw("GET", `/api/approvals/${three.id}/signing-file`),
+      );
+      card("sign", keys, name, given, back, ...time);
+      const body = readFileSync(back);
+      await call.raw("POST", `/api/approvals/${three.id}/signature`, body, {});
+      let seen;
+      await until(async () => {
+        const all = await member("GET", "/api/approvals/" + three.id);
+        seen = all.signers[at];
+        return seen.state === "Signed" || seen.problem;
+      }, "The check of the signature");
+      assert.equal(seen.problemText, null);
+      assert.equal(seen.timeStamped, time.length > 0);
+    };
+    await turn(writer.name, 0, stack.time);
+    await turn(fin.name, 1);
+    await reached(three.id, "Done");
+    said("two people signed with their own cards");
+
+    // Everything gets what proves it later. The cards are only good for 30 days.
+    for (const item of [second, third])
+      await until(
+        async () =>
+          (await view(item.documentId)).versions.find(
+            (v) => v.id === item.versionId,
+          ).longTerm,
+        "The long-term data",
+        90,
+      );
+    const roots = ["people.pem", "root.pem"].map((f) => path.join(keys, f));
+    for (const [item, count] of [
+      [second, 1],
+      [third, 2],
+    ]) {
+      const file = path.join(keys, `later-${count}.pdf`);
+      writeFileSync(file, await download(item.versionId));
+      const valid = check(path.basename(file)).match(/Signature is Valid/g);
+      assert.ok(valid.length >= count, check(path.basename(file)));
+      // The company's test certificate has no list of revoked ones, so nobody could prove it later.
+      if (item === third)
+        assert.match(
+          card("later", keys, writer.name, "100", file, ...roots),
+          /proven/,
+        );
+    }
+    assert.throws(() =>
+      card(
+        "later",
+        keys,
+        writer.name,
+        "100",
+        path.join(keys, "back.pdf"),
+        ...roots,
+      ),
+    );
+    said("signatures can still be proven after the cards have expired");
     if (process.env.KEEP)
       for (const name of ["signed.pdf", "root.pem"])
         execFileSync("cp", [path.join(keys, name), process.env.KEEP]);
-    console.log("Company signature works from upload to download.");
+    console.log(
+      "Company and personal signatures work from upload to download.",
+    );
   } finally {
     stack.stop();
   }

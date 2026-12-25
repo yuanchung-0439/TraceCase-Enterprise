@@ -68,6 +68,8 @@ services:
       TRACECASE_PREVIEW_SOCKET: /run/preview/office.sock
       TRACECASE_REDIS: redis://redis:6379/0
       TRACECASE_METRICS_TOKEN: ${METRICS_SECRET}
+      # 1 while its documents move to the new platform. See docs/go-live.md.
+      TRACECASE_READ_ONLY: ${TRACECASE_READ_ONLY:-}
       TRACECASE_OTLP: ${TRACECASE_OTLP:-}
       TRACECASE_DATABASE_URL: postgresql+psycopg://postgres:${PG_SECRET}@postgres:5432/tracecase
     healthcheck:

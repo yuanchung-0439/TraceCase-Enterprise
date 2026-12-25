@@ -13,11 +13,15 @@ export function PersonPicker({
   value,
   onChange,
   peopleOnly,
+  placeholder = peopleOnly ? "輸入姓名或帳號" : "輸入姓名、帳號或部門",
+  autoFocus,
 }: {
   label: string;
   value: Principal | null;
   onChange: (value: Principal | null) => void;
   peopleOnly?: boolean;
+  placeholder?: string;
+  autoFocus?: boolean;
 }) {
   const id = useId();
   const [typed, setTyped] = useState("");
@@ -61,7 +65,8 @@ export function PersonPicker({
         aria-expanded={open}
         aria-controls={`${id}-list`}
         aria-activedescendant={at >= 0 ? `${id}-${at}` : undefined}
-        placeholder={peopleOnly ? "輸入姓名或帳號" : "輸入姓名、帳號或部門"}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
         value={value ? value.name : typed}
         onChange={(e) => {
           onChange(null);

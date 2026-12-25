@@ -5,7 +5,9 @@ using Microsoft.Extensions.Configuration;
 using TraceCase.Core.Access;
 using TraceCase.Core.Directory;
 using TraceCase.Core.Documents;
+using TraceCase.Core.Editing;
 using TraceCase.Core.Jobs;
+using TraceCase.Core.Notices;
 using TraceCase.Core.Signing;
 using Version = TraceCase.Core.Documents.Version;
 
@@ -25,9 +27,10 @@ public interface IApprovalOutcome
     Task Close(Approval approval, Version version);
 }
 
-public sealed record PublishTerms(DateOnly? EffectiveOn = null);
+/// <summary>Signers are the people who sign the PDF themselves, in this order. Only for document types that ask for it.</summary>
+public sealed record PublishTerms(DateOnly? EffectiveOn = null, Guid[]? Signers = null);
 
-public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, Publishing publishing, OrganizationCalendar calendar) : IApprovalOutcome
+public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue jobs, SignatureKeys keys, Roots roots, PersonCertificates cards, Notifier notices, Publishing publishing, CheckOutService checkOuts, OrganizationCalendar calendar) : IApprovalOutcome
 {
     /// <summary>How terms are read and stored, for every kind.</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(allowIntegerValues: false) } };
@@ -38,12 +41,24 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
     {
         var document = await access.Demand(approval.RequesterId, version.DocumentId, DocAction.Edit);
         await LowerLevelOutcome.DemandNotMoving(db, document.Id);
-        if (await db.Versions.AnyAsync(v => v.DocumentId == document.Id && v.Number > version.Number))
+        await checkOuts.DemandEditable(approval.RequesterId, document.Id);
+        if (await db.Versions.AnyAsync(v => v.DocumentId == document.Id && v.Number > version.Number && v.Safety != Safety.Blocked))
             throw new Fault("not_latest", "這份文件已有較新的版本，請送審最新版。", 422);
         var chosen = Read(terms, new PublishTerms());
         if (chosen.EffectiveOn < calendar.Today) throw new Fault("bad_terms", "生效日不可早於今天。", 422);
+        var level = await db.DocumentTypes.Where(t => t.Id == document.TypeId).Select(t => (SignatureLevel?)t.Signature).SingleOrDefaultAsync();
+        approval.CompanySignature = level == SignatureLevel.S2;
+        if (level == SignatureLevel.S3)
+        {
+            Publishing.DemandPrintable(document.Name);
+            if (!roots.Personal) throw new Fault("signing_off", "這類文件需要個人憑證簽章，但平台還沒有設定發行機構。請洽平台管理員。", 422);
+            var signers = chosen.Signers ?? [];
+            if (signers.Length is < 1 or > 5 || signers.Distinct().Count() != signers.Length || await cards.Able().CountAsync(p => signers.Contains(p.Id)) != signers.Length)
+                throw new Fault("bad_signers", "請依順序選擇 1 到 5 位簽章人。每個人只能選一次，而且要有登記過、還在有效期間的個人憑證。", 422);
+            approval.Signatures.AddRange(signers.Select((person, i) => new PersonalSignature { Order = i + 1, PersonId = person }));
+        }
+        else chosen = chosen with { Signers = null };
         approval.Terms = JsonSerializer.SerializeToDocument(chosen, Json);
-        approval.CompanySignature = await db.DocumentTypes.AnyAsync(t => t.Id == document.TypeId && t.Signature == SignatureLevel.S2);
         if (approval.CompanySignature)
         {
             Publishing.DemandPrintable(document.Name);
@@ -53,6 +68,7 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
         approval.State = ApprovalState.Preparing;
         jobs.Add(JobKind.Render, version.Id, approval.Id);
         Lifecycle.Move(version, Stage.InReview);
+        await checkOuts.Finish(approval.RequesterId, document.Id);
         // Also changes the revision, so an edit that was already on its way is refused.
         document.UpdatedAt = calendar.Now;
     }
@@ -69,6 +85,11 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
         if (approval.CompanySignature && approval.Rendition!.SignedAt is null)
         {
             jobs.Add(JobKind.Seal, version.Id, approval.Id);
+            return ApprovalState.Signing;
+        }
+        if (approval.NextSigner is { } next)
+        {
+            notices.Tell(next.PersonId, NoticeKind.YourTurn, approval.Id);
             return ApprovalState.Signing;
         }
         Lifecycle.Move(version, Stage.Approved);
@@ -99,7 +120,7 @@ public sealed class PublishOutcome(TraceDb db, AccessPolicy access, JobQueue job
 }
 
 /// <summary>One download of a file that is too sensitive to be taken freely.</summary>
-public sealed class DownloadOutcome(TraceDb db, AccessPolicy access, OrganizationCalendar calendar, IConfiguration configuration) : IApprovalOutcome
+public sealed class DownloadOutcome(TraceDb db, AccessPolicy access, OrganizationCalendar calendar, Security.LevelPolicies policies) : IApprovalOutcome
 {
     public ApprovalKind Kind => ApprovalKind.Download;
 
@@ -107,7 +128,7 @@ public sealed class DownloadOutcome(TraceDb db, AccessPolicy access, Organizatio
     {
         if (await access.OnlyDeciding(approval.RequesterId, version.DocumentId)) throw DocumentService.ReadingOnly();
         if (LevelRules.Of(version) == Level.L5) throw DocumentService.TopLevel();
-        if (LevelRules.Download(LevelRules.Of(version)) != DownloadRule.Approval) throw new Fault("not_needed", "這份文件可以直接下載，不需要申請。", 422);
+        if (await policies.Download(LevelRules.Of(version)) != DownloadRule.Approval) throw new Fault("not_needed", "這份文件可以直接下載，不需要申請。", 422);
         if (await db.Approvals.AnyAsync(a => a.Kind == Kind && a.VersionId == version.Id && a.RequesterId == approval.RequesterId && a.State == ApprovalState.Open)
             || await db.DownloadPasses.AnyAsync(p => p.VersionId == version.Id && p.PersonId == approval.RequesterId && p.UsedAt == null && p.Until > calendar.Now))
             throw new Fault("already_requested", "你已經申請過，請等待核准，或使用還有效的下載許可。");
@@ -120,14 +141,14 @@ public sealed class DownloadOutcome(TraceDb db, AccessPolicy access, Organizatio
         catch (Fault) { throw new Fault("requester_access", "申請人目前已無法檢視這份文件，不能核准。請退回案件。"); }
     }
 
-    public Task<ApprovalState> Apply(Approval approval, Version version)
+    public async Task<ApprovalState> Apply(Approval approval, Version version)
     {
         db.DownloadPasses.Add(new()
         {
             ApprovalId = approval.Id, PersonId = approval.RequesterId, VersionId = version.Id,
-            Until = calendar.Now.AddMinutes(configuration.GetValue("Approvals:DownloadMinutes", 15)),
+            Until = calendar.Now.AddMinutes((await policies.Current()).DownloadMinutes),
         });
-        return Task.FromResult(ApprovalState.Done);
+        return ApprovalState.Done;
     }
 
     public Task Close(Approval approval, Version version) => Task.CompletedTask;
@@ -157,7 +178,7 @@ public sealed class LowerLevelOutcome(TraceDb db, AccessPolicy access, JobQueue 
         approval.Terms = JsonSerializer.SerializeToDocument(new LowerLevelTerms(to, from, detected), PublishOutcome.Json);
     }
 
-    public Task Check(Approval approval, Version version) => Lifecycle.DemandEditable(db, version.DocumentId);
+    public Task Check(Approval approval, Version version) => Lifecycle.DemandNotInReview(db, version.DocumentId);
 
     /// <summary>The level changes once the file is in its new place.</summary>
     public Task<ApprovalState> Apply(Approval approval, Version version)

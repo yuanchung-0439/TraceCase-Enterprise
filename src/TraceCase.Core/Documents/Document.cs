@@ -1,3 +1,4 @@
+using TraceCase.Core.Governance;
 using System.Text.Json;
 using TraceCase.Core.Storage;
 
@@ -23,7 +24,21 @@ public sealed class Document
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+    /// <summary>Out of daily use. It can still be read, but not changed.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+    /// <summary>Its files are gone. The row stays, so its history still has something to point at.</summary>
+    public DateTimeOffset? DestroyedAt { get; set; }
+    public DateOnly? NextReviewOn { get; set; }
+    public DateOnly? ReviewedOn { get; set; }
+    public ReviewTold ReviewTold { get; set; }
     public uint Revision { get; private set; }
+}
+
+/// <summary>Everyone who was there while a version was edited online.</summary>
+public sealed class VersionEditor
+{
+    public required Guid VersionId { get; init; }
+    public required Guid PersonId { get; init; }
 }
 
 /// <summary>The bytes never change after upload. Only the inspection outcome is filled in.</summary>
@@ -55,7 +70,8 @@ public sealed class Version
     /// <summary>What the reviewer wrote, shown to the uploader.</summary>
     public string? ReviewNote { get; set; }
     public required Guid UploadedById { get; init; }
-    public Zone Zone => Safety == Safety.Available ? ObjectStore.ZoneOf(Level!.Value) : Zone.Q;
+    public Zone Zone => ZoneOf(Safety, Level);
+    public static Zone ZoneOf(Safety safety, Level? level) => safety == Safety.Available ? ObjectStore.ZoneOf(level!.Value) : Zone.Q;
     public string PageKey(int number) => $"previews/{Id:n}/{number}.json";
     public DateTimeOffset CreatedAt { get; init; }
 }

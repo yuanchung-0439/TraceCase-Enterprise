@@ -163,6 +163,19 @@ class Delivery(Response):
             )
 
 
+# Signing in and out and searching stay possible while everything else is frozen.
+READ_ONLY_PATHS = (
+    "/api/auth/login",
+    "/api/auth/logout",
+    "/api/sso/logout",
+    "/api/search",
+)
+
+
+def read_only():
+    return os.getenv("TRACECASE_READ_ONLY") == "1"
+
+
 class OriginBoundary:
     def __init__(self, app):
         self.app = app
@@ -185,6 +198,14 @@ class OriginBoundary:
             )
         if not accepted or request.headers.get("origin", site) != site:
             return await Response(status_code=403)(scope, receive, send)
+        if (
+            request.method not in ("GET", "HEAD")
+            and read_only()
+            and request.url.path not in READ_ONLY_PATHS
+        ):
+            return await JSONResponse(
+                {"detail": "平台已改為唯讀，請到新平台處理文件"}, 503
+            )(scope, receive, send)
         if request.method == "POST":
             size = request.headers.get("content-length", "")
             if (
@@ -288,6 +309,10 @@ def make_app(
 
     @asynccontextmanager
     async def lifespan(app):
+        if read_only():
+            yield
+            telemetry.provider.shutdown()
+            return
         if not dispatch:
             scheduler.recover()
         stop = Event()
@@ -368,6 +393,7 @@ def make_app(
         return {
             "setup": setup,
             "demo": demo,
+            "readOnly": read_only(),
             "production": deployment.production(),
             "model": model,
             "directory": bool(directory and not local),

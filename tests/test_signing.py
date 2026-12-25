@@ -1,6 +1,7 @@
 """The engine draws, prepares and checks signed files. It never holds a key and never decides what is signed."""
 
 import asyncio
+import base64
 import datetime
 import hashlib
 import io
@@ -54,7 +55,8 @@ def tearDownModule():
 class Authority:
     """A root with a company certificate and a time-stamping certificate."""
 
-    def __init__(self):
+    def __init__(self, crl=None):
+        self.crl_url, self.days = crl, 30
         self.root_key = rsa.generate_private_key(65537, 2048)
         self.root = self.issue("測試根憑證", self.root_key.public_key(), None, ca=True)
         self.signer = self.credentials("示範股份有限公司")
@@ -78,7 +80,7 @@ class Authority:
             " key_cert_sign crl_sign encipher_only decipher_only".split(),
             False,
         )
-        usage.update(key_cert_sign=ca, digital_signature=not ca, content_commitment=not ca)
+        usage.update(key_cert_sign=ca, crl_sign=ca, digital_signature=not ca, content_commitment=not ca)
         cert = (
             x509.CertificateBuilder()
             .subject_name(subject)
@@ -86,15 +88,40 @@ class Authority:
             .public_key(public)
             .serial_number(x509.random_serial_number())
             .not_valid_before(NOW - datetime.timedelta(days=1))
-            .not_valid_after(NOW + datetime.timedelta(days=30))
+            .not_valid_after(NOW + datetime.timedelta(days=self.days if not ca else 3650))
             .add_extension(x509.BasicConstraints(ca, None), True)
             .add_extension(x509.KeyUsage(**usage), True)
         )
+        if self.crl_url and not ca:
+            place = x509.DistributionPoint(
+                [x509.UniformResourceIdentifier(self.crl_url)], None, None, None
+            )
+            cert = cert.add_extension(x509.CRLDistributionPoints([place]), False)
         if tsa:
             cert = cert.add_extension(
                 x509.ExtendedKeyUsage([ExtendedKeyUsageOID.TIME_STAMPING]), True
             )
         return cert.sign(self.root_key, hashes.SHA256())
+
+    def crl(self, *revoked, at=NOW):
+        """The list of certificates that no longer count, as text for a job."""
+        made = (
+            x509.CertificateRevocationListBuilder()
+            .issuer_name(self.root.subject)
+            .last_update(at - datetime.timedelta(minutes=5))
+            .next_update(at + datetime.timedelta(days=7))
+        )
+        for signer in revoked:
+            made = made.add_revoked_certificate(
+                x509.RevokedCertificateBuilder()
+                .serial_number(signer.signing_cert.serial_number)
+                .revocation_date(NOW - datetime.timedelta(hours=1))
+                .build()
+            )
+        der = made.sign(self.root_key, hashes.SHA256()).public_bytes(
+            serialization.Encoding.DER
+        )
+        return base64.b64encode(der).decode()
 
     def pair(self, name, tsa=False):
         key = rsa.generate_private_key(65537, 2048)
@@ -175,7 +202,7 @@ class Signing(unittest.TestCase):
 
     def verify(self, body, *roots):
         result, _ = run(
-            "verify", dict(roots=list(roots) or [self.ours.pem]), signed=body
+            "verify", dict(roots=list(roots) or [self.ours.pem], crls=[]), signed=body
         )
         valid("done-verify", {"result": result})
         return result

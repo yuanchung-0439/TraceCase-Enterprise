@@ -21,7 +21,7 @@ static class SpaceEndpoints
     {
         app.MapGet("/api/spaces", async (TraceDb db, AccessPolicy access, SpaceService spaces, HttpContext http) =>
         {
-            await spaces.EnsurePersonal(http.Actor());
+            await spaces.EnsurePersonal(http.PersonId());
             var held = access.Held(http.PersonId()).Where(g => g.DocumentId == null);
             return await db.Spaces.Where(s => held.Any(g => g.SpaceId == s.Id))
                 .OrderBy(s => s.Kind).ThenBy(s => s.Name)

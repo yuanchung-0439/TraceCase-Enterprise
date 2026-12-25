@@ -14,7 +14,7 @@ public class ContractTests
     public void Every_example_round_trips_strictly()
     {
         var files = Directory.GetFiles(Folder(), "*.json");
-        Assert.Equal(13, files.Length);
+        Assert.Equal(17, files.Length);
         foreach (var file in files)
         {
             var type = Path.GetFileNameWithoutExtension(file) switch
@@ -22,7 +22,8 @@ public class ContractTests
                 "fail" => typeof(FailReport),
                 "done-preview" => typeof(DoneReport<PreviewResult>),
                 "done-render" => typeof(DoneReport<RenderResult>),
-                "done-seal" => typeof(DoneReport<SealResult>),
+                "done-seal" or "done-extend" => typeof(DoneReport<SealResult>),
+                "done-verifypersonal" => typeof(DoneReport<PersonalResult>),
                 "done-verify" => typeof(DoneReport<VerifyResult>),
                 var n when n.StartsWith("done-inspect") => typeof(DoneReport<InspectResult>),
                 _ => typeof(JobTicket),
