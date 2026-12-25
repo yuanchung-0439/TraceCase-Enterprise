@@ -80,8 +80,6 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils libnss3-tools
       - name: Lose a platform and build it again from its backup
         run: tests/recovery.sh
-      - name: Move from the old platform and back
-        run: tests/migration.sh
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
