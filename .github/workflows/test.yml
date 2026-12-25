@@ -1,5 +1,8 @@
 name: TraceCase
-on: [push, pull_request]
+on:
+  push:
+    branches: [main] # A branch is tested once, through its pull request.
+  pull_request:
 permissions:
   contents: read
 jobs:
