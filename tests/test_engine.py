@@ -10,6 +10,7 @@ import sys
 import time
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import httpx
 import jsonschema
@@ -120,6 +121,86 @@ class Assess(unittest.TestCase):
         result = scan("清冊.csv", "姓名,薪資\n王小明,83210\n".encode())
         self.assertEqual(("ok", "L4"), (result["verdict"], result["level"]))
         self.assertIn("薪資欄位", result["fields"])
+
+    def test_a_rule_that_only_mentions_salary_is_L3(self):
+        rule = (
+            "人字第1130001234號 2026年1月1日修訂 電話 02-2720-8889 分機 1234\n"
+            "第 5 條 薪資於每月 5 日發放，遲到 30 分鐘以上依規定辦理。\n"
+            "第 6 條 員工千萬不可討論他人薪資。2026 薪資結構一元化。\n"
+        )
+        result = scan("人事規章.txt", rule.encode())
+        self.assertEqual(("ok", "L3"), (result["verdict"], result["level"]))
+        self.assertEqual({"提及薪資": 3}, result["fields"])
+        self.assertEqual("L3", scan("rules.pdf", pdf("The salary is paid monthly."))["level"])
+
+    def test_salary_with_an_amount_is_L4_wherever_it_stands(self):
+        for amount in (
+            "83210",
+            "83,210",
+            "9500",
+            "NT$35000",
+            "NT35000",
+            "196 元",
+            "3.5萬",
+            "35K",
+            "三萬五千元",
+            "年薪百萬",
+            "參萬伍仟元",
+            "30000-40000",
+            "２０００元",
+        ):
+            with self.subTest(amount):
+                body = "薪資單\n" + "說明\n" * 50 + amount
+                result = scan("通知.txt", body.encode())
+                self.assertEqual("L4", result["level"])
+                self.assertIn("薪資欄位", result["fields"])
+        self.assertEqual("L4", scan("a.pdf", pdf("salary", "42500"))["level"])
+
+    def test_salary_in_a_table_or_a_picture_is_L4_without_an_amount(self):
+        # A list can show grades instead of amounts, and recognized numbers are not reliable.
+        self.assertEqual("L4", scan("職等.csv", "姓名,薪資\n王小明,A3\n".encode())["level"])
+        self.assertEqual("L4", scan("a.png", picture("salary"))["level"])
+
+    def test_salary_beside_a_picture_nobody_read_is_L4(self):
+        import pypdfium2 as pdfium
+        from PIL import Image
+
+        def printed(width):
+            with pdfium.PdfDocument(pdf("The salary is as follows")) as doc:
+                page = doc[0]
+                photo, jpeg = pdfium.PdfImage.new(doc), io.BytesIO()
+                Image.new("RGB", (60, 40), "white").save(jpeg, "JPEG")
+                photo.load_jpeg(jpeg)
+                photo.set_matrix(pdfium.PdfMatrix().scale(width, width))
+                page.insert_obj(photo)
+                page.gen_content()
+                out = io.BytesIO()
+                doc.save(out)
+                return out.getvalue()
+
+        def typed(part):
+            out = io.BytesIO()
+            name = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            with ZipFile(out, "w") as archive:
+                archive.writestr("[Content_Types].xml", "<Types/>")
+                archive.writestr(
+                    "word/document.xml",
+                    f'<w:document xmlns:w="{name}"><w:p><w:t>薪資如下</w:t></w:p></w:document>',
+                )
+                archive.writestr(
+                    f"word/_rels/{part}.xml.rels",
+                    '<Relationships><Relationship Target="media/image1.png"/></Relationships>',
+                )
+            return out.getvalue()
+
+        for name, body, level in [
+            ("a.pdf", printed(400), "L4"),
+            ("a.pdf", printed(60), "L3"),  # A logo.
+            ("a.docx", typed("document"), "L4"),
+            ("a.docx", typed("header1"), "L3"),
+        ]:
+            with self.subTest(name + level):
+                self.assertEqual(level, scan(name, body)["level"])
 
     def test_what_every_letterhead_shows_is_L3(self):
         head = "統一編號 04595257\n地址：台北市信義區市府路45號\n電話 0912-345-678\n"

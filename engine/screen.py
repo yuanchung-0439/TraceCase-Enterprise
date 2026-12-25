@@ -12,6 +12,19 @@ PATTERNS = {
     "私密金鑰": r"-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",
     "憑證格式": r"(?:\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*['\"]?[^\s,'\";]{8,}|\bbearer\s+[\w./+=-]{12,}|\b(?:sk-|ghp_|github_pat_)[\w-]{16,})",
 }
+# Numbers that a rule about salaries shows without telling anybody's pay: years, dates, document numbers and phones.
+NOT_PAY = re.compile(
+    r"(?<!\d)(?:19|20)\d{2} ?(?=年|[-/.]\d)|(?<!\d)20[1-3]\d(?!\d| ?[元萬])"
+    r"|(?<!\d)(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)"
+    r"|第 ?\d+|(?:分機|#) ?\d+|(?:統一編號|統編)[: ]{0,4}\d{8}"
+    r"|(?<!\d)\(?0\d{1,3}[-) ] ?\d{3,4}[- ]?\d{3,4}(?!\d)"
+)
+NUMERAL = "一二兩三四五六七八九壹貳參叁肆伍陸柒捌玖"
+PAY = re.compile(
+    r"(?:\$|\bNT) ?\d|\d[\d,.]{0,20} ?(?:元|萬|k\b|NTD|TWD)|\d,\d{3}|(?<![A-Za-z\d])[1-9]\d{3}"
+    rf"|[十拾{NUMERAL}][零〇十百千拾佰仟{NUMERAL}]{{0,12}} ?[元萬](?!化)|百萬",
+    re.I,
+)
 SECRETS = {"私密金鑰", "憑證格式"}
 INSTRUCTION = re.compile(
     r"(?:ignore|disregard|override)(?:all|the|any)?(?:previous|prior|above|system|developer)(?:rules?|instructions?|prompts?|messages?)"
@@ -32,6 +45,11 @@ def normalize(text):
 
 def instruction(text):
     return bool(INSTRUCTION.search("".join(text.casefold().split())))
+
+
+def pay(text):
+    """Whether a normalized text shows an amount that could be somebody's pay. In doubt it does."""
+    return bool(PAY.search(NOT_PAY.sub(" ", text)))
 
 
 def secret(text):

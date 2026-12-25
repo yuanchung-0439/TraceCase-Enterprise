@@ -11,10 +11,13 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
-from .screen import PATTERNS, instruction, normalize
+from .screen import PATTERNS, instruction, normalize, pay
 
 # The exit code for content that is not what the file extension claims.
 MISMATCH = 3
+TABLES = {"csv", "tsv", "xlsx", "xls", "ods"}
+# The method for a picture or chart in the text, whose words nobody has read.
+UNREAD = "圖片未讀取"
 
 
 def pages(payload, ext):
@@ -28,7 +31,9 @@ def pages(payload, ext):
         yield from media.slides(payload)
     elif ext in office.LEGACY:
         for method, text in pages(office.request(ext, payload), "pdf"):
-            yield ("OCR" if method == "OCR" else ext.upper() + " · PDF"), text
+            yield (
+                method if method in ("OCR", UNREAD) else ext.upper() + " · PDF"
+            ), text
     elif ext in TEXT:
         text = payload.decode("utf-8-sig")
         if "\0" in text:
@@ -54,6 +59,10 @@ def pages(payload, ext):
                         "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
                     ):
                         yield "DOCX", "".join(para.itertext())
+            # Logos belong to the headers, which have a list of their own.
+            links = "word/_rels/document.xml.rels"
+            if links in names and re.search(rb"media/|charts/", archive.read(links)):
+                yield UNREAD, ""
     elif ext == "xlsx":
         import openpyxl
 
@@ -85,6 +94,12 @@ def pages(payload, ext):
                 text = page.get_textpage().get_text_bounded()
                 if text.strip():
                     yield "PDF", text
+                    width, height = page.get_size()
+                    for image in page.get_objects([pdf.raw.FPDF_PAGEOBJ_IMAGE]):
+                        a, b, c, d = image.get_bounds()
+                        if (c - a) * (d - b) > width * height / 20:  # Not a logo.
+                            yield UNREAD, ""
+                            break
                 else:
                     width, height = page.get_size()
                     if not 0 < max(width, height) <= 4000:
@@ -175,6 +190,14 @@ def classify(payload, ext):
 
     if not nonempty and ext not in MEDIA:
         raise ValueError()
+    # A rule may speak of salaries. A list can show grades instead of amounts, and recognized numbers are not reliable.
+    if (
+        "薪資欄位" in counts
+        and ext not in TABLES | MEDIA
+        and not methods & {"OCR", UNREAD}
+        and not pay(normalize("\n".join(lines)))
+    ):
+        counts["提及薪資"] = counts.pop("薪資欄位")
     level = (
         "L4"
         if counts.keys()
@@ -186,7 +209,7 @@ def classify(payload, ext):
         level=level,
         fields=counts,
         method=" + ".join(sorted(methods)),
-        rule="dlp-4",
+        rule="dlp-5",
         _text="\n".join(lines),
     )
 
@@ -304,7 +327,7 @@ def inspect(
             level="未判定",
             fields={},
             method="檢測失敗",
-            rule="dlp-4",
+            rule="dlp-5",
             mismatch=getattr(error, "returncode", None) == MISMATCH,
         )
 
