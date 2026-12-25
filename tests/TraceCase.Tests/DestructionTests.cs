@@ -121,7 +121,7 @@ public class DestructionTests(Fixture fixture) : GovernanceTest(fixture)
     {
         var (early, _) = await Old(-100);
         await Refused(409, "too_early", TryDestroy("boss", early));
-        await Rule(Policy, null);
+        await using (var db = Db()) await db.DocumentTypes.Where(t => t.Id == Policy.Id).ExecuteUpdateAsync(t => t.SetProperty(x => x.RetentionYears, (int?)null));
         await Refused(409, "no_retention", TryDestroy("boss", early));
         var (document, _) = await Old();
         await Refused(403, "forbidden", TryDestroy("member", document));

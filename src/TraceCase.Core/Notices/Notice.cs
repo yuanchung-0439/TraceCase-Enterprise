@@ -3,7 +3,7 @@ using TraceCase.Core.Directory;
 
 namespace TraceCase.Core.Notices;
 
-public enum NoticeKind { YourTurn, Returned, Finished, Overdue, Stuck, Expiring, CheckOutEnded, Mentioned, Replied, Assigned, TaskDue, TaskDone, EditHeld, EditExpiring, EditGivenUp, ReviewDue, ReviewOverdue, HandoverWaiting, HandedOver, CaseOpened, PolicyProposed }
+public enum NoticeKind { YourTurn, Returned, Finished, Overdue, Stuck, Expiring, CheckOutEnded, Mentioned, Replied, Assigned, TaskDue, TaskDone, EditHeld, EditExpiring, EditGivenUp, ReviewDue, ReviewOverdue, HandoverWaiting, HandedOver, CaseOpened, PolicyProposed, SignInChanged, CertificateChanged, DutiesChanged }
 
 public sealed class Notice
 {
@@ -22,6 +22,9 @@ public sealed class Notice
 /// <summary>Joins the caller's unit of work. A database trigger wakes open pages once it commits.</summary>
 public sealed class Notifier(TraceDb db, TimeProvider clock)
 {
+    /// <summary>Mailed even when read or unwanted, because whoever took over the account can read them and turn mail off.</summary>
+    public static readonly NoticeKind[] Always = [NoticeKind.SignInChanged, NoticeKind.CertificateChanged];
+
     public void Tell(Guid personId, NoticeKind kind, Guid? approvalId = null, Guid? documentId = null) =>
         db.Notices.Add(new() { PersonId = personId, Kind = kind, ApprovalId = approvalId, DocumentId = documentId, At = clock.GetUtcNow() });
 

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TraceCase.Core.Access;
 using TraceCase.Core.Documents;
@@ -11,7 +12,8 @@ public enum Keeping { NoRule, InUse, NeverInForce, Dated }
 /// <summary>How long a document must be kept, and who may shorten that.</summary>
 public static class Retention
 {
-    static bool WasInForce(Version v) => v.Stage == Stage.Effective || v.Stage == Stage.Retired && v.RetiredOn >= v.EffectiveOn;
+    public static readonly Expression<Func<Version, bool>> OnceInForce = v => v.Stage == Stage.Effective || v.Stage == Stage.Retired && v.RetiredOn >= v.EffectiveOn;
+    static readonly Func<Version, bool> WasInForce = OnceInForce.Compile();
 
     /// <summary>The first day on which it may be destroyed. Null while it is in use, was never in force, or has no rule.</summary>
     public static DateOnly? Until(DocumentType? type, IEnumerable<Version> versions)
@@ -26,12 +28,12 @@ public static class Retention
         versions.Any(v => v.Stage is Stage.Approved or Stage.Effective) is var used && !used && !versions.Any(WasInForce) ? Keeping.NeverInForce
         : type?.RetentionYears is null ? Keeping.NoRule : used ? Keeping.InUse : Keeping.Dated;
 
-    /// <summary>Fewer years, or counting from an earlier day. No period at all means that it is never destroyed.</summary>
+    /// <summary>Fewer years, counting from an earlier day, or no period: then it may go to the bin, and any period could follow.</summary>
     public static bool Shorter(int? years, RetentionStart from, int? nextYears, RetentionStart nextFrom) =>
-        nextYears is { } next && years is { } now && (next < now || from == RetentionStart.Retired && nextFrom == RetentionStart.Effective);
+        years is { } now && (nextYears is not { } next || next < now || from == RetentionStart.Retired && nextFrom == RetentionStart.Effective);
 
     public static Task<bool> Lived(TraceDb db, Guid documentId) =>
-        db.Versions.AnyAsync(v => v.DocumentId == documentId && (v.Stage == Stage.Effective || v.Stage == Stage.Retired && v.RetiredOn >= v.EffectiveOn));
+        db.Versions.Where(v => v.DocumentId == documentId).AnyAsync(OnceInForce);
 
     public static IQueryable<Guid> Held(TraceDb db) => db.HeldDocuments.Where(h => h.Hold.ReleasedAt == null).Select(h => h.DocumentId);
 
@@ -56,6 +58,9 @@ public static class Retention
         await DemandFree(db, document.Id);
         if (await db.DocumentTypes.AnyAsync(t => t.Id == document.TypeId && t.RetentionYears != null) && await Lived(db, document.Id))
             throw new Fault("retained", "這份文件曾經生效，要依保存期限保存，不能移到回收桶。不再使用時請先廢止，再封存。");
+        // Editors may delete, but only a manager may end what readers rely on.
+        if (document.TypeId is not null && await db.Versions.AnyAsync(v => v.DocumentId == document.Id && (v.Stage == Stage.Approved || v.Stage == Stage.Effective)))
+            throw new Fault("in_force", "這份文件正在生效或等待生效，不能直接刪除。請空間管理者先廢止。");
     }
 }
 

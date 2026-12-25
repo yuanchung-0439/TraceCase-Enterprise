@@ -8,7 +8,7 @@ public sealed record PersonInput(string Login, string Name, string? Password = n
 public sealed record PersonChange(string? Name = null, string? Password = null, string? Issuer = null, string? Subject = null, Duty[]? Duties = null, bool? Active = null, string? Email = null);
 public sealed record PositionInput(Guid DepartmentId, PositionKind Kind, DateOnly From, DateOnly? To = null, bool IsManager = false);
 
-public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Governance.Handovers handovers, TimeProvider clock)
+public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Governance.Handovers handovers, Notices.Notifier notices, TimeProvider clock)
 {
     public static string Text(string value, string label, int limit = 100, bool lines = false)
     {
@@ -84,8 +84,15 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Gove
         };
         db.People.Add(person);
         audit.Append(new(actor, "person.create", "ok", Detail: new { person.Id, person.Login, person.Name, duties = person.Duties.ToString(), person.Issuer }));
+        if (person.Duties != Duty.None) await Watch(actor, person.Id);
         await db.SaveChangesAsync();
         return person;
+    }
+
+    /// <summary>Whoever manages accounts could play both people that a decision needs, so those who would notice are told.</summary>
+    async Task Watch(Guid? actor, Guid person)
+    {
+        foreach (var one in await notices.With(Duty.Security | Duty.Audit)) if (one != actor && one != person) notices.Tell(one, Notices.NoticeKind.DutiesChanged);
     }
 
     public async Task<Person> UpdatePerson(Guid actor, Guid id, uint revision, PersonChange change)
@@ -93,7 +100,7 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Gove
         if (actor == id && (change.Duties is not null || change.Active is not null)) throw SelfChange();
         await using var tx = await db.Database.BeginTransactionAsync();
         var person = await FindPerson(id, revision);
-        var (before, was) = (Describe(person), person.Active);
+        var (before, was, duties, account) = (Describe(person), person.Active, person.Duties, (person.Issuer, person.Subject, person.Email));
         if (change.Name is not null) person.Name = Text(change.Name, "姓名");
         if (change.Email is not null) person.Email = Address(change.Email);
         if (change.Issuer is not null) person.Issuer = change.Issuer;
@@ -104,6 +111,10 @@ public sealed class Organization(TraceDb db, AuditLog audit, SignIn signIn, Gove
             (person.PasswordHash, person.PasswordTemporary) = (SignIn.HashPassword(change.Password), true);
         person.UpdatedAt = clock.GetUtcNow();
         audit.Append(new(actor, "person.update", "ok", Detail: new { id, before, after = Describe(person), secretReset = change.Password is not null }));
+        // A first address is no reason to worry anybody.
+        var taken = actor != id && (change.Password is not null || (person.Issuer, person.Subject) != (account.Issuer, account.Subject) || account.Email is not null && person.Email != account.Email);
+        if (taken) notices.Tell(id, Notices.NoticeKind.SignInChanged);
+        if (person.Duties != duties || duties != Duty.None && (taken || person.Active != was)) await Watch(actor, id);
         await db.SaveChangesAsync();
         if (change.Password is not null || change.Active == false) await signIn.EndAll(id);
         if (was && !person.Active) await handovers.Open(id, Governance.HandoverKind.Left, Main(person.Positions));

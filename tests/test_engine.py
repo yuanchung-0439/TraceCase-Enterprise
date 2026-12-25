@@ -322,6 +322,30 @@ class Worker(unittest.TestCase):
             self.assertTrue(worker.run_one(client, ["inspect", "preview"]))
         return calls
 
+    def test_a_parser_cannot_find_the_token(self):
+        """A file that takes over a parser must not be able to act as the engine."""
+        parser = """
+import os
+print("secret" in os.environ.values())
+try:
+    print(b"secret" in open(f"/proc/{os.getppid()}/environ", "rb").read())
+except OSError:
+    print(False)
+"""
+        engine = f"""
+import subprocess, sys
+from engine import worker
+assert worker.take_token() == "secret"
+print(subprocess.run([sys.executable, "-c", {parser!r}], capture_output=True, text=True, check=True).stdout)
+"""
+        found = subprocess.run(
+            [sys.executable, "-c", engine],
+            env={**os.environ, "TRACECASE_ENGINE_TOKEN": "secret"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(["False", "False"], found.stdout.split(), found.stderr)
+
     def test_an_inspection_is_reported(self):
         [(verb, report)] = self.run_job()
         self.assertEqual("done", verb)

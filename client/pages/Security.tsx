@@ -28,8 +28,8 @@ export function Security({ me, view, id }: { me: S<"MeView">; view?: string; id?
 }
 
 const KINDS: Record<S<"CaseKind">, { name: string; icon: LucideIcon; count: string }> = {
-  BulkDownloads: { name: "短時間大量下載", icon: Download, count: "份" },
-  NightDownloads: { name: "深夜下載機密文件", icon: Moon, count: "份" },
+  BulkDownloads: { name: "短時間大量取得文件", icon: Download, count: "份" },
+  NightDownloads: { name: "深夜取得機密文件", icon: Moon, count: "份" },
   SignInGuessing: { name: "反覆猜測密碼", icon: KeyRound, count: "次" },
   AuditChain: { name: "稽核紀錄和校驗鏈不符", icon: Link2, count: "處" },
   BackupLate: { name: "超過一小時沒有成功備份", icon: DatabaseBackup, count: "次" },
@@ -98,7 +98,7 @@ function Cases() {
           </table>
         </div>
       ) : (
-        <p className="quiet">目前沒有案件。平台每分鐘檢查一次大量下載、深夜下載機密文件和密碼猜測。</p>
+        <p className="quiet">目前沒有案件。平台每分鐘檢查一次大量取得文件、深夜取得機密文件和密碼猜測。</p>
       )}
       {list.items && <Problem error={list.error} />}
       {list.more && (
@@ -468,7 +468,7 @@ function Propose({ now, onClose, onDone }: { now: Terms; onClose: () => void; on
           <Field label="核准後幾分鐘內可下載">
             <input name="minutes" type="number" required min={1} max={1440} defaultValue={now.downloadMinutes} />
           </Field>
-          <Field label="1 小時下載超過幾份就立案">
+          <Field label="1 小時下載或線上編輯超過幾份就立案">
             <input name="bulk" type="number" required min={5} max={10000} defaultValue={now.bulkDownloads} />
           </Field>
         </div>

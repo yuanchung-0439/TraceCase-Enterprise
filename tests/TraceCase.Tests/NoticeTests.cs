@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TraceCase.Core;
 using TraceCase.Core.Approvals;
+using TraceCase.Core.Directory;
 using TraceCase.Core.Notices;
 
 namespace TraceCase.Tests;
@@ -278,6 +279,44 @@ public class NoticeTests(Fixture fixture) : ApprovalTest(fixture)
         var other = Api();
         await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Post(i % 2 == 0 ? Main : other)));
         Assert.Equal(5, mail.Received.Sum(m => m.Split("/approvals/").Length - 1));
+    }
+
+    async Task Change(string who, object change)
+    {
+        var admin = await As("admin");
+        var row = (await Get(admin, $"/api/admin/people?q={who}")).GetProperty("items").EnumerateArray().Single(p => p.GetProperty("login").GetString() == who);
+        await Ok(Send(admin, HttpMethod.Patch, $"/api/admin/people/{Ids[who]}", change, row.GetProperty("revision").GetUInt32()));
+    }
+
+    [Theory]
+    [InlineData("password")]
+    [InlineData("subject")]
+    public async Task Someone_learns_that_their_sign_in_was_changed_even_when_another_person_uses_it_first(string what)
+    {
+        await Email("boss", "2"); // Wants no mail.
+        await Change("boss", what == "password" ? new { password = "a new temporary one" } : new { issuer = "https://login.company.test", subject = "someone-else" });
+        Assert.Equal("SignInChanged", await Kinds("boss"));
+        await Sql("update notices set read_at = now()");
+        await Post();
+        await Post();
+        Assert.Contains("RCPT TO:<boss@company.test>", Assert.Single(mail.Received));
+    }
+
+    [Fact]
+    public async Task Security_and_audit_watch_the_accounts_that_decide()
+    {
+        Ids["guard"] = (await Person("guard", Duty.Security)).Id;
+        Ids["auditor"] = (await Person("auditor", Duty.Audit)).Id;
+        await Change("hr", new { name = "人資" });
+        await Change("hr", new { password = "a new temporary one" });
+        Assert.Equal("", await Kinds("guard")); // An ordinary account.
+        await Change("hr", new { duties = new[] { "Audit" } });
+        await Change("hr", new { duties = new[] { "Audit" } }); // Nothing new.
+        Assert.Equal(("DutiesChanged", "DutiesChanged", "SignInChanged", ""), (await Kinds("guard"), await Kinds("auditor"), await Kinds("hr"), await Kinds("admin")));
+        await Change("hr", new { password = "yet another temporary one" });
+        Assert.Equal("DutiesChanged,DutiesChanged", await Kinds("guard"));
+        await Json(await (await As("admin")).PostAsJsonAsync("/api/admin/people", new { login = "made-up", name = "新人", password = "temporary password", duties = new[] { "Audit" } }));
+        Assert.Equal("DutiesChanged,DutiesChanged,DutiesChanged", await Kinds("guard"));
     }
 
     [Fact]

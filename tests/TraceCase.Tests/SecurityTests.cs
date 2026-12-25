@@ -153,6 +153,21 @@ public class SecurityTests(Fixture fixture) : GovernanceTest(fixture)
     }
 
     [Fact]
+    public async Task Opening_files_in_the_editor_counts_like_downloading_them()
+    {
+        await using (var db = Db())
+        {
+            for (var i = 0; i < 51; i++)
+                db.AuditEvents.Add(new() { At = Clock.GetUtcNow(), ActorId = Ids["member"], Action = "document.edit", Result = "ok", DocumentId = World.Budget.Id, Detail = JsonSerializer.SerializeToDocument(new { level = "L3" }) });
+            await db.SaveChangesAsync();
+        }
+        await Look();
+        var one = Assert.Single(await Cases());
+        Assert.Equal(("BulkDownloads", 51), Sort(one));
+        Assert.Equal("document.edit", (await Get(await As("guard"), $"/api/security/cases/{Id(one)}")).GetProperty("events")[0].GetProperty("action").GetString());
+    }
+
+    [Fact]
     public async Task A_policy_needs_two_people_and_applies_at_once_on_both_servers()
     {
         var (_, version) = await Publish("一般.txt", "x"u8.ToArray());

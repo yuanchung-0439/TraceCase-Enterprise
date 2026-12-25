@@ -47,7 +47,7 @@ static class SecurityEndpoints
             var notes = await db.CaseNotes.Where(n => n.CaseId == id).OrderBy(n => n.Id)
                 .Select(n => new CaseNoteView(db.People.Where(p => p.Id == n.PersonId).Select(p => p.Name).First(), n.Step, n.Text, n.At)).ToListAsync();
             var (subject, from, to) = (one.Subject?.Id, one.OpenedAt.AddHours(-1), one.OpenedAt.AddHours(24));
-            string[] actions = one.Kind == CaseKind.SignInGuessing ? ["session.start", "session.confirm"] : ["download.start"];
+            string[] actions = one.Kind == CaseKind.SignInGuessing ? ["session.start", "session.confirm"] : ["download.start", "document.edit"];
             var events = subject is null ? [] : await DocumentEndpoints.Events(db, db.AuditEvents.Where(e => e.ActorId == subject && e.At > from && e.At < to && actions.Contains(e.Action)), 100);
             return new CaseDetail(one, notes, events, one.State == CaseState.Review && one.ConcludedBy?.Id != http.PersonId());
         });

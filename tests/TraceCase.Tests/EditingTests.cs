@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using TraceCase.Core.Documents;
 using TraceCase.Core.Editing;
+using TraceCase.Core.Security;
 using TraceCase.Core.Storage;
 
 namespace TraceCase.Tests;
@@ -44,6 +45,26 @@ public class EditingTests(Fixture fixture) : EditingTest(fixture)
         // One working file is kept, not one for every save.
         Assert.Single(await Fixture.Objects.List(Zone.Q, $"edits/{member.Session:n}/"));
         Assert.Equal(["boss", "member"], Names((await Seen("member", member)).GetProperty("editors")));
+    }
+
+    [Fact]
+    public async Task A_level_that_needs_an_approval_to_download_cannot_be_opened_online()
+    {
+        var id = await Office(level: Level.L3);
+        var before = await Join("member", id);
+        await using (var db = Db())
+        {
+            db.LevelPolicies.Add(new()
+            {
+                Terms = new(DownloadRule.Direct, DownloadRule.Direct, DownloadRule.Approval, 15, 50, 22, 6), State = PolicyState.Active, Reason = "x", ProposedById = Ids["boss"], ProposedAt = Clock.GetUtcNow(),
+            });
+            await db.SaveChangesAsync();
+        }
+        await Refused(422, "offline_only", TryJoin("boss", id));
+        Assert.DoesNotContain("editOnline", (await View("member", id)).GetProperty("actions").EnumerateArray().Select(a => a.GetString()));
+        // Whoever was in already gets nothing more, but their work is not lost.
+        await Refused(401, "edit_token", Read(before));
+        await Save(before, "第一版 甲");
     }
 
     [Fact]
