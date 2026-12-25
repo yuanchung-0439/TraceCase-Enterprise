@@ -369,7 +369,8 @@ export const SafetyMark = ({ safety, newer }: { safety: S<"Safety">; newer?: boo
 
 const REASONS: Record<string, string> = {
   secret: "檔案含有密碼或金鑰。請先更換外洩的憑證，從檔案中移除後再上傳新版。",
-  restricted: "檔名或內容含有公司限制的字詞，或意圖操控自動處理的文字。請移除後再上傳新版，或洽資安人員。",
+  restricted: "檔名或內容含有公司限制的字詞，或意圖操控自動處理的文字。請移除後再上傳新版。",
+  appeal: "上傳者認為這是誤擋，等待資安人員查核。",
   malware: "防毒檢測發現惡意程式。請勿再開啟原檔，並立即通知資安人員。",
   unreadable: "檔案內容與副檔名不符。請用原本的程式重新存檔後再上傳新版。",
   hash_mismatch: "收到的內容與原檔不一致。請重新上傳。",

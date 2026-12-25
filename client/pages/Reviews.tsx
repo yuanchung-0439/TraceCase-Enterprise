@@ -6,6 +6,8 @@ import { Dialog, Field, FileMark, Icon, LevelMark, Loading, Problem, reasonText,
 type Item = S<"ReviewItem">;
 const ANTIVIRUS: Record<string, string> = { clean: "未發現惡意程式", off: "未掃描", infected: "發現惡意程式", large: "檔案太大，沒有完整掃描" };
 
+const BLOCKED: Record<string, string> = { secret: "可能含有密碼或金鑰", restricted: "含有公司限制的字詞，或意圖操控自動處理的文字" };
+
 export interface ReviewQueue {
   data?: Item[];
   error?: Refusal;
@@ -17,7 +19,7 @@ export function Reviews({ data, error, reload }: ReviewQueue) {
   return (
     <main>
       <h1 tabIndex={-1}>人工查核</h1>
-      <p className="quiet">這些檔案無法自動判定，或分級較高。你只看得到檔案資料，看不到內容。請向上傳者確認來源與用途後再決定。</p>
+      <p className="quiet">這些檔案無法自動判定、分級較高，或上傳者認為是誤擋。你只看得到檔案資料，看不到內容。請向上傳者確認來源與用途後再決定。</p>
       {!data ? (
         <Loading error={error} />
       ) : data.length ? (
@@ -84,6 +86,9 @@ export function Reviews({ data, error, reload }: ReviewQueue) {
 function Decide({ item, onClose }: { item: Item; onClose: () => void }) {
   const { busy, error, run } = useAction();
   const secret = item.level === "L5";
+  const found = Object.entries(item.found ?? {})
+    .map(([kind, count]) => `${kind} ${count} 處`)
+    .join("、");
   return (
     <Dialog title={`查核「${item.name}」`} onClose={onClose}>
       <form
@@ -108,7 +113,19 @@ function Decide({ item, onClose }: { item: Item; onClose: () => void }) {
           <dd>{ANTIVIRUS[item.antivirus ?? "off"]}</dd>
           <dt>原因</dt>
           <dd>{reasonText(item.reason)}</dd>
+          {item.appeal && (
+            <>
+              <dt>當初攔截</dt>
+              <dd>
+                {BLOCKED[item.blocked ?? ""]}
+                {found ? `，內容找到 ${found}` : "，問題在檔名，內容沒有檢測過"}
+              </dd>
+              <dt>上傳者說明</dt>
+              <dd>{item.appeal}</dd>
+            </>
+          )}
         </dl>
+        {item.appeal && <p className="notice">平台當初攔截了這個檔案。請直接向上傳者確認內容，不要只看這段說明。</p>}
         <Field label="查核說明" hint="上傳者會看到這段說明，稽核紀錄也會保存。">
           <textarea name="note" required maxLength={500} rows={3} />
         </Field>

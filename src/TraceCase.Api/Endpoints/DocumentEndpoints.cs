@@ -27,7 +27,9 @@ public sealed record DocumentItem(Guid Id, string Name, Guid SpaceId, string Spa
 public sealed record PersonRef(Guid Id, string Name);
 public sealed record VersionView(Guid Id, int Number, long Size, string? Sha256, Level? Level, Safety Safety, string? Reason, string? ReviewNote,
     PreviewState Preview, int PreviewPages, string? PreviewNotice, string UploadedBy, DateTimeOffset CreatedAt, Stage Stage, DateOnly? EffectiveOn,
-    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt, DateTimeOffset? DownloadUntil, IReadOnlyList<string> Editors, bool LongTerm);
+    DateOnly? RetiredOn, Guid? ApprovalId, DateTimeOffset? SignedAt, DateTimeOffset? DownloadUntil, IReadOnlyList<string> Editors, bool LongTerm,
+    /// <summary>Until then this person may ask for a review of the blocked file.</summary>
+    DateTimeOffset? AppealUntil);
 /// <summary>Who keeps others from changing the document, and until when.</summary>
 public sealed record CheckOutView(PersonRef Person, DateTimeOffset Until, bool Mine);
 public sealed record TypeRef(Guid Id, string Name, SignatureLevel Signature);
@@ -42,8 +44,11 @@ public sealed record DocumentView(Guid Id, string Name, Guid SpaceId, string Spa
 public sealed record StoredPage(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, string Search = "");
 public sealed record PageView(string Mode, string Text, string[][]? Rows, string? Image, string? Notice, int Pages, string Watermark);
 public sealed record ReviewItem(Guid VersionId, string Name, int Number, string SpaceName, long Size, Level? Level, string? Reason, string UploadedBy,
-    DateTimeOffset CreatedAt, bool Mine, string? Antivirus, string? Method);
+    DateTimeOffset CreatedAt, bool Mine, string? Antivirus, string? Method,
+    /// <summary>Only after an appeal: why it was blocked, what the uploader says, and how often each kind was found.</summary>
+    string? Blocked, string? Appeal, IReadOnlyDictionary<string, int>? Found);
 public sealed record ReviewInput(bool Approve, string Note);
+public sealed record AppealInput(string Note);
 public sealed record EventView(long Id, DateTimeOffset At, string? ActorName, string Action, string Result, Guid? DocumentId, string? DocumentName, int? VersionNumber, JsonElement? Detail);
 
 static class DocumentEndpoints
@@ -125,7 +130,8 @@ static class DocumentEndpoints
             {
                 var found = r.Version.Findings?.Deserialize<InspectResult>(Contract.Json);
                 return new ReviewItem(r.Version.Id, r.Name, r.Version.Number, r.Space, r.Version.Size, r.Version.Level, r.Version.Reason, r.By,
-                    r.Version.CreatedAt, r.Mine, found?.Antivirus, found?.Method);
+                    r.Version.CreatedAt, r.Mine, found?.Antivirus, found?.Method,
+                    r.Version.Appeal is null ? null : found?.Reason, r.Version.Appeal, r.Version.Appeal is null ? null : found?.Fields);
             }).ToList();
         }).RequireDuty(Duty.Security);
         app.MapPost("/api/versions/{id:guid}/clearance", async (Guid id, ReviewInput input, InspectionOutcome outcome, HttpContext http) =>
@@ -133,6 +139,12 @@ static class DocumentEndpoints
             await outcome.Reviewed(http.PersonId(), id, input.Approve, input.Note);
             return Results.NoContent();
         }).RequireDuty(Duty.Security);
+
+        app.MapPost("/api/versions/{id:guid}/appeal", async (Guid id, AppealInput input, InspectionOutcome outcome, HttpContext http) =>
+        {
+            await outcome.Appeal(http.PersonId(), id, input.Note);
+            return Results.NoContent();
+        });
 
         app.MapGet("/api/documents/{id:guid}/events", async (Guid id, TraceDb db, AccessPolicy access, HttpContext http) =>
         {
@@ -200,6 +212,7 @@ static class DocumentEndpoints
         // Before the versions: work that ends in between must show up as one or the other, never as neither.
         var work = role >= SpaceRole.Editor ? await editing.Current(me, id) : null;
         var cases = (role >= SpaceRole.Editor ? db.Approvals : access.Cases(me)).Where(a => a.DocumentId == id && a.Kind == ApprovalKind.Publish);
+        var appealable = InspectionOutcome.Appealable(db, now).Where(v => v.DocumentId == id && v.UploadedById == me && role >= SpaceRole.Editor);
         var versions = await (await access.Versions(me, d, role)).OrderByDescending(v => v.Number)
             .Select(v => new VersionView(v.Id, v.Number, v.Size, v.Sha256, v.Level, v.Safety, v.Reason, v.ReviewNote,
                 v.PreviewPages > 0 ? PreviewState.Ready
@@ -210,7 +223,8 @@ static class DocumentEndpoints
                 db.Renditions.Where(r => r.VersionId == v.Id && r.SignedAt != null).Select(r => r.SignedAt).FirstOrDefault(),
                 db.DownloadPasses.Where(p => p.VersionId == v.Id && p.PersonId == me && p.UsedAt == null && p.Until > now).Max(p => (DateTimeOffset?)p.Until),
                 db.VersionEditors.Where(e => e.VersionId == v.Id).Join(db.People, e => e.PersonId, p => p.Id, (e, p) => p.Name).ToList(),
-                db.Renditions.Any(r => r.VersionId == v.Id && r.LongTermAt != null))).ToListAsync();
+                db.Renditions.Any(r => r.VersionId == v.Id && r.LongTermAt != null),
+                appealable.Where(a => a.Id == v.Id).Select(a => a.AppealUntil).FirstOrDefault())).ToListAsync();
         var type = await db.DocumentTypes.Where(t => t.Id == d.TypeId).Select(t => new TypeRef(t.Id, t.Name, t.Signature)).SingleOrDefaultAsync();
         var rule = role >= SpaceRole.Editor ? await db.DocumentTypes.AsNoTracking().SingleOrDefaultAsync(t => t.Id == d.TypeId) : null;
         var all = role >= SpaceRole.Editor ? await db.Versions.AsNoTracking().Where(v => v.DocumentId == id).ToListAsync() : [];

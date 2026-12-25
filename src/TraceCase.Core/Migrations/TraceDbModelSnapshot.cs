@@ -1289,6 +1289,14 @@ namespace TraceCase.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Appeal")
+                        .HasColumnType("text")
+                        .HasColumnName("appeal");
+
+                    b.Property<DateTimeOffset?>("AppealUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("appeal_until");
+
                     b.Property<int?>("Chosen")
                         .HasColumnType("integer")
                         .HasColumnName("chosen");

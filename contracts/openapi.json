@@ -1126,6 +1126,39 @@
         }
       }
     },
+    "/api/versions/{id}/appeal": {
+      "post": {
+        "tags": [
+          "TraceCase.Api"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppealInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/documents/{id}/events": {
       "get": {
         "tags": [
@@ -3815,6 +3848,17 @@
           "Extract",
           "Insufficient"
         ]
+      },
+      "AppealInput": {
+        "required": [
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          }
+        }
       },
       "ApprovalKind": {
         "enum": [
@@ -7165,7 +7209,10 @@
           "createdAt",
           "mine",
           "antivirus",
-          "method"
+          "method",
+          "blocked",
+          "appeal",
+          "found"
         ],
         "type": "object",
         "properties": {
@@ -7224,6 +7271,28 @@
               "null",
               "string"
             ]
+          },
+          "blocked": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "appeal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "found": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         }
       },
@@ -8058,7 +8127,8 @@
           "signedAt",
           "downloadUntil",
           "editors",
-          "longTerm"
+          "longTerm",
+          "appealUntil"
         ],
         "type": "object",
         "properties": {
@@ -8171,6 +8241,13 @@
           },
           "longTerm": {
             "type": "boolean"
+          },
+          "appealUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

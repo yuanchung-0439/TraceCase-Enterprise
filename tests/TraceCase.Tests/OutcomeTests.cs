@@ -90,8 +90,8 @@ public class OutcomeTests(Fixture fixture) : PipelineTest(fixture)
         var key = (await Version(second)).ObjectKey!;
         await RunInternal();
         var engine = Engine(Main);
-        await Done(engine, (await Claim(engine, "inspect"))!, Scan(Level.L5, "blocked", reason: "secret"));
-        await Is(second, Safety.Blocked, "secret");
+        await Done(engine, (await Claim(engine, "inspect"))!, Scan(Level.L5, "blocked", "infected", reason: "malware"));
+        await Is(second, Safety.Blocked, "malware");
         Assert.False(await Exists(Zone.Q, key, Fixture));
         var v = await Version(first);
         Assert.Equal((Safety.Available, 1, Level.L2), (v.Safety, v.Document.CurrentVersion, v.Document.Level));

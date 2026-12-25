@@ -6,6 +6,7 @@ const ACTIONS: Record<string, string> = {
   "version.inspect": "安全檢測",
   "version.release": "開放版本",
   "version.view": "查看預覽",
+  "version.appeal": "申請查核誤擋",
   "version.clear": "人工查核",
   "download.start": "開始下載",
   "download.end": "結束下載",
