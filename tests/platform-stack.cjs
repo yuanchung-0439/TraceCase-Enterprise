@@ -383,7 +383,17 @@ exports.enter = async (origin, person) => {
   return person;
 };
 
-/** One more person in a department made by seed. Duties wait when somebody could already agree to them. */
+/** On a platform with other administrators, a new duty waits for one of them. */
+exports.agree = async (origin, login) => {
+  const { APPROVER_LOGIN, APPROVER_PASSWORD } = process.env;
+  const call = await exports.client(origin, APPROVER_LOGIN, APPROVER_PASSWORD);
+  const changes = await call("GET", "/api/admin/account-changes");
+  const { id } = changes.find((c) => c.login === login && c.canApprove);
+  const answer = { approve: true, note: "已向本人確認" };
+  await call("POST", `/api/admin/account-changes/${id}/decide`, answer);
+};
+
+/** One more person in a department made by seed. Without an APPROVER_LOGIN, whoever is first with duties needs nobody. */
 exports.join = async (origin, root, people, login, name, space, duties) => {
   const run = people.fin.space.split(" ")[1];
   const person = { login: `${login}-${run}`, name: `${name} ${run}` };
@@ -399,5 +409,7 @@ exports.join = async (origin, root, people, login, name, space, duties) => {
   const seat = { departmentId, kind: "Primary", from: "2020-01-01" };
   const positions = `/api/admin/people/${made.id}/positions`;
   await root("PUT", positions, [seat], made.revision);
+  if (made.waiting && process.env.APPROVER_LOGIN)
+    await exports.agree(origin, person.login);
   return exports.enter(origin, person);
 };
